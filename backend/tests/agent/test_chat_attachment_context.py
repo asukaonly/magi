@@ -1,12 +1,28 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
+from unittest.mock import Mock
 
+import pytest
+
+from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
 from magi.agent.execution.attachment_resolver import NullAttachmentResolver
 from magi.agent.task_agents.handlers.attachment_context import resolve_effective_turn_attachments
-from magi.agent.task_agents.handlers.contracts import ChatReplyContext
+from magi.agent.task_agents.handlers.contracts import ChatReplyContext, ChatRuntimeContext
 
 _NULL_RESOLVER = NullAttachmentResolver()
+
+
+def _context(*, attachments=None, **kwargs):
+    payload = UserMessagePayload(
+        user_id="user-1", session_id="session-1", content="describe", attachments=attachments or [],
+    )
+    return ChatRuntimeContext(
+        user_id=payload.user_id, session_id=payload.session_id,
+        agent_id="chat", agent_type="chat", runtime_key="chat:user-1",
+        latest_fact=None, latest_payload=payload, latest_user_message=payload.content,
+        recent_facts=[], batch_facts=[], history=[], conversation_history=[],
+        incoming_fact_kind=IncomingFactKind.USER_MESSAGE, **kwargs,
+    )
 
 
 class _FakeReadService:
@@ -30,10 +46,9 @@ class _FakeReadService:
 
 
 def test_effective_turn_attachments_include_explicit_reply_target_attachments() -> None:
-    context = SimpleNamespace(
+    context = _context(
         allow_media_grounding_for_conversation=True,
         core_model_supports_vision=True,
-        latest_payload=SimpleNamespace(attachments=[]),
         reply_context=ChatReplyContext(
             message_id="msg-image",
             role="user",
@@ -54,10 +69,9 @@ def test_effective_turn_attachments_include_explicit_reply_target_attachments() 
 
 
 def test_effective_turn_attachments_ignore_non_explicit_reply_context() -> None:
-    context = SimpleNamespace(
+    context = _context(
         allow_media_grounding_for_conversation=True,
         core_model_supports_vision=True,
-        latest_payload=SimpleNamespace(attachments=[]),
         reply_context=ChatReplyContext(
             message_id="msg-image",
             role="user",
@@ -72,10 +86,10 @@ def test_effective_turn_attachments_ignore_non_explicit_reply_context() -> None:
 
 
 def test_effective_turn_attachments_deduplicate_current_and_reply_refs() -> None:
-    context = SimpleNamespace(
+    context = _context(
         allow_media_grounding_for_conversation=True,
         core_model_supports_vision=True,
-        latest_payload=SimpleNamespace(attachments=[{"attachment_id": "att-image", "kind": "image"}]),
+        attachments=[{"attachment_id": "att-image", "kind": "image"}],
         reply_context=ChatReplyContext(
             message_id="msg-image",
             role="user",
@@ -90,12 +104,9 @@ def test_effective_turn_attachments_deduplicate_current_and_reply_refs() -> None
 
 
 def test_effective_turn_attachments_resolve_reply_target_managed_payload() -> None:
-    context = SimpleNamespace(
+    context = _context(
         allow_media_grounding_for_conversation=True,
         core_model_supports_vision=True,
-        user_id="user-1",
-        session_id="session-1",
-        latest_payload=SimpleNamespace(attachments=[]),
         reply_context=ChatReplyContext(
             message_id="msg-image",
             role="user",
@@ -134,12 +145,25 @@ def test_effective_turn_attachments_resolve_reply_target_managed_payload() -> No
 
 
 def test_missing_permission_filters_images_even_if_kind_only_known_after_resolution() -> None:
-    context = SimpleNamespace(
-        user_id="user-1", session_id="session-1", core_model_supports_vision=True,
-        latest_payload=SimpleNamespace(attachments=[{"kind": "file", "mime_type": "image/png"}, {"kind": "pdf"}]),
+    context = _context(
+        core_model_supports_vision=True,
+        attachments=[{"kind": "file", "mime_type": "image/png"}, {"kind": "pdf"}],
         reply_context=ChatReplyContext(
             message_id="msg", role="user", content_excerpt="reference", is_explicit_reply=True,
             references_prior_turn=True, structured_payload={"attachments": [{"attachment_id": "att-image"}]},
         ),
     )
     assert resolve_effective_turn_attachments(context, resolver=_FakeReadService()) == [{"kind": "pdf"}]
+
+
+@pytest.mark.parametrize("missing", ["user_id", "session_id"])
+def test_managed_reply_never_borrows_a_missing_owner_from_message_payload(missing):
+    reply = ChatReplyContext(
+        message_id="ref", role="user", content_excerpt="", is_explicit_reply=True,
+        references_prior_turn=True, structured_payload={"attachments": [{"attachment_id": "ref"}]},
+    )
+    context = _context(reply_context=reply)
+    setattr(context, missing, "")
+    resolver = Mock()
+    resolve_effective_turn_attachments(context, resolver=resolver)
+    resolver.get_attachment_payload.assert_not_called()

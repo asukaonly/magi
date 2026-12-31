@@ -1027,7 +1027,11 @@ suppression, and retry policy stay in `FunctionCallingToolBatchExecutor`.
 
 The chat handler applies the turn's media permission and core vision capability
 before preparing attachment context or reading image bytes. Both current
-attachments and explicit reply targets use this decision. Historical messages
+attachments and explicit reply targets use this decision. Resolve reply
+attachments once under the admitted user and session. The prepared request
+carries the same attachments and assembled prompt context into execution.
+The context owns privacy counts and the pre-dispatch permission check,
+including when the run detaches. Historical messages
 and serialized detach checkpoints carry text references only. The generic
 execution loop and provider adapters receive the resulting inputs and never
 consult chat preferences.

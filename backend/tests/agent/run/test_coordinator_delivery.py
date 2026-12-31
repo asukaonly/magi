@@ -7,8 +7,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_handler import assembled_prompt, chat_dependencies
+
+
 from magi_plugin_sdk.storage_models.chat_input import ChatInputAttempt
 from magi.agent.execution.instructions import RunInstructions
+from magi.context.contracts import PromptPackage
 from magi.agent.execution.initial_read import InitialRead
 from magi.chat.task_agent.record_answer import render_record_answer
 
@@ -17,7 +21,7 @@ from magi.agent.task_agents.common import (
     CapabilitySelection, ExecutionHandlerRegistry, ExecutionResult, IncomingFactKind, UserMessagePayload,
 )
 from magi.agent.task_agents.handlers.contracts import (
-    ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision,
+    ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest, RecallFeedbackContext, TurnAdmissionDecision,
 )
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
@@ -45,7 +49,7 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
     )
     context = _owner_turn()
     request = PreparedAgentRunRequest(
-        mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
+        attachments=[], prompt_context=assembled_prompt(), mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
         capabilities=CapabilitySelection(),
     )
 
@@ -199,19 +203,17 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         prompt_context_renderer=PromptContextRenderer(),
         retrieval_memory_provider=ContextRetrievalService(memory).build_retrieved_memory_payload,
     )
-    handler = AgentRunHandler(SimpleNamespace(
+    handler = AgentRunHandler(chat_dependencies(
         context_service=service, coordinator=coordinator, run_plan_store=SimpleNamespace(), model_context_port_factory=None,
     ))
-    package = await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
+    package = await handler.build_request(ChatExecutionRequest(
+        mode=None, context=context, admission=decision, capabilities=CapabilitySelection(tools=["memory_query"]),
+    ))
     reader.assert_awaited_once_with(
         memory, user_id="owner", excluded_turn_ids=frozenset({"t", "a", "b", "c", "d"}),
         query=context.latest_user_message, persona_id=None, verify_exchange=None, verify_original=None,
     )
-    request = PreparedAgentRunRequest(
-        mode=None, context=context, admission=decision, capabilities=CapabilitySelection(),
-        prompt_context=package.prompt_context, system_prompt=package.system_prompt, working_context=package.working_context,
-    )
-    run = handler._build_agent_run_request(request, execution_workspace=None, turn_id="t", control=None)
+    run = handler._build_agent_run_request(package, execution_workspace=None, turn_id="t", control=None)
     validate.assert_not_awaited()
     assert quote not in package.system_prompt and quote not in package.runtime_world_state
     if delivery in {"native", "override"}:
@@ -235,7 +237,7 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         assert quote not in package.working_context
         if delivery in {"timeout", "empty"}:
             prefs.assert_not_awaited()
-            assert package.memory_retrieval_status == "empty"
+            assert run.context_sources[0]["implicit_retrieval"] == "empty"
 
 
 @pytest.mark.parametrize("condition", [
@@ -254,11 +256,11 @@ async def test_ineligible_messages_cannot_request_chat_associations(condition):
     elif condition == "required":
         decision.initial_read = InitialRead(context.latest_user_message, render_record_answer)
     elif condition == "feedback":
-        context.recall_feedback = SimpleNamespace()
+        context.recall_feedback = RecallFeedbackContext("irrelevant", "before", "question", "answer", valid=False)
     elif condition == "reply":
         context.latest_payload.reply_to_message_id = "reply"
     elif condition == "skill":
-        context.latest_payload.skill_invocation = {"name": "tool"}
+        context.latest_payload.skill_invocation = {"name": "tool", "content_hash": "id", "rendered_prompt": "run"}
     elif condition == "delivery":
         context.latest_payload.delivery_targets = (_EXTERNAL,)
     elif condition == "task":
@@ -267,9 +269,14 @@ async def test_ineligible_messages_cannot_request_chat_associations(condition):
         context.current_turn_in_model_context = True
     elif condition == "channel":
         context.latest_payload.source = "channel"
-    service = SimpleNamespace(build_prompt_package=AsyncMock())
-    handler = AgentRunHandler(SimpleNamespace(context_service=service, coordinator=coordinator))
-    await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
+    service = SimpleNamespace(build_prompt_package=AsyncMock(return_value=PromptPackage(assembled_prompt(), "system")))
+    handler = AgentRunHandler(chat_dependencies(context_service=service, coordinator=coordinator))
+    prepared = await handler.build_request(ChatExecutionRequest(
+        mode=None, context=context, admission=decision, capabilities=CapabilitySelection(tools=["memory_query"]),
+    ))
+    if condition in {"decline", "feedback"}:
+        assert "memory_query" not in prepared.selected_tools
+        assert service.build_prompt_package.await_args.kwargs["allow_implicit_memory"] is False
     assert service.build_prompt_package.await_args.kwargs["chat_association"] is None
 
 
@@ -405,9 +412,10 @@ async def test_handoff_binds_the_original_private_sender_even_between_two_approv
     assert use.permits_private("local_user")
     policy = ReasoningPolicy()
     spec = build_spec_from_request(
-        SimpleNamespace(
-            context=context, capabilities=SimpleNamespace(tools=[]),
-            prompt_context=SimpleNamespace(self_memory=SimpleNamespace(before_dispatch=use.recheck)),
+        PreparedAgentRunRequest(
+            mode=None, context=context, capabilities=CapabilitySelection(), attachments=[],
+            admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
+            prompt_context=assembled_prompt(before_dispatch=use.recheck),
         ),
         trigger=trigger,
         checkpoint=AgentRunCheckpoint(

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from .schema import PromptAssemblyContext
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +32,7 @@ class ContextPolicyDecision:
 class PromptPackage:
     """Fully assembled prompt artifacts consumed by task-agent handlers."""
 
-    prompt_context: Any
+    prompt_context: PromptAssemblyContext
     system_prompt: str
     runtime_world_state: str = ""
     working_context: str = ""

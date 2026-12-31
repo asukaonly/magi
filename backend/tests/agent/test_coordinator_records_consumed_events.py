@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import pytest
 
+from _shared.chat_handler import assembled_prompt
+
+
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.task_agents.handlers import (
@@ -100,6 +103,7 @@ def _build_request(ctx: ChatRuntimeContext) -> PreparedAgentRunRequest:
         reasoning="",
     )
     return PreparedAgentRunRequest(
+        prompt_context=assembled_prompt(), attachments=[],
         mode=None,
         context=ctx,
         admission=admission,

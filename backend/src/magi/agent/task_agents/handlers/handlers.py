@@ -6,7 +6,7 @@ import asyncio
 import json
 from contextlib import nullcontext
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field, is_dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Awaitable, Callable
 
 from ....utils.message_images import with_image_references
@@ -30,10 +30,8 @@ from ....context.scenarios import Scenario
 from ....memory.l0.contracts import AttentionExchange
 from ....runtime_trace.context_sent import InputPrivacy
 from ..common import (
-    ExecutionRequest,
     ExecutionResult,
     IncomingFactKind,
-    UserMessagePayload,
     AgentRunExecutionResult,
 )
 from .contracts import ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest
@@ -56,32 +54,32 @@ from .recall_feedback import (
     build_recall_feedback_message_payload,
     build_recall_feedback_prompt,
 )
-from ...execution.attachment_resolver import AttachmentResolverPort, NullAttachmentResolver
+from ...execution.attachment_resolver import AttachmentResolverPort
 from ....memory.use_context import current_use
 from ....skills.allowed_tools_rules import ToolRule, parse_allowed_tools
 
 logger = get_logger(__name__)
 
 
-def _allows_memory_lookup(request: ExecutionRequest) -> bool:
+def _allows_memory_lookup(request: ChatExecutionRequest) -> bool:
     use = current_use()
     return (
-        (use is None or use.permits_private(request.context.user_id, getattr(request.context, "active_persona_id", None)))
-        and getattr(request.context, "recall_feedback", None) is None
-        and getattr(request.admission, "allow_memory_lookup", True) is True
+        (use is None or use.permits_private(request.context.user_id, request.context.active_persona_id))
+        and request.context.recall_feedback is None
+        and request.admission.allow_memory_lookup is True
     )
 
 
-def _chat_association(request: ExecutionRequest, coordinator: Any) -> ChatAssociationRequest | None:
+def _chat_association(request: ChatExecutionRequest, coordinator: Any) -> ChatAssociationRequest | None:
     """Only ordinary first-party chat messages may invite a cross-session reference."""
     context = request.context
-    payload = context.latest_payload
+    payload = context.user_payload
     if (
-        coordinator is None or not isinstance(payload, UserMessagePayload)
+        coordinator is None or payload is None
         or context.incoming_fact_kind != IncomingFactKind.USER_MESSAGE
         or payload.user_id != context.user_id or payload.session_id != context.session_id
         or payload.content != context.latest_user_message or payload.run_disposition != "message"
-        or not payload.turn_id or getattr(context, "current_turn_in_model_context", False)
+        or not payload.turn_id or context.current_turn_in_model_context
         or payload.source not in {"api", "magi-chat", "chat_sse"}
         or any((payload.reply_to_message_id, payload.skill_invocation, payload.personal_task_id,
                 payload.interaction_kind, payload.recall_feedback, payload.record_selection,
@@ -106,8 +104,8 @@ def _chat_association(request: ExecutionRequest, coordinator: Any) -> ChatAssoci
     )
 
 
-def _build_session_continuity_block(context: Any) -> str:
-    summary = str(getattr(context, "session_summary", None) or "").strip()
+def _build_session_continuity_block(context: ChatRuntimeContext) -> str:
+    summary = (context.session_summary or "").strip()
     if not summary:
         return ""
     lines = ["# Session Continuity"]
@@ -121,23 +119,22 @@ def _build_session_continuity_block(context: Any) -> str:
 
 def _build_chat_model_context_port(
     deps: "ChatHandlerDependencies",
-    context: Any,
+    context: ChatRuntimeContext,
 ) -> ModelContextPort | None:
     factory = deps.model_context_port_factory
-    session_id = str(getattr(context, "session_id", "") or "").strip()
-    if factory is None or not session_id or getattr(context, "recall_feedback", None):
+    session_id = context.session_id.strip()
+    if factory is None or not session_id or context.recall_feedback:
         return None
     return factory(
         session_id,
-        int(getattr(context, "model_context_revision", 0) or 0),
-        getattr(context, "active_persona_id", None),
+        context.model_context_revision,
+        context.active_persona_id,
     )
 
 
-def _build_inline_skill_prompt(request: ExecutionRequest) -> str:
-    payload = getattr(request.context, "latest_payload", None)
-    invocation = getattr(payload, "skill_invocation", None)
-    if not isinstance(invocation, dict):
+def _build_inline_skill_prompt(request: ChatExecutionRequest) -> str:
+    payload = request.context.user_payload
+    if payload is None or (invocation := payload.skill_invocation) is None:
         return ""
     name = str(invocation.get("name") or "").strip()
     rendered_prompt = str(invocation.get("rendered_prompt") or "").strip()
@@ -156,67 +153,38 @@ def _build_inline_skill_prompt(request: ExecutionRequest) -> str:
 
 
 def _inline_skill_preapproval_rules(
-    request: ExecutionRequest,
+    request: ChatExecutionRequest,
 ) -> tuple[ToolRule, ...]:
-    payload = getattr(request.context, "latest_payload", None)
-    invocation = getattr(payload, "skill_invocation", None)
-    if not isinstance(invocation, dict):
+    payload = request.context.user_payload
+    if payload is None or (invocation := payload.skill_invocation) is None:
         return ()
     return tuple(parse_allowed_tools(invocation.get("allowed_tools")))
 
 
 def _build_context_sources(
-    request: ExecutionRequest,
-    prompt_context: Any,
-    *,
-    memory_availability: str = "unknown",
-    memory_retrieval_status: str = "unknown",
+    context: ChatRuntimeContext, package: PromptPackage, selected_tools: list[str],
 ) -> tuple[dict[str, Any], ...]:
-    """Snapshot bounded context owners represented in the effective prompt."""
-
-    sources: list[dict[str, Any]] = []
-    self_memory = getattr(prompt_context, "self_memory", None)
-    retrieval = getattr(self_memory, "retrieval_memory", None)
-    memory_query_available = _allows_memory_lookup(request) and "memory_query" in request.capabilities.tools
-    resolved_memory_availability = (
-        "available"
-        if memory_query_available or memory_availability == "available"
-        else memory_availability
-    )
-    sources.append(
-        {
-            "provider": "memory",
-            "snapshot": asdict(retrieval) if is_dataclass(retrieval) and not isinstance(retrieval, type) else {},
-            "availability": resolved_memory_availability,
-            "implicit_retrieval": memory_retrieval_status,
-            "query_capability": (
-                "available" if memory_query_available else "unavailable"
-            ),
-        }
-    )
-    persona_plan = getattr(self_memory, "persona_turn_plan", None)
-    if persona_plan is not None:
-        sources.append(
-            {
-                "provider": "persona",
-                "snapshot": asdict(persona_plan) if is_dataclass(persona_plan) and not isinstance(persona_plan, type) else {},
-            }
-        )
-    sources.append(
-        {
-            "provider": "continuity",
-            "recent_tool_errors": list(getattr(request.context, "recent_tool_errors", None) or [])[
-                :3
-            ],
-            "recent_tool_state": list(getattr(request.context, "recent_tool_state", None) or [])[
-                :3
-            ],
-            "recall_feedback_active": bool(getattr(request.context, "recall_feedback", None)),
-        }
-    )
-    latest_payload = getattr(request.context, "latest_payload", None)
-    skill_invocation = getattr(latest_payload, "skill_invocation", None)
-    if isinstance(skill_invocation, dict):
+    """Record the inputs and tools admitted to this prompt."""
+    memory = package.prompt_context.self_memory
+    query_available = "memory_query" in selected_tools
+    sources: list[dict[str, Any]] = [{
+        "provider": "memory",
+        "snapshot": asdict(memory.retrieval_memory),
+        "availability": "available" if query_available else package.memory_availability,
+        "implicit_retrieval": package.memory_retrieval_status,
+        "query_capability": "available" if query_available else "unavailable",
+    }]
+    if memory.persona_turn_plan is not None:
+        sources.append({"provider": "persona", "snapshot": asdict(memory.persona_turn_plan)})
+    sources.append({
+        "provider": "continuity",
+        "recent_tool_errors": context.recent_tool_errors[:3],
+        "recent_tool_state": context.recent_tool_state[:3],
+        "recall_feedback_active": context.recall_feedback is not None,
+    })
+    payload = context.user_payload
+    skill_invocation = payload.skill_invocation if payload else None
+    if skill_invocation is not None:
         sources.append(
             {
                 "provider": "skill",
@@ -241,10 +209,7 @@ class ChatHandlerDependencies:
     function_calling_orchestrator: FunctionCallingOrchestrator
     run_plan_store: RunPlanSource
     notify_control_ready: Callable[[ChatRuntimeContext], Awaitable[None]]
-    # Resolves managed attachment payloads for a turn. Chat wires a
-    # chat-backed resolver; defaults to a null resolver so tests / non-chat
-    # callers can build dependencies without a chat read service.
-    attachment_resolver: AttachmentResolverPort = field(default_factory=NullAttachmentResolver)
+    attachment_resolver: AttachmentResolverPort
     background_launch_service: BackgroundLaunchService | None = None
     model_context_port_factory: Callable[[str, int, str | None], ModelContextPort] | None = None
     # Set immediately after coordinator construction because the streaming
@@ -258,28 +223,22 @@ class AgentRunHandler:
     def __init__(self, deps: ChatHandlerDependencies) -> None:
         self._deps = deps
 
-    @property
-    def _attachment_resolver(self) -> AttachmentResolverPort:
-        # Duck-typed deps (e.g. test SimpleNamespace) may omit the field;
-        # fall back to a null resolver so attachment resolution is a no-op
-        # rather than touching chat.
-        resolver = getattr(self._deps, "attachment_resolver", None)
-        return resolver if resolver is not None else NullAttachmentResolver()
-
     async def build_request(self, request: ChatExecutionRequest) -> PreparedAgentRunRequest:
+        context = request.context
         selected_tools = list(request.capabilities.tools)
-        if not _allows_memory_lookup(request):
+        allow_lookup = _allows_memory_lookup(request)
+        if not allow_lookup:
             selected_tools = [name for name in selected_tools if name != "memory_query"]
-        latest_payload = getattr(request.context, "latest_payload", None)
-        first_context_guidance = build_first_context_runtime_guidance(
-            {
-                "interaction_kind": getattr(latest_payload, "interaction_kind", None),
-                "first_context": getattr(latest_payload, "first_context", None),
-            }
-        )
+        attachments = resolve_effective_turn_attachments(context, resolver=self._deps.attachment_resolver)
+        payload = context.user_payload
+        first_context_guidance = build_first_context_runtime_guidance({
+            "interaction_kind": payload.interaction_kind,
+            "first_context": payload.first_context,
+        }) if payload else ""
         require_text_reply = bool(first_context_guidance) or request.admission.requires_memory_evidence
         prompt_package = await self._build_prompt_package(
-            request, selected_tools, require_text_reply=require_text_reply
+            request, selected_tools, attachments=attachments, allow_lookup=allow_lookup,
+            require_text_reply=require_text_reply,
         )
         system_prompt = self._apply_static_system_guidance(
             system_prompt=prompt_package.system_prompt,
@@ -290,21 +249,19 @@ class AgentRunHandler:
             request=request,
             working_context=prompt_package.working_context,
             selected_tools=selected_tools,
-            memory_availability=str(
-                getattr(prompt_package, "memory_availability", "unknown")
-            ),
+            memory_availability=prompt_package.memory_availability,
         )
         working_context = self._deps.prompt_service.augment_working_context_with_reply_context(
             working_context=working_context,
-            reply_context=getattr(request.context, "reply_context", None),
-            recent_tool_state=getattr(request.context, "recent_tool_state", None),
+            reply_context=request.context.reply_context,
+            recent_tool_state=request.context.recent_tool_state,
         )
         if first_context_guidance:
             working_context = f"{working_context}\n\n{first_context_guidance}"
         session_continuity = _build_session_continuity_block(request.context)
         if session_continuity:
             working_context = f"{working_context}\n\n{session_continuity}"
-        sticker_catalog = getattr(request.context, "sticker_catalog", [])
+        sticker_catalog = request.context.sticker_catalog
         if sticker_catalog and not require_text_reply:
             sticker_catalog_block = (
                 "## Picture sticker catalog\n"
@@ -316,22 +273,13 @@ class AgentRunHandler:
                 if working_context
                 else sticker_catalog_block
             )
-        context_sources = _build_context_sources(
-            request,
-            prompt_package.prompt_context,
-            memory_availability=str(
-                getattr(prompt_package, "memory_availability", "unknown")
-            ),
-            memory_retrieval_status=str(
-                getattr(prompt_package, "memory_retrieval_status", "unknown")
-            ),
-        )
         return PreparedAgentRunRequest(
             mode=request.mode,
             context=request.context,
             admission=request.admission,
             capabilities=request.capabilities,
             prompt_context=prompt_package.prompt_context,
+            attachments=attachments,
             system_prompt=system_prompt,
             runtime_world_state=prompt_package.runtime_world_state,
             working_context=working_context,
@@ -339,7 +287,7 @@ class AgentRunHandler:
             reasoning_policy=ReasoningPolicy.from_preference(
                 request.admission.reasoning_preference
             ),
-            context_sources=context_sources,
+            context_sources=_build_context_sources(context, prompt_package, selected_tools),
             skill_preapproval_rules=_inline_skill_preapproval_rules(request),
         )
 
@@ -365,51 +313,49 @@ class AgentRunHandler:
         return _append_static_blocks_before_cache_boundary(system_prompt, static_blocks)
 
     async def _build_prompt_package(
-        self, request: ChatExecutionRequest, selected_tools: list[str], *, require_text_reply: bool = False
+        self, request: ChatExecutionRequest, selected_tools: list[str], *,
+        attachments: list[dict[str, Any]], allow_lookup: bool, require_text_reply: bool = False,
     ) -> PromptPackage:
         allow_implicit = (
-            _allows_memory_lookup(request)
-            and not request.admission.requires_memory_evidence
+            allow_lookup and not request.admission.requires_memory_evidence
             and not request.admission.reported_incident
         )
         context = request.context
-        payload = context.latest_payload
+        payload = context.user_payload
         exchanges: tuple[AttentionExchange, ...] = ()
         if (
-            allow_implicit and isinstance(payload, UserMessagePayload)
+            allow_implicit and payload is not None
             and context.incoming_fact_kind == IncomingFactKind.USER_MESSAGE
             and payload.user_id == context.user_id and payload.session_id == context.session_id
-            and payload.turn_id and not getattr(context, "current_turn_in_model_context", False)
+            and payload.turn_id and not context.current_turn_in_model_context
         ):
             exchanges = recent_attention_exchanges(
                 context.history, current_turn_id=payload.turn_id,
-                persona_id=getattr(context, "active_persona_id", None),
+                persona_id=context.active_persona_id,
             )
         return await self._deps.context_service.build_prompt_package(
             user_id=request.context.user_id,
             session_id=request.context.session_id,
             user_message=request.context.latest_user_message,
-            attachments=resolve_effective_turn_attachments(
-                request.context, resolver=self._attachment_resolver
-            ),
+            attachments=attachments,
             task_category="general",
             tools=selected_tools,
             persona_action_tools=[],
             scenario=Scenario.CHAT,
             recent_tool_errors=request.context.recent_tool_errors,
             workspace_path=_resolve_turn_workspace_path(request.context),
-            persona_id=getattr(request.context, "active_persona_id", None),
+            persona_id=request.context.active_persona_id,
             allow_implicit_memory=allow_implicit,
-            conversation_language=getattr(context, "conversation_language", None),
+            conversation_language=context.conversation_language,
             require_text_reply=require_text_reply,
             recent_exchanges=exchanges,
-            chat_association=_chat_association(request, getattr(self._deps, "coordinator", None)) if allow_implicit else None,
+            chat_association=_chat_association(request, self._deps.coordinator) if allow_implicit else None,
         )
 
     def _apply_working_context_guidance(
         self,
         *,
-        request: ExecutionRequest,
+        request: ChatExecutionRequest,
         working_context: str,
         selected_tools: list[str],
         memory_availability: str = "unknown",
@@ -418,7 +364,8 @@ class AgentRunHandler:
             working_context = f"{working_context}\n\n{MEMORY_UNAVAILABLE_GUIDANCE_BLOCK}"
 
         if "personal_task_query" in selected_tools:
-            selected_item = getattr(request.context.latest_payload, "personal_task_id", None)
+            payload = request.context.user_payload
+            selected_item = payload.personal_task_id if payload else None
             if selected_item:
                 working_context += (
                     f"\n\n# Continue Selected Personal Item {selected_item!r}\n"
@@ -436,9 +383,7 @@ class AgentRunHandler:
                     "announcement or immediately move on to a different next step."
                 )
 
-        recall_feedback_prompt = build_recall_feedback_prompt(
-            getattr(request.context, "recall_feedback", None)
-        )
+        recall_feedback_prompt = build_recall_feedback_prompt(request.context.recall_feedback)
         if recall_feedback_prompt:
             working_context = f"{working_context}\n\n{recall_feedback_prompt}"
         skill_prompt = _build_inline_skill_prompt(request)
@@ -449,13 +394,14 @@ class AgentRunHandler:
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
         # Only deliver guarded claims after the completion gate.
-        guarded = RunInstructions(getattr(request.context, "latest_user_message", "") or "").hold_answer
+        guarded = RunInstructions(request.context.latest_user_message).hold_answer
         streaming_enabled = (
             not guarded
-            and getattr(request.context, "streaming_chat_enabled", False)
+            and request.context.streaming_chat_enabled
             and not request.admission.requires_memory_evidence
         )
-        turn_id = getattr(request.context.latest_payload, "turn_id", None)
+        payload = request.context.user_payload
+        turn_id = payload.turn_id if payload else None
         control: RunControl = request.context.control
         launch = self._deps.background_launch_service
         active = request.context.active_run
@@ -533,16 +479,17 @@ class AgentRunHandler:
         run = request.context.active_run
         if run is None or not run.run_id.strip():
             raise RuntimeError("Chat agent run requires a canonical run_id")
-        self_memory = getattr(request.prompt_context, "self_memory", None)
-        attachments = resolve_effective_turn_attachments(request.context, resolver=self._attachment_resolver)
+        self_memory = request.prompt_context.self_memory
+        attachments = request.attachments
+        payload = request.context.user_payload
         text = request.context.latest_user_message
-        if not text and not attachments and getattr(request.context.latest_payload, "attachments", None):
+        if not text and not attachments and payload and payload.attachments:
             text = "[Image unavailable. Do not infer its contents.]"
         return AgentRunRequest(
-            before_dispatch=getattr(self_memory, "before_dispatch", None),
+            before_dispatch=self_memory.before_dispatch,
             input_privacy=InputPrivacy(
-                excluded_local_only_count=int(getattr(self_memory, "recent_life_brief_excluded_count", 0) or 0),
-                redacted=bool(getattr(self_memory, "recent_life_brief_redacted", False)),
+                excluded_local_only_count=self_memory.recent_life_brief_excluded_count,
+                redacted=self_memory.recent_life_brief_redacted,
             ),
             turn=UserTurnInput(
                 text=text,
@@ -561,8 +508,8 @@ class AgentRunHandler:
             session_id=request.context.session_id,
             run_revision=run.revision,
             turn_id=turn_id,
-            conversation_history=[with_image_references(item) for item in request.context.history or []],
-            reply_context=getattr(request.context, "reply_context", None),
+            conversation_history=[with_image_references(item) for item in request.context.history],
+            reply_context=request.context.reply_context,
             reasoning_policy=request.reasoning_policy,
             execution_preset="chat",
             execution_agent_id=request.context.runtime_key,
@@ -584,34 +531,26 @@ class AgentRunHandler:
                 self._deps,
                 request.context,
             ),
-            current_turn_in_model_context=bool(
-                getattr(request.context, "current_turn_in_model_context", False)
-            ),
+            current_turn_in_model_context=request.context.current_turn_in_model_context,
         )
 
     @staticmethod
     def _build_execution_result(
         *,
         request: PreparedAgentRunRequest,
-        execution_outcome: Any,
+        execution_outcome: ExecutionOutcome,
         turn_id: str | None,
         streamed: bool,
     ) -> AgentRunExecutionResult:
         return AgentRunExecutionResult(
             mode=request.mode,
             response_text=execution_outcome.content,
-            attachments=list(getattr(execution_outcome, "attachments", []) or []),
+            attachments=list(execution_outcome.attachments),
             message_payload={
-                **dict(getattr(execution_outcome, "message_payload", {}) or {}),
-                **build_recall_feedback_message_payload(
-                    getattr(request.context, "recall_feedback", None)
-                ),
+                **execution_outcome.message_payload,
+                **build_recall_feedback_message_payload(request.context.recall_feedback),
             },
-            context_usage=(
-                dict(execution_outcome.context_usage)
-                if isinstance(getattr(execution_outcome, "context_usage", None), dict)
-                else None
-            ),
+            context_usage=execution_outcome.context_usage,
             root_user_message=request.context.latest_user_message,
             execution_outcome=execution_outcome.to_dict(),
             turn_id=turn_id,

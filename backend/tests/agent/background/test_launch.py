@@ -10,6 +10,9 @@ from typing import Any
 
 import pytest
 
+from _shared.chat_handler import assembled_prompt
+
+
 from magi.agent.background import (
     BackgroundTaskManager,
     BackgroundTaskSpec,
@@ -91,6 +94,7 @@ def _make_request(
         execution_mode=None,
     )
     return PreparedAgentRunRequest(
+        prompt_context=assembled_prompt(), attachments=[],
         mode=None,
         context=context,
         admission=admission,

@@ -14,6 +14,7 @@ from ..common import (
     BaseAdmissionDecision,
     BaseRuntimeContext,
     ExecutionRequest,
+    UserMessagePayload,
 )
 from .run_contracts import AgentRun
 from ...execution.capability_resolver import CapabilityResolution
@@ -87,6 +88,10 @@ class ChatRuntimeContext(BaseRuntimeContext):
     core_model_supports_tool_calls: bool = True
     control: RunControl = field(default_factory=null_run_control)
 
+    @property
+    def user_payload(self) -> UserMessagePayload | None:
+        return self.latest_payload if isinstance(self.latest_payload, UserMessagePayload) else None
+
 
 @dataclass(slots=True)
 class ChatReplyContext:
@@ -145,7 +150,8 @@ class ChatExecutionRequest(ExecutionRequest):
 class PreparedAgentRunRequest(ChatExecutionRequest):
     """Chat-prepared inputs used to build the engine-level AgentRunRequest."""
 
-    prompt_context: PromptAssemblyContext | None = None
+    prompt_context: PromptAssemblyContext = field(repr=False)
+    attachments: list[dict[str, Any]] = field(repr=False)
     system_prompt: str = ""
     runtime_world_state: str = ""
     working_context: str = ""

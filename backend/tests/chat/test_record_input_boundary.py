@@ -5,6 +5,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_handler import assembled_prompt
+
+
 from _shared.chat_delivery import reply_port
 
 
@@ -87,6 +90,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
         session_run_coordinator=sessions, function_calling_orchestrator=host,
     ))
     request = PreparedAgentRunRequest(
+        prompt_context=assembled_prompt(), attachments=[],
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
         capabilities=SimpleNamespace(), selected_tools=["memory_query"], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
     )
@@ -152,6 +156,7 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
         notify_control_ready=AsyncMock(), background_launch_service=None, session_run_coordinator=sessions, function_calling_orchestrator=host,
     ))
     request = PreparedAgentRunRequest(
+        prompt_context=assembled_prompt(), attachments=[],
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
         capabilities=SimpleNamespace(), selected_tools=["memory_query"], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
     )
@@ -214,6 +219,7 @@ async def test_control_availability_is_announced_at_the_handler_boundary(
     callback = AsyncMock(side_effect=execute)
     monkeypatch.setattr(agent._coordinator._agent_run_handler, "_execute_orchestrator_run", callback)
     request = PreparedAgentRunRequest(
+        prompt_context=assembled_prompt(), attachments=[],
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
         capabilities=SimpleNamespace(), system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
     )

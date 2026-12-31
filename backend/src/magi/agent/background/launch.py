@@ -76,33 +76,30 @@ def build_spec_from_request(
     model context, tools, and reasoning policy together.
     """
     context = request.context
-    latest_payload = getattr(context, "latest_payload", None)
-    turn_id = getattr(latest_payload, "turn_id", None) or ""
+    payload = context.user_payload
+    turn_id = payload.turn_id if payload else None
     active_run = context.active_run
     if (
-        active_run is None or active_run.session_id != context.session_id
+        payload is None or active_run is None or active_run.session_id != context.session_id
         or active_run.run_id != checkpoint.run_id or active_run.revision != checkpoint.instructions.base_revision
         or not turn_id or active_run.root_turn_id != turn_id
     ):
         raise PermissionError("Chat handoff does not match the admitted root run")
     if trigger.requester != context.user_id or trigger != active_run.trigger:
         raise PermissionError("Chat handoff origin changed during execution")
-    workspace_path = str(getattr(latest_payload, "workspace_path", "") or "").strip() or None
-    user_message = context.latest_user_message or ""
-    memory = getattr(getattr(request, "prompt_context", None), "self_memory", None)
-    check = getattr(memory, "before_dispatch", None)
-    checkpoint.verify_origin(context.user_id, context.session_id, turn_id or None, authorized=check is not None)
+    workspace_path = (payload.workspace_path or "").strip() or None
+    user_message = context.latest_user_message
+    check = request.prompt_context.self_memory.before_dispatch
+    checkpoint.verify_origin(context.user_id, context.session_id, turn_id, authorized=check is not None)
     return BackgroundTaskSpec(
         user_id=context.user_id,
         session_id=context.session_id or "",
-        origin_turn_id=str(turn_id),
+        origin_turn_id=turn_id,
         title=_derive_title(user_message),
         goal=user_message,
         run_id=checkpoint.run_id,
-        selected_tools=list(request.capabilities.tools or []),
-        skill_preapproval_rules=tuple(
-            rules_to_strings(getattr(request, "skill_preapproval_rules", ()))
-        ),
+        selected_tools=list(request.capabilities.tools),
+        skill_preapproval_rules=tuple(rules_to_strings(request.skill_preapproval_rules)),
         workspace_path=workspace_path,
         trigger=trigger,
         timeout_seconds=timeout_seconds,
@@ -111,7 +108,7 @@ def build_spec_from_request(
         agent_run_checkpoint=checkpoint.to_dict(),
         before_dispatch=check,
         origin_owner_ref=(
-            getattr(context, "origin_owner_ref", None)
+            context.origin_owner_ref
             if check and trigger.trigger_type == "external_inbound" else None
         ),
         allow_memory_lookup=checkpoint.allow_memory_lookup,

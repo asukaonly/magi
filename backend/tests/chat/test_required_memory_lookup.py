@@ -11,6 +11,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_handler import assembled_prompt, chat_dependencies
+from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest, ChatRuntimeContext
+from magi.personality.turn_planner import PersonaTurnPlan
+
+
 from _shared.run_inputs import scripted_control
 
 from agent.permission_helpers import AllowAllPermissionGateway
@@ -38,7 +43,8 @@ SONG = "请查一下我的记忆，9 月 2 日听了哪首歌，谁唱的？"
 
 def admit(text, **kwargs):
     turn = UserMessagePayload(user_id="owner", session_id="s", turn_id="turn", content=text, **kwargs)
-    context = SimpleNamespace(
+    context = ChatRuntimeContext(
+        agent_id="owner", agent_type="chat", latest_fact=None, recent_facts=[], batch_facts=[], conversation_history=[],
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=turn, latest_user_message=text, session_id="s", user_id="owner",
         active_run=AgentRun("s", "run", revision=1), runtime_key="chat:s", history=[],
@@ -129,6 +135,7 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, control=None, s
     if not supports_calls:
         admission.capability_resolution = CapabilityResolver(host.tool_registry).resolve(model_supports_tool_calls=False)
     prepared = PreparedAgentRunRequest(
+        attachments=[], prompt_context=assembled_prompt(persona_turn_plan=layers.pop("persona_plan", None)),
         mode=None, context=ctx, admission=admission, capabilities=SimpleNamespace(),
         selected_tools=["memory_query"] if tools else [], system_prompt=SYSTEM_PROMPT_CACHE_BOUNDARY,
         **layers,
@@ -137,7 +144,7 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, control=None, s
     if token:
         ctrl.cancel_token = token
     plans = SimpleNamespace(current_run_plan=lambda session, run_id: None)
-    handler = AgentRunHandler(SimpleNamespace(model_context_port_factory=None, run_plan_store=plans))
+    handler = AgentRunHandler(chat_dependencies(model_context_port_factory=None, run_plan_store=plans))
     request = handler._build_agent_run_request(prepared, execution_workspace=None, turn_id="turn", control=ctrl)
     return await host.run(request)
 
@@ -421,7 +428,7 @@ async def test_policy_denial_is_not_retried(runtime, monkeypatch):
 
 
 async def run_owner_handler(runtime, question):
-    from magi.agent.task_agents.common import CapabilitySelection, ExecutionRequest
+    from magi.agent.task_agents.common import CapabilitySelection
     from magi.chat.task_agent.prompt_service import ChatPromptService
     from magi.chat.task_agent.memory_access import turn_memory_use
     from magi.memory.use_context import bind_use
@@ -433,8 +440,8 @@ async def run_owner_handler(runtime, question):
     context.streaming_chat_enabled = True
     admission.capability_resolution = CapabilityResolver(host.tool_registry).resolve()
     implicit = AsyncMock()
-    handler = AgentRunHandler(SimpleNamespace(
-        notify_control_ready=AsyncMock(), background_launch_service=None, session_run_coordinator=None, model_context_port_factory=None,
+    handler = AgentRunHandler(chat_dependencies(
+        notify_control_ready=AsyncMock(), background_launch_service=None, model_context_port_factory=None,
         run_plan_store=SimpleNamespace(current_run_plan=lambda session, run_id: None),
         function_calling_orchestrator=host, prompt_service=ChatPromptService(),
         context_service=ContextAssemblyService(
@@ -442,7 +449,7 @@ async def run_owner_handler(runtime, question):
             prompt_context_renderer=PromptContextRenderer(), retrieval_memory_provider=implicit,
         ),
     ))
-    request = await handler.build_request(ExecutionRequest(
+    request = await handler.build_request(ChatExecutionRequest(
         mode=None, context=context, admission=admission,
         capabilities=CapabilitySelection(
             tools=list(admission.capability_resolution.initial_exposed_tools), reasoning="registered tools",
@@ -757,7 +764,7 @@ async def test_register_alone_cannot_revoke_a_first_read(chat_runtime, register)
     host._call_llm_with_tools.return_value = {"content": "You left your watch at home."}
     result = await run(
         chat_runtime, "Where did I leave my watch?",
-        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=SimpleNamespace(register=register))),
+        persona_plan=PersonaTurnPlan("test", register=register),
     )
     assert result.succeeded
     retrieve.assert_awaited_once()
@@ -785,7 +792,7 @@ async def test_all_builtin_personas_verify_eligible_facts_before_answering(chat_
     host._call_llm_with_tools.return_value = {"content": "你说过上次提交了 123 元。"}
     result = await run(
         chat_runtime, question,
-        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=plan)),
+        persona_plan=plan,
     )
     assert result.succeeded
     retrieve.assert_awaited_once()

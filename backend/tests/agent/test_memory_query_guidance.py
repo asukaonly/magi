@@ -7,10 +7,14 @@ only turn-level guidance about source-of-truth handling and tool ordering.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 import pytest
+
+from _shared.chat_handler import assembled_prompt, chat_dependencies
+from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest, RecallFeedbackContext
+from magi.context.contracts import PromptPackage
+
 
 
 # ---------------------------------------------------------------------------
@@ -26,24 +30,12 @@ class _FakeContextService:
 
     async def build_prompt_package(self, **kwargs):  # type: ignore[no-untyped-def]
         self.calls.append(dict(kwargs))
-        return SimpleNamespace(
-            prompt_context={},
+        return PromptPackage(
+            prompt_context=assembled_prompt(),
             system_prompt="sys",
             runtime_world_state="world",
             working_context="working",
         )
-
-
-class _FakePromptService:
-    def augment_working_context_with_reply_context(
-        self,
-        *,
-        working_context,
-        reply_context=None,
-        recent_tool_state=None,
-    ):
-        _ = (reply_context, recent_tool_state)
-        return working_context
 
 
 def _build_context(message: str = "do you remember when we talked about X"):
@@ -79,12 +71,7 @@ def _build_context(message: str = "do you remember when we talked about X"):
 def _build_handler():
     from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 
-    return AgentRunHandler(
-        SimpleNamespace(
-            context_service=_FakeContextService(),
-            prompt_service=_FakePromptService(),
-        )
-    )
+    return AgentRunHandler(chat_dependencies(context_service=_FakeContextService()))
 
 
 @pytest.mark.asyncio
@@ -98,7 +85,7 @@ async def test_selected_capabilities_control_guidance_in_prepared_working_contex
 
     handler = _build_handler()
     request = await handler.build_request(
-        SimpleNamespace(
+        ChatExecutionRequest(
             mode=None,
             context=_build_context(),
             admission=TurnAdmissionDecision(
@@ -169,9 +156,9 @@ async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(
     context = _build_context("查我的记忆，我上次在哪？" if feedback else "请不要查我的记录。")
     context.active_run = AgentRun(context.session_id, "run-1")
     if feedback:
-        context.recall_feedback = SimpleNamespace(valid=False)
+        context.recall_feedback = RecallFeedbackContext("irrelevant", "before", "question", "answer", valid=False)
     admission = ChatTurnAdmissionService().resolve(context)
-    request = await handler.build_request(SimpleNamespace(
+    request = await handler.build_request(ChatExecutionRequest(
         mode=None, context=context, admission=admission,
         capabilities=CapabilitySelection(tools=["memory_query", "current_time"], reasoning="test"),
     ))
@@ -200,7 +187,7 @@ async def test_only_registered_guided_turns_request_a_written_reply(registered: 
         "question_id": "preferred_name",
         "question_text": next(iter(FIRST_CONTEXT_QUESTIONS["preferred_name"])) if registered else "Unregistered",
     }
-    request = await handler.build_request(SimpleNamespace(
+    request = await handler.build_request(ChatExecutionRequest(
         mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
         capabilities=CapabilitySelection(tools=["current_time"], reasoning="test"),
     ))
@@ -223,7 +210,7 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
     admission = ChatTurnAdmissionService().resolve(context)
     handler = _build_handler()
     tools = ["current_time", "memory_query"]
-    request = await handler.build_request(SimpleNamespace(
+    request = await handler.build_request(ChatExecutionRequest(
         mode=None, context=context, admission=admission,
         capabilities=CapabilitySelection(tools=tools, reasoning="test"),
     ))
@@ -261,7 +248,7 @@ async def test_chat_receipts_and_guidance_share_a_pinned_preference(monkeypatch,
     with i18n.language_context(device):
         async with agent.execution_scope(context):
             current["value"] = "zh" if expected == "en" else "en"
-            await handler.build_request(SimpleNamespace(
+            await handler.build_request(ChatExecutionRequest(
                 mode=None, context=context,
                 admission=TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None, reasoning="recall"),
                 capabilities=CapabilitySelection(tools=["memory_query"], reasoning="recall"),

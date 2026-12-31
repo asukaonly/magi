@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ....config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
-from .contracts import PreparedAgentRunRequest
+from .contracts import ChatRuntimeContext, PreparedAgentRunRequest
 
 
 def build_attachment_preparation_guidance_block(selected_tools: list[str]) -> str:
@@ -93,15 +93,11 @@ def append_static_blocks_before_cache_boundary(
 
 
 def resolve_execution_workspace(request: PreparedAgentRunRequest) -> str | None:
-    prompt_context = getattr(request, "prompt_context", None)
-    runtime_system = getattr(prompt_context, "runtime_system", None)
-    prompt_cwd = str(getattr(runtime_system, "cwd", "") or "").strip()
-    if prompt_cwd:
-        return prompt_cwd
-    return resolve_turn_workspace_path(request.context)
+    return request.prompt_context.runtime_system.cwd.strip() or resolve_turn_workspace_path(request.context)
 
 
-def resolve_turn_workspace_path(context: object) -> str | None:
-    latest_payload = getattr(context, "latest_payload", None)
-    workspace_path = str(getattr(latest_payload, "workspace_path", "") or "").strip()
-    return workspace_path or None
+def resolve_turn_workspace_path(context: ChatRuntimeContext) -> str | None:
+    payload = context.user_payload
+    if payload is None or not payload.workspace_path:
+        return None
+    return payload.workspace_path.strip() or None

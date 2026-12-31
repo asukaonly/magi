@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ....agent.execution.attachment_resolver import AttachmentResolverPort
+from .contracts import ChatRuntimeContext
 
 
 def _is_image(attachment: dict[str, Any]) -> bool:
@@ -14,7 +15,7 @@ def _is_image(attachment: dict[str, Any]) -> bool:
 
 
 def resolve_effective_turn_attachments(
-    context: object,
+    context: ChatRuntimeContext,
     *,
     resolver: AttachmentResolverPort,
 ) -> list[dict[str, Any]]:
@@ -25,10 +26,7 @@ def resolve_effective_turn_attachments(
     ``NullAttachmentResolver`` (which resolves nothing).
     """
 
-    allow_images = (
-        getattr(context, "allow_media_grounding_for_conversation", False) is True
-        and getattr(context, "core_model_supports_vision", False) is True
-    )
+    allow_images = context.allow_media_grounding_for_conversation and context.core_model_supports_vision
     attachments: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
@@ -57,12 +55,12 @@ def resolve_effective_turn_attachments(
                 seen_ids.add(attachment_id)
             attachments.append(normalized)
 
-    latest_payload = getattr(context, "latest_payload", None)
-    append_items(getattr(latest_payload, "attachments", []) if latest_payload is not None else [])
+    if payload := context.user_payload:
+        append_items(payload.attachments)
 
-    reply_context = getattr(context, "reply_context", None)
-    if bool(getattr(reply_context, "is_explicit_reply", False)):
-        structured_payload = getattr(reply_context, "structured_payload", None)
+    reply_context = context.reply_context
+    if reply_context and reply_context.is_explicit_reply:
+        structured_payload = reply_context.structured_payload
         if isinstance(structured_payload, dict):
             append_items(structured_payload.get("attachments"), resolve_managed_payload=True)
 
@@ -70,7 +68,7 @@ def resolve_effective_turn_attachments(
 
 
 def _resolve_managed_attachment_payload(
-    context: object,
+    context: ChatRuntimeContext,
     attachment: dict[str, Any],
     *,
     resolver: AttachmentResolverPort,
@@ -78,12 +76,8 @@ def _resolve_managed_attachment_payload(
     attachment_id = str(attachment.get("attachment_id") or "").strip()
     if not attachment_id:
         return attachment
-    user_id = _context_value(context, "user_id")
-    session_id = _context_value(context, "session_id")
-    if not user_id or not session_id:
-        latest_payload = getattr(context, "latest_payload", None)
-        user_id = user_id or _context_value(latest_payload, "user_id")
-        session_id = session_id or _context_value(latest_payload, "session_id")
+    user_id = context.user_id.strip()
+    session_id = context.session_id.strip()
     if not user_id or not session_id:
         return attachment
     try:
@@ -97,9 +91,3 @@ def _resolve_managed_attachment_payload(
         if value is not None:
             merged.setdefault(key, value)
     return merged
-
-
-def _context_value(context: object | None, field_name: str) -> str:
-    if context is None:
-        return ""
-    return str(getattr(context, field_name, "") or "").strip()
