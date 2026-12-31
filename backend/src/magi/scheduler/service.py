@@ -26,6 +26,7 @@ from ..core.model_priority import LLMRequestPriority, model_priority_scope
 from .contracts import (
     ScheduleDefinition,
     ScheduleConflictError,
+    ScheduleReadbackError,
     ScheduleTargetUnavailableError,
     interval_cadence_hash,
     schedule_creation_fingerprint,
@@ -258,7 +259,10 @@ class SchedulerService:
             if create_only:
                 fingerprint = await self._repository.get_creation_fingerprint(definition.schedule_id)
                 if fingerprint is not None:
-                    if fingerprint != schedule_creation_fingerprint(definition) or existing is None:
+                    if (
+                        fingerprint != schedule_creation_fingerprint(definition) or existing is None
+                        or not existing.same_configuration_as(definition)
+                    ):
                         raise ScheduleConflictError("Schedule creation was already accepted; reload the schedule list")
                     if existing.enabled and (await self._scheduler_call(self._scheduler.get_job, existing.job_id or existing.schedule_id)) is None:
                         await self._upsert_job(existing)
@@ -289,8 +293,13 @@ class SchedulerService:
                     await self._scheduler_call(self._scheduler.remove_job, definition.job_id or definition.schedule_id)
                 except JobLookupError:
                     pass
-            persisted = await self._repository.get_schedule(definition.schedule_id)
-        return persisted or definition
+            return await self._readback(definition)
+
+    async def _readback(self, definition: ScheduleDefinition) -> ScheduleDefinition:
+        saved = await self._repository.get_schedule(definition.schedule_id)
+        if saved is None or not saved.same_configuration_as(definition):
+            raise ScheduleReadbackError("The persisted schedule did not match the submitted definition.")
+        return saved
 
     async def schedule_once(
         self,
@@ -357,8 +366,7 @@ class SchedulerService:
             await self._unschedule_locked(schedule_id)
         await self._repository.upsert_schedule(definition)
         await self._upsert_job(definition)
-        persisted = await self._repository.get_schedule(schedule_id)
-        return persisted or definition
+        return await self._readback(definition)
 
     async def schedule_interval(
         self,
@@ -431,12 +439,14 @@ class SchedulerService:
     ) -> None:
         schedule = await self._repository.get_schedule(schedule_id)
         await self._repository.delete_schedule(schedule_id, expected_revision=expected_revision)
+        if await self._repository.get_schedule(schedule_id) is not None:
+            raise ScheduleReadbackError("The deleted schedule is still present.")
         if schedule is not None and (key := interval_cadence_hash(schedule)) is not None:
             self._interval_deadlines.pop(key, None)
         job_id = schedule.job_id if schedule is not None else schedule_id
         try:
             await self._scheduler_call(self._scheduler.remove_job, job_id)
-        except Exception:
+        except JobLookupError:
             pass
         if schedule is not None:
             await self._repository.clear_target_schedule_binding(

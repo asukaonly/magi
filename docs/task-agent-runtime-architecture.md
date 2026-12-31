@@ -3063,6 +3063,11 @@ definitions remain outside this tool. Creation uses a durable identifier
 receipt. Mutations compare revisions and handler admission checks the active
 revision inside the transaction. A manual run cannot override a user agent
 payload. A one-time ISO datetime must specify its offset.
+A successful registration requires a matching persisted definition, including
+the trigger, payload, owner and enabled state. The scheduler checks this before
+any privacy projection and confirms absence on removal. A missing or different
+readback is uncertain and never a reason to resubmit the same operation.
+A create retry cannot confirm a definition changed by a subsequent edit.
 The scheduler validates unattended tool selections on the task target when
 created, updated and loaded for execution. The schedule capability receives
 one operation for the authenticated conversation. A lookup opt-out restricts

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import time
 
 import pytest
@@ -302,5 +303,52 @@ async def test_reject_undeclared_and_inaccessible_schedule_inputs(tmp_path, monk
         ):
             assert not (await invoke_tool(tool, {"action": "add", **bad}, owner)).success
         assert not await service.repository.list_schedules()
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["missing", "time", "origin", "prompt", "enabled", "removal"])
+async def test_schedule_confirms_persisted_state_before_privacy_projection(tmp_path, monkeypatch, fault):
+    service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
+    await service.start(paused=True)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
+    tool = ScheduleTool()
+    context = _context(tmp_path).model_copy(update={"allow_memory_lookup": False})
+    get = service.repository.get_schedule
+    request = {
+        "action": "add", "schedule_id": "proof", "schedule": {
+            "trigger": {"trigger_type": "once", "config": {"run_at": 4_000_000_000}},
+            "target": {"prompt": "private task"},
+        },
+    }
+
+    async def changed(identity):
+        row = await get(identity)
+        if not row or fault == "missing":
+            return None
+        if fault == "time":
+            return replace(row, trigger=replace(row.trigger, config={"run_at": 4_000_000_001}))
+        if fault == "origin":
+            return replace(row, metadata={**row.metadata, "user_id": "someone-else"})
+        if fault == "prompt":
+            return replace(row, target_payload={**row.target_payload, "prompt": "another task"})
+        return replace(row, enabled=False)
+
+    try:
+        if fault == "removal":
+            assert (await invoke_tool(tool, request, context)).success
+            request = {"action": "remove", "schedule_id": "agent-task:proof"}
+
+            async def skip_delete(*args, **kwargs):
+                pass
+
+            monkeypatch.setattr(service.repository, "delete_schedule", skip_delete)
+        else:
+            monkeypatch.setattr(service.repository, "get_schedule", changed)
+        result = await invoke_tool(tool, request, context)
+        assert not result.success and result.operation_status == "uncertain"
+        assert result.error_code == "TOOL_EFFECT_UNCERTAIN" and "private task" not in str(result)
+        assert await get("agent-task:proof") is not None
     finally:
         await service.stop()

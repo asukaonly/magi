@@ -10,7 +10,7 @@ from magi_plugin_sdk.capability_tools import CapabilityServices
 from magi_plugin_sdk.tools import ToolErrorCode, ToolResult
 
 from magi.core.tool_context import ToolExecutionContext
-from magi.scheduler.contracts import ScheduleConflictError
+from magi.scheduler.contracts import ScheduleConflictError, ScheduleReadbackError
 from magi.scheduler.management import ScheduleActorContext, ScheduleManagementService, SchedulePermissionError
 from magi.scheduler.provider import require_scheduler_service
 from magi.scheduler.service import SchedulerService
@@ -95,6 +95,10 @@ def schedule_service(
             )
         except SchedulePermissionError as exc:
             return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.PERMISSION_DENIED.value)
+        except ScheduleReadbackError as exc:
+            return ToolResult(
+                success=False, operation_status="uncertain", error=str(exc), error_code="TOOL_EFFECT_UNCERTAIN",
+            )
         except ScheduleConflictError as exc:
             return ToolResult(
                 success=False, error=str(exc), error_code="SCHEDULE_CONFLICT", metadata={"effect_state": "none"},

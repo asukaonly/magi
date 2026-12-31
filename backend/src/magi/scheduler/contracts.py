@@ -98,6 +98,10 @@ class ScheduleTargetUnavailableError(RuntimeError):
     """A contributor lost readiness before admitting any work."""
 
 
+class ScheduleReadbackError(RuntimeError):
+    """The scheduler could not confirm a mutation that may have committed."""
+
+
 class ScheduleConflictError(ValueError):
     """A schedule mutation was based on an obsolete definition."""
 

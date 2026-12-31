@@ -24,6 +24,8 @@ async def test_conditional_mutations_update_live_jobs_and_preserve_paused_defini
 
         paused = await service.schedule(replace(first, enabled=False), expected_revision=first.revision)
         assert paused.revision > first.revision
+        with pytest.raises(ScheduleConflictError):
+            await service.schedule(definition, create_only=True)
         assert await service.get_schedule(first.schedule_id) is not None
         assert service._scheduler.get_job(first.schedule_id) is None
         with pytest.raises(ScheduleConflictError):
