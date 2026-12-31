@@ -44,8 +44,6 @@ PLUGIN_INSTALL_FILES=(
   "${STRICT_ASYNC_FILES[@]}" "${STRICT_STORAGE_FILES[@]}"
 
 TYPE_GATE_DIRS=(
-  magi/control/actions
-  magi/agent/execution/function_calling
   magi/chat/task_agent/postprocess
   magi/chat/contracts.py
   magi/agent/workers
@@ -55,16 +53,13 @@ TYPE_GATE_DIRS=(
   magi/memory/l1/entities
   magi/memory/l1/retrieval
   magi/memory/l1/storage
-  magi/memory/l2/assertions
   magi/memory/l2/entities
   magi/memory/l2/extraction
   magi/memory/l2/governance
   magi/memory/l2/graph
   magi/memory/l2/pipeline/prompts
-  magi/memory/l2/pipeline/validation
   magi/memory/l2/projection
   magi/memory/l2/retrieval
-  magi/memory/l2/storage
   magi/memory/l3/embeddings
   magi/memory/l3/evidence
   magi/memory/l3/retrieval
@@ -84,12 +79,9 @@ TYPE_GATE_DIRS=(
 
 TYPE_GATE_FILES=(
   "${PLUGIN_INSTALL_FILES[@]}"
-  magi/agent/execution/action_receipts.py
-  magi/agent/execution/action_proposal.py
   magi/utils/workspace_access.py
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/workspace_paths.py"
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/file_validation.py"
-  magi/agent/execution/action_binding.py
   magi/agent/execution/child_context.py
   magi/agent/execution/child_preset.py
   magi/agent/execution/child_result.py
@@ -121,6 +113,7 @@ TYPE_GATE_FILES=(
   magi/memory/l1/ports.py
   magi/memory/l1/storage_snapshot.py
   magi/memory/embedding/ports.py magi/memory/embedding/scoped_search.py
+  magi/memory/l2/storage/rows.py
   magi/memory/l2/entity_names.py
   magi/memory/l2/assertion_display.py
   magi/memory/l2/corrections/history.py
@@ -207,6 +200,8 @@ BOUNDARY_TARGETS=(
   magi/agent/execution/completion_gate.py magi/agent/execution/completion_policy.py
   magi/agent/execution/context_fingerprint.py magi/agent/execution/contracts.py
   magi/agent/execution/evidence.py magi/agent/execution/journal.py
+  magi/control/actions magi/agent/execution/action_receipts.py
+  magi/agent/execution/action_proposal.py magi/agent/execution/action_binding.py
   magi/agent/execution/instructions.py magi/agent/execution/memory_proposal.py
   magi/agent/execution/local_tool_rendering.py magi/agent/execution/model_capabilities.py
   magi/agent/execution/model_context_port.py magi/agent/execution/reasoning.py
@@ -375,6 +370,9 @@ BOUNDARY_TARGETS=(
   magi/memory/l2/experiences/organization.py magi/memory/l2/experiences/store.py
   magi/memory/l2/experiences/source_event_forgetting.py
   magi/memory/l2/models.py
+  magi/memory/l2/assertions magi/memory/l2/storage magi/memory/l2/episode_formation.py
+  magi/memory/hybrid_retrieval/entity_semantic_builder.py magi/memory/unified_store.py
+  magi/memory/l2/pipeline/validation
   magi/memory/l2/pipeline/extraction_contracts.py magi/memory/l2/reviews magi/memory/l3/models.py
   magi/memory/l3/summary_output.py magi/memory/l3/temporal_llm_service.py
   magi/memory/l3/temporal_prompt_renderer.py magi/memory/l3/temporal_model_client.py
