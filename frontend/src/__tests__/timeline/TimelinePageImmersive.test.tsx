@@ -281,6 +281,8 @@ describe("TimelinePage (immersive)", () => {
       expect(await screen.findByRole('button',{name:'最近 30 天'})).toHaveAttribute('aria-pressed','true');
       expect(reader.mock.calls.at(-1)?.[0]).toMatchObject({recent_through:through,include_chat:false,compare_history:false});
       expect(reader.mock.calls.at(-1)?.slice(2,4)).toEqual([start,end]);
+      expect(useChatShellStore.getState().timelinePanel.viewportStart).toBe(start);
+      expect(useChatShellStore.getState().timelinePanel.monthForCalendar).toBe(through.slice(0,7));
       expect(useChatShellStore.getState().timelinePanel.selectedRangeStart).toBe(isoDateForTimestamp(start));
       expect(useChatShellStore.getState().timelinePanel.selectedRangeEnd).toBe(through);
       expect(document.querySelectorAll('button[id^="review-album-day-"]')).toHaveLength(30);

@@ -459,7 +459,7 @@ export const TimelinePage: React.FC = () => {
       onSelectStandoutEpisode: handleSelectStandoutEpisode,
       scale,
       dateLabel,
-      viewportStart,
+      viewportStart: windowStart,
       canGoNext,
       onScaleChange: handleScaleChange,
       onPrevious: handlePrevious,
@@ -469,6 +469,7 @@ export const TimelinePage: React.FC = () => {
     });
   }, [
     viewportStart,
+    windowStart,
     anchor.moment,
     selectedRangeStart,
     selectedRangeEnd,
@@ -676,7 +677,7 @@ export const TimelinePage: React.FC = () => {
         <Feather className="h-5 w-5" />
       </button> : null}
 
-      {history && <HistoryReader range={{start:viewportStart, end:viewportEnd}} sources={viewport?.source_mix?.map(item => item.source_type)}
+      {history && <HistoryReader range={{start:windowStart, end:viewportEnd}} sources={viewport?.source_mix?.map(item => item.source_type)}
         initialSearch={history.initialSearch} initialAnchor={history.eventId} calendar={position()} onClose={() => setHistory(undefined)} busy={draft.busy}
         onChoose={ids => void draft.start({event_ids:ids}, remember())}/>}
       <QuickEntrySheet

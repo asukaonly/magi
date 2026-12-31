@@ -2,13 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ReviewDatePicker } from '@/components/timeline/immersive/ReviewDatePicker';
+import { monthKeyForDate } from '@/domain/timeline/calendarWindow';
 import i18n from '@/i18n';
 import { useChatShellStore } from '@/stores';
 
-function openReview(scale: 'day' | 'week' | 'month', start: Date) {
+function openReview(scale: 'day' | 'week' | 'month', start: Date, calendar = start) {
   const onSelectFromDateInput = vi.fn();
   useChatShellStore.getState().setTimelinePanel({
     scale,
+    monthForCalendar: monthKeyForDate(calendar.getTime() / 1000),
     viewportStart: start.getTime() / 1000,
     onSelectFromDateInput,
   });
@@ -51,6 +53,15 @@ describe('ReviewDatePicker', () => {
     expect(screen.getByRole('button', { name: /Jan 5.*Jan 11/ })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Dec 29.*Jan 4/ }));
     expect(select).toHaveBeenCalledWith('2026-W01');
+  });
+
+  it('opens the current calendar year when the recent range starts in December', () => {
+    const today = new Date(2026, 0, 6);
+    vi.setSystemTime(today);
+    const select = openReview('month', new Date(2025, 11, 8), today);
+    expect(screen.getByRole('button', { name: 'Next year' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Jan' }));
+    expect(select).toHaveBeenCalledWith('2026-01');
   });
 
   it('limits month selection and year navigation to the present', () => {

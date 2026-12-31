@@ -23,7 +23,7 @@ export function ReviewDatePicker({ dateLabel }: { dateLabel: string }) {
         </button></PopoverTrigger>
       </h1>
       <PopoverContent align="start" className="w-auto p-0">
-        {panel.scale === 'month' ? <MonthGridPicker today={today} selectedMonth={`${date.getFullYear()}-${number(date.getMonth() + 1)}`} onSelectMonth={select} />
+        {panel.scale === 'month' ? <MonthGridPicker today={today} selectedMonth={panel.monthForCalendar} onSelectMonth={select} />
           : panel.scale === 'week' ? <WeekListPicker today={today} selectedWeekStart={panel.viewportStart} onSelectWeek={select} />
             : <Calendar mode="single" today={today} toDate={today} selected={date} onSelect={value => {
               if (value) select(`${value.getFullYear()}-${number(value.getMonth() + 1)}-${number(value.getDate())}`);
