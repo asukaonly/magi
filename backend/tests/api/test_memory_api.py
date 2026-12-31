@@ -2472,7 +2472,7 @@ async def test_memory_clear_api_rejects_old_control_waiters_and_reopens(
 
     assert response.status_code == 200
     assert store.plan_state("session-old").active is False
-    assert store.current_run_plan("session-old") is None
+    assert store.current_run_plan("session-old", run_id="run-old") is None
     assert store.ask_state("session-old") is None
     assert registry.snapshot(session_id="*") == []
     assert (
