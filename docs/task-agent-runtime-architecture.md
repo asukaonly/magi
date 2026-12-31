@@ -1903,7 +1903,10 @@ File reads require continuous displayed coverage of
 the identified revision, excerpts need a displayed range, and attachment
 IDs are separate from workspace paths. A task mutation proves a task change.
 Only a synchronized notification or enabled one-shot registration proves
-a reminder. Schedule changes have their own proof. A generic observation
+a reminder. A task patch can invalidate a prior registration without proving
+a new one. Pausing a project withdraws the registrations of its current
+children. A cascade withdraws both task and reminder evidence for the
+deleted children. Schedule changes have their own proof. A generic observation
 names the tool and cannot replace a domain receipt. Listing schedules or
 attachments proves only a read-only lookup, even when the same capability
 also handles changes or content reads. Text references identify

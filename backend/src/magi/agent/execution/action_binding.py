@@ -39,6 +39,8 @@ class ActionReceipt:
     workspace: str | None = None
     delivery_key: str = ""
     remote_key: str = ""
+    parent_project: str | None = None
+    suspends_child_reminders: bool = False
 
 
 @dataclass(slots=True)
@@ -133,17 +135,30 @@ def _task(
     op = command.action
     if op == "delete":
         target = command.item_id or ""
-        deleted = success and result.item is None and target in result.deleted_ids
-        return ActionReceipt("task", target, op, deleted), ActionReceipt("reminder", target, op, False)
+        deleted = result.deleted_ids
+        valid = success and result.item is None and deleted[:1] == [target] and (command.cascade or len(deleted) == 1)
+        if not valid:
+            return (ActionReceipt("task", target, op, False),)
+        # A cascade withdraws the children's proofs. It proves only the requested delete.
+        return tuple(
+            receipt for key in deleted for receipt in (
+                ActionReceipt("task", key, op, key == target), ActionReceipt("reminder", key, op, False),
+            )
+        )
     item = result.item
     if not item or not item.id:
         return ()
     target = command.item_id or item.id
     origin = TaskReference(kind="chat", id=turn, session_id=session)
     valid = success and command.matches_item(item, user_id=owner, origin=origin)
-    task = ActionReceipt("task", target, op, valid)
+    task = ActionReceipt(
+        "task", target, op, valid, parent_project=item.parent_id,
+        suspends_child_reminders=item.kind == "project" and not item.permits_child_reminders,
+    )
     if "remind_at" not in command.fields.model_fields_set and valid and item.remind_at:
-        # An unrelated patch may keep an earlier registration, never create a new one.
+        # A later patch may invalidate an earlier registration, never prove a new one.
+        if result.reminders_pending:
+            return task, ActionReceipt("reminder", target, op, False, pending=True)
         return (task,)
     if not command.fields.remind_at or not valid:
         return task, ActionReceipt("reminder", target, op, False)

@@ -33,6 +33,7 @@ def current_receipts(
     reads: dict[tuple[str, str], list[_BoundReceipt]] = {}
     deliveries: list[_BoundReceipt] = []
     observed: set[str] = set()
+    parents: dict[str, str | None] = {}
     for item in evidence:
         cited = refs is None or item.evidence_id in refs
         for receipt in item.action_receipts:
@@ -55,6 +56,12 @@ def current_receipts(
                 continue
             if not item.success and not item.uncertain and not item.failed_after_commit:
                 continue
+            if receipt.kind == "task" and settled:
+                parents[receipt.target] = receipt.parent_project
+                if receipt.suspends_child_reminders:
+                    for child, project in parents.items():
+                        if project == receipt.target:
+                            latest.pop(("reminder", child), None)
             if receipt.kind == "save":
                 reads.pop(("file_read", receipt.target), None)
             key = (receipt.kind, receipt.target)
@@ -88,6 +95,8 @@ def incomplete_operation(evidence: Sequence[ToolExecutionEvidence]) -> str | Non
                 failed.pop(item.operation_ref, None)
         if item.success:
             for receipt in item.action_receipts:
+                if receipt.kind == "task" and receipt.confirmed:
+                    pending.discard(receipt.target)
                 if receipt.kind == "reminder":
                     if receipt.pending:
                         pending.add(receipt.target)

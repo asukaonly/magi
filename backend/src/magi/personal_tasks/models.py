@@ -83,6 +83,10 @@ class PersonalItem(ItemFields):
     reminder_synced_revision: int = 0
     reminder_delivered_revision: int = 0
 
+    @property
+    def permits_child_reminders(self) -> bool:
+        return self.kind == "project" and self.status == "active"
+
 
 class ItemPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")

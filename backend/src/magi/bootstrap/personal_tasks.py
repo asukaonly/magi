@@ -75,7 +75,7 @@ class PersonalTaskRemindersModule(LifecycleModule):
                 parent = (await self._service.store.get(item.user_id, item.parent_id)).item
             except TaskNotFoundError:
                 return False
-            if parent.status != "active":
+            if not parent.permits_child_reminders:
                 return False
         return True
 

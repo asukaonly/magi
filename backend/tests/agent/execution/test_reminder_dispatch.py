@@ -11,6 +11,10 @@ import pytest
 from _shared.chat_inputs import delivery_envelope
 from agent.agent_run_helpers import run_agent
 from magi.agent.background import BackgroundTaskStore
+from magi.agent.execution.action_binding import bind_actions
+from magi.agent.execution.action_receipts import incomplete_operation
+from magi.agent.execution.evidence import ToolExecutionEvidence
+from magi.agent.execution.plan_evidence import PlanEvidence
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.turn_input import UserTurnInput
 from magi.bootstrap.context import RuntimeBootstrapContext
@@ -74,7 +78,6 @@ async def test_list_schedules_can_prove_a_lookup_but_not_a_registration(reminder
     from magi.agent.execution.function_calling.step_models import FunctionCallingStepState, StepExecutionContext
     from magi.agent.execution.function_calling.step_tool_batch import FunctionCallingToolBatchExecutor
     from magi.agent.execution.instructions import RunInstructions
-    from magi.agent.execution.plan_evidence import PlanEvidence
     from magi.control.common import InteractionBroker
     from magi.control.permission.classifier import RiskClassifier
     from magi.control.permission.gateway import PermissionGateway
@@ -277,6 +280,57 @@ async def test_paused_project_sync_does_not_prove_registration(reminder_runtime,
     assert not any(s.trigger.trigger_type is TriggerType.ONCE for s in await scheduler.repository.list_schedules())
     assert result.partially_delivered and result.failure_reason == "reminder_pending"
     assert CONFIRMATION not in result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["move", "pause", "delete", "rename", "detach"])
+async def test_plan_follows_actual_project_reminder_changes(reminder_runtime, change):
+    from magi.personal_tasks.models import TaskReference
+
+    tasks, scheduler = reminder_runtime
+    history = []
+
+    async def mutate(request, action="create", **kwargs):
+        command = TaskMutation(action=action, request_id=request, **kwargs)
+        saved = await tasks.mutate(
+            "local_user", command, actor="agent", references=[TaskReference(kind="chat", id="turn", session_id="session")],
+        )
+        receipts = bind_actions(
+            "personal_task_update", command.model_dump(exclude_unset=True), success=True,
+            result=saved.model_dump(mode="json"), user_id="local_user", session_id="session", workspace=None, turn_id="turn",
+        )
+        assert receipts[0].confirmed
+        history.append(ToolExecutionEvidence(
+            "personal_task_update", True, "external_write", "reconcilable",
+            evidence_id=request, action_receipts=receipts, operation_ref=request,
+        ))
+        return saved.item
+
+    project = await mutate("parent", fields=ItemPatch(
+        title="Project", kind="project", status="waiting" if change == "move" else "active",
+    ))
+    due = datetime.now().astimezone() + timedelta(hours=1)
+    child = await mutate("child", fields=ItemPatch(
+        title="Tea", parent_id=None if change == "move" else project.id, remind_at=due.isoformat(),
+    ))
+    assert PlanEvidence.for_dispatch(history, "")("reminder", child.id, ("child",))
+    if change == "delete":
+        await mutate("delete", "delete", item_id=project.id, expected_version=project.version, cascade=True)
+    elif change in {"pause", "detach"}:
+        if change == "detach":
+            await mutate("detach", "update", item_id=child.id, expected_version=child.version, fields=ItemPatch(parent_id=None))
+        await mutate("pause", "update", item_id=project.id, expected_version=project.version, fields=ItemPatch(status="waiting"))
+    else:
+        fields = ItemPatch(parent_id=project.id) if change == "move" else ItemPatch(title="Tea today")
+        await mutate(change, "update", item_id=child.id, expected_version=child.version, fields=fields)
+    scheduled = any(row.target_key == child.id for row in await scheduler.repository.list_schedules())
+    assert scheduled == (change in {"rename", "detach"})
+    restored = [ToolExecutionEvidence.from_dict(row.to_dict()) for row in history]
+    proof = PlanEvidence.for_dispatch(restored, "")
+    assert incomplete_operation(restored) == ("reminder_pending" if change == "move" else None)
+    assert proof("task", child.id, ("child",)) == (change == "pause")
+    assert proof("reminder", child.id, ("child",)) == scheduled
+    assert not proof("reminder", child.id, (change,))
 
 
 @pytest.mark.asyncio
