@@ -134,8 +134,8 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
     name: assistantName, avatar: assistantAvatar, personas: assistantPersonas,
   }), [assistantName, assistantAvatar, assistantPersonas]);
   const execution = useMemo<TimelineExecutionBindings>(() => ({
-    onOpenTraceDrawer, onRequestRunCancel, onRequestRunDetach,
-  }), [onOpenTraceDrawer, onRequestRunCancel, onRequestRunDetach]);
+    sessionId: currentSessionId, onOpenTraceDrawer, onRequestRunCancel, onRequestRunDetach,
+  }), [currentSessionId, onOpenTraceDrawer, onRequestRunCancel, onRequestRunDetach]);
   const lastAssistantId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].role === 'assistant') {

@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProjectedExecutionProgressPresentation } from '@/domain/chat/presentation';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 import { isPendingRunState } from '@/domain/chat/run-state';
+import { useLiveTurnProgress } from '@/hooks/useLiveTurnProgress';
+import { useConversationStore } from '@/stores/conversation-store';
 import type { TimelineExecutionBindings } from './TimelineRowShared';
 import { AssistantRuntimePanel } from './AssistantRuntimePanel';
 import { ExecutionProgressPanel, ExecutionRunActions } from './ExecutionProgressPanel';
@@ -19,14 +22,31 @@ export const TimelineExecutionPanel = ({
   message, executionProgress, variant, execution, shouldReduceMotion,
 }: TimelineExecutionPanelProps) => {
   const { t } = useTranslation('app');
-  const turnId = executionProgress?.turnId;
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const storeSessionId = useConversationStore((state) => state.currentSessionId);
+  const sessionId = execution.sessionId ?? storeSessionId;
+  const turnId = executionProgress?.turnId ?? null;
+  const isInterim = message.messageKind === 'assistant_interim';
+  const active = Boolean(
+    executionProgress
+    && isPendingRunState(executionProgress.executionState)
+    && (Boolean(message.streaming) || message.kind === 'status' || isInterim),
+  );
+  const needsAttention = Boolean(
+    executionProgress
+    && !['running', 'queued', 'completed'].includes(executionProgress.executionState),
+  );
+
+  useLiveTurnProgress({
+    enabled: active && !needsAttention && detailsExpanded,
+    sessionId,
+    turnId,
+    runId: message.runState?.run_id ?? null,
+  });
+
   if (!executionProgress || !turnId) return null;
 
-  const isInterim = message.messageKind === 'assistant_interim';
-  const active = isPendingRunState(executionProgress.executionState)
-    && (Boolean(message.streaming) || message.kind === 'status' || isInterim);
   const showProgress = active && (message.kind === 'status' || isInterim || !message.content.trim());
-  const needsAttention = !['running', 'queued', 'completed'].includes(executionProgress.executionState);
   const runtimeStatuses = isInterim && message.content.trim()
     ? [{ source: 'assistant_interim', content: message.content }, ...(message.runtimeStatuses ?? [])]
     : message.runtimeStatuses;
@@ -63,6 +83,7 @@ export const TimelineExecutionPanel = ({
         progressText={turnId === 'bootstrap-init-pending' ? message.content : undefined}
         shouldReduceMotion={shouldReduceMotion}
         actions={needsAttention ? undefined : actions}
+        onExpandedChange={setDetailsExpanded}
       >
         {hasDetails && !needsAttention ? (
           <>

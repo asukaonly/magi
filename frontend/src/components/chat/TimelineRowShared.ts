@@ -14,6 +14,7 @@ export type TimelineAssistantIdentity = {
 };
 
 export type TimelineExecutionBindings = {
+  sessionId?: string | null;
   onOpenTraceDrawer: (turnId: string) => void;
   onRequestRunCancel: (turnId: string) => void;
   onRequestRunDetach: (turnId: string) => void;

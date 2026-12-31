@@ -11,12 +11,13 @@ type AssistantRuntimePanelProps = {
   progressText?: string;
   shouldReduceMotion?: boolean;
   actions?: ReactNode;
+  onExpandedChange?: (expanded: boolean) => void;
   children?: ReactNode;
 };
 
 export function AssistantRuntimePanel({
   runtimeStatuses, streaming, showProgress = streaming,
-  progressText, shouldReduceMotion, actions, children,
+  progressText, shouldReduceMotion, actions, onExpandedChange, children,
 }: AssistantRuntimePanelProps) {
   const { t } = useTranslation('app');
   const visibleStatuses = useMemo(
@@ -31,6 +32,10 @@ export function AssistantRuntimePanel({
   useEffect(() => {
     setExpanded(false);
   }, [streaming, showProgress]);
+
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
 
   useEffect(() => {
     if (!streaming || !expanded || !scrollRef.current) {
