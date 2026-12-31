@@ -87,7 +87,7 @@ async def test_older_files_are_discoverable_via_production_manifest_and_reader(s
     assert "storage" not in str(page.data)
     receipts = bind_actions(
         "read_chat_attachment", parameters, success=True, result=page.data,
-        user_id="owner", session_id="sample", workspace=None,
+        user_id="owner", session_id="sample", workspace=None, turn_id="turn",
     )
     call = ToolCallResult("lookup", "read_chat_attachment", True, data=page.data, action_receipts=receipts)
     seen = FunctionCallingPostprocessor().project_tool_result("read_chat_attachment", call, evidence_ref="a")

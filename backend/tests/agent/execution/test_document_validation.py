@@ -29,7 +29,7 @@ async def _publish(tmp_path, name, op="create"):
     assert result.success and result.data["readback_verified"]
     key = tool.get_schema().name
     receipts = bind_actions(
-        key, args, success=True, result=result.data, workspace=ctx.workspace, user_id="test", session_id="s",
+        key, args, success=True, result=result.data, workspace=ctx.workspace, user_id="test", session_id="s", turn_id="turn",
     )
     assert receipts[0].confirmed
     return ctx, ToolExecutionEvidence(

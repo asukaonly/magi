@@ -225,7 +225,7 @@ class ToolInvocationService:
                             call.name, authorized, success=(
                                 result.success and getattr(result, "operation_status", None) in {None, "succeeded"}
                             ),
-                            result=result.data, user_id=runtime.user_id,
+                            result=result.data, user_id=runtime.user_id, turn_id=runtime.turn_id,
                             session_id=runtime.session_id, workspace=runtime.workspace,
                         )
                         if ctx.effect_receipt is not None:

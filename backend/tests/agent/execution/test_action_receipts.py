@@ -138,7 +138,7 @@ def test_source_truncation_never_confirms_a_whole_attachment():
     for clipped in [False, True]:
         rows = bind_actions(
             "read_chat_attachment", {"attachment_id": "a"}, success=True, result={**data, "source_truncated": clipped},
-            user_id="owner", session_id="s", workspace=None,
+            user_id="owner", session_id="s", turn_id="turn", workspace=None,
         )
         item = ToolExecutionEvidence("read_chat_attachment", True, "read_only", "read_only", action_receipts=rows)
         proof = PlanEvidence.for_dispatch([item], "")
@@ -163,7 +163,7 @@ async def test_full_file_proof_requires_every_displayed_range_from_one_revision(
         result = await FileReadTool().execute(args, context)
         assert result.success and result.data["is_complete"]
         actions = bind_actions(
-            "file_read", args, success=True, result=result.data, user_id="owner", session_id="s", workspace=str(tmp_path),
+            "file_read", args, success=True, result=result.data, user_id="owner", session_id="s", turn_id="turn", workspace=str(tmp_path),
         )
         call = ToolCallResult(f"call-{offset}", "file_read", True, data=result.data, action_receipts=actions)
         projection = formatter.project_tool_result("file_read", call, evidence_ref="body")

@@ -1466,7 +1466,10 @@ omitting the first receipt from the citation list.
 
 The authoritative component verifies the concrete mutation before projecting
 the result. File writes bind the path and verified content version. Personal
-task writes check the owner, target, version and submitted fields. Timestamps
+task writes check the owner, target, version and submitted fields. The saved
+references must include the originating conversation and match any submitted
+links after the task domain merges their identities. Explicit links exceeding
+the item capacity with that origin fail validation before any write. Timestamps
 compare by instant with a separate timezone check. The scheduler compares the
 entire stored definition under its lock, before filtering private fields. An
 interval, disabled definition, manual run or removal can prove a schedule

@@ -35,6 +35,21 @@ async def create(service, request="create", **fields):
 
 
 @pytest.mark.asyncio
+async def test_explicit_sources_are_not_truncated_to_add_provenance(personal_service):
+    source = TaskReference(kind="chat", id="turn", session_id="s")
+    links = [TaskReference(kind="memory", id=str(i)) for i in range(50)]
+    command = TaskMutation(
+        request_id="full", action="create", fields=ItemPatch(title="Read", references=links),
+    )
+    with pytest.raises(ValidationError):
+        await personal_service.mutate("local_user", command, actor="agent", references=[source])
+    assert (await personal_service.store.query("local_user")).total == 0
+    command.fields.references = links[:-1]
+    result = await personal_service.mutate("local_user", command, actor="agent", references=[source])
+    assert result.item.references == [*links[:-1], source]
+
+
+@pytest.mark.asyncio
 async def test_progress_is_atomic_replayable_and_survives_reopen(personal_service):
     item = await create(personal_service, body_md="Budget 50,000. Keep local deployment.")
     command = TaskMutation(

@@ -283,7 +283,7 @@ async def test_preview_is_never_used_as_a_full_read(source_available):
     assert result.success is source_available
     receipts = bind_actions(
         "read_chat_attachment", arguments, success=result.success, result=result.data,
-        user_id="local_user", session_id="session-1", workspace=None,
+        user_id="local_user", session_id="session-1", workspace=None, turn_id="turn",
     )
     if source_available:
         assert result.data["text"] == "Beginning and essential tail"

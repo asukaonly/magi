@@ -9,10 +9,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
 from magi_plugin_sdk.delivery import DeliveryReceipt
 
+from magi.personal_tasks.models import MutationResult, TaskMutation, TaskReference
 from magi.tools.effect_ledger import ToolEffectState
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
@@ -124,44 +124,34 @@ def _file(
 
 def _task(
     args: Mapping[str, Any], data: Mapping[str, Any], success: bool, owner: str | None,
+    session: str | None, turn: str | None,
 ) -> tuple[ActionReceipt, ...]:
-    item = _object(data.get("item"))
-    fields = _object(args.get("fields"))
-    op = _text(args.get("action"))
-    target = _text(item.get("id") if op == "create" else args.get("item_id"))
-    valid = bool(success and target and owner and _text(args.get("request_id")))
+    if not owner or not session or not turn:
+        return ()
+    command = TaskMutation.model_validate(args)
+    result = MutationResult.model_validate(data, strict=True)
+    op = command.action
     if op == "delete":
-        deleted = data.get("deleted_ids")
-        valid = valid and isinstance(deleted, list) and target in deleted and _positive(args.get("expected_version"))
-        return ActionReceipt("task", target, op, valid), ActionReceipt("reminder", target, op, False)
-    version = args.get("expected_version", 0)
-    valid = (
-        valid and item.get("user_id") == owner and target == item.get("id")
-        and type(version) is int and item.get("version") == version + 1
-        and ((op == "create" and version == 0 and fields.get("title"))
-             or (op in {"update", "progress"} and version > 0))
-        and bool(_text(item.get("title"))) and bool(_text(item.get("status")))
-    )
-    for key, value in fields.items():
-        actual = item.get(key)
-        if key in {"due", "defer_until", "remind_at"} and isinstance(value, str) and len(value) > 10:
-            valid = valid and _registered_time(actual) == _registered_time(value)
-        elif key != "references":
-            valid = valid and actual == (value.strip() if key == "title" and isinstance(value, str) else value)
-    status = _text(item.get("status"))
-    task = ActionReceipt("task", target, op, bool(valid))
-    if "remind_at" not in fields and valid and status in {"active", "waiting"} and item.get("remind_at"):
+        target = command.item_id or ""
+        deleted = success and result.item is None and target in result.deleted_ids
+        return ActionReceipt("task", target, op, deleted), ActionReceipt("reminder", target, op, False)
+    item = result.item
+    if not item or not item.id:
+        return ()
+    target = command.item_id or item.id
+    origin = TaskReference(kind="chat", id=turn, session_id=session)
+    valid = success and command.matches_item(item, user_id=owner, origin=origin)
+    task = ActionReceipt("task", target, op, valid)
+    if "remind_at" not in command.fields.model_fields_set and valid and item.remind_at:
         # An unrelated patch may keep an earlier registration, never create a new one.
         return (task,)
-    requested = bool(fields.get("remind_at"))
-    if not requested or not task.confirmed:
+    if not command.fields.remind_at or not valid:
         return task, ActionReceipt("reminder", target, op, False)
-    if status not in {"active", "waiting"}:
+    if item.status not in {"active", "waiting"}:
         return ()
-    ZoneInfo(_text(item.get("timezone")))  # The stored instant may be serialized in UTC.
     synced = (
-        data.get("reminders_pending") is False and _positive(item.get("reminder_revision"))
-        and item["reminder_revision"] == item.get("reminder_synced_revision")
+        "reminders_pending" in result.model_fields_set and not result.reminders_pending
+        and item.reminder_revision > 0 and item.reminder_revision == item.reminder_synced_revision
     )
     return task, ActionReceipt("reminder", target, op, synced, pending=not synced)
 
@@ -226,7 +216,7 @@ def _send(
 
 def bind_actions(
     name: str, arguments: Mapping[str, Any], *, success: bool, result: Any,
-    user_id: str | None, session_id: str | None, workspace: str | None,
+    user_id: str | None, session_id: str | None, workspace: str | None, turn_id: str | None,
 ) -> tuple[ActionReceipt, ...]:
     """Check structured readbacks only. Do not treat tool prose or hints as evidence."""
     data = _object(result)
@@ -236,7 +226,7 @@ def bind_actions(
         if name in _FILE_TOOLS:
             return (_file(name, arguments, data, success, workspace),)
         if name == "personal_task_update":
-            return _task(arguments, data, success, user_id)
+            return _task(arguments, data, success, user_id, session_id, turn_id)
         if name == "schedule":
             return _schedule(arguments, data, success)
         if name in EXTERNAL_SEND_NAMES:

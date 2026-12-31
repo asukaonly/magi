@@ -75,6 +75,7 @@ def _reminder_call(tool, due, schedule_id=None):
             "fields": {
                 "title": "喝水", "kind": "action", "status": "active", "timezone": ZONE,
                 "remind_at": due.isoformat(),
+                "references": [{"kind": "resource", "id": "bottle", "label": "water"}],
             },
         }
     elif schedule_id is not None:
@@ -147,15 +148,19 @@ async def test_relative_reminder_dispatch_and_confirmation(tool, reminder_runtim
         assert scheduled.target_type is ScheduledTargetType.PERSONAL_TASK_REMINDER
         item = (await tasks.store.get("local_user", scheduled.target_key)).item
         assert item.title == "喝水" and item.reminder_synced_revision == item.reminder_revision == 1
+        assert [(r.kind, r.id) for r in item.references] == [("resource", "bottle"), ("chat", "turn")]
     else:
         assert scheduled.target_type is ScheduledTargetType.USER_AGENT_TASK
         assert scheduled.target_payload["prompt"] == "提醒用户：该喝水啦。"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ["personal_task_update", "schedule"])
-async def test_wrong_stored_time_never_confirms_or_repeats_a_write(
-    tool, reminder_runtime, runtime_paths_with_schema, monkeypatch,
+@pytest.mark.parametrize(("tool", "mismatch"), [
+    ("personal_task_update", "time"), ("personal_task_update", "missing_reference"),
+    ("personal_task_update", "wrong_reference"), ("schedule", "time"),
+])
+async def test_wrong_readback_never_confirms_or_repeats_a_write(
+    tool, mismatch, reminder_runtime, runtime_paths_with_schema, monkeypatch,
 ):
     tasks, scheduler = reminder_runtime
     if tool == "personal_task_update":
@@ -163,7 +168,12 @@ async def test_wrong_stored_time_never_confirms_or_repeats_a_write(
 
         async def changed_task(*args, **kwargs):
             detail = await get_task(*args, **kwargs)
-            detail.item.remind_at = "2040-01-01T00:00:00+08:00"
+            if mismatch == "time":
+                detail.item.remind_at = "2040-01-01T00:00:00+08:00"
+            elif mismatch == "missing_reference":
+                detail.item.references.pop(0)
+            else:
+                detail.item.references[0].id = "other"
             return detail
 
         monkeypatch.setattr(tasks.store, "get", changed_task)

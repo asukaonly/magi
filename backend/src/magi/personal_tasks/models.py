@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 ItemStatus = Literal["inbox", "active", "waiting", "someday", "completed", "cancelled"]
 ItemKind = Literal["action", "project"]
+MAX_TASK_REFERENCES = 50
 
 
 class TaskReference(BaseModel):
@@ -18,6 +19,13 @@ class TaskReference(BaseModel):
     id: str = Field(min_length=1, max_length=512)
     label: str = Field(default="", max_length=300)
     session_id: str | None = Field(default=None, max_length=128)
+
+
+def merge_task_references(left: list[TaskReference], right: list[TaskReference]) -> list[TaskReference]:
+    """Keep one link per identity. Host provenance owns its own label and session."""
+    result = {(ref.kind, ref.id): ref for ref in left}
+    result.update({(ref.kind, ref.id): ref for ref in right})
+    return list(result.values())
 
 
 class ItemFields(BaseModel):
@@ -31,7 +39,7 @@ class ItemFields(BaseModel):
     due: str | None = None
     remind_at: str | None = None
     timezone: str = "UTC"
-    references: list[TaskReference] = Field(default_factory=list, max_length=50)
+    references: list[TaskReference] = Field(default_factory=list, max_length=MAX_TASK_REFERENCES)
 
     @field_validator("title")
     @classmethod
@@ -87,7 +95,7 @@ class ItemPatch(BaseModel):
     due: str | None = None
     remind_at: str | None = None
     timezone: str | None = None
-    references: list[TaskReference] | None = Field(default=None, max_length=50)
+    references: list[TaskReference] | None = Field(default=None, max_length=MAX_TASK_REFERENCES)
 
 
 class TaskMutation(BaseModel):
@@ -118,6 +126,29 @@ class TaskMutation(BaseModel):
         if self.action == "delete" and self.fields.model_fields_set:
             raise ValueError("Delete does not accept content changes")
         return self
+
+    def matches_item(self, item: PersonalItem, *, user_id: str, origin: TaskReference) -> bool:
+        """Verify a committed version against the submitted patch and its host provenance."""
+        if (item.user_id != user_id or item.version != self.expected_version + 1
+                or (self.action != "create" and item.id != self.item_id)):
+            return False
+        if origin not in item.references or not self.fields.model_fields_set <= item.model_fields_set:
+            return False
+        for key in self.fields.model_fields_set:
+            expected = getattr(self.fields, key)
+            actual = getattr(item, key)
+            if key == "references" and expected is not None:
+                expected = merge_task_references(expected, [origin])
+            elif key == "title" and expected:
+                expected = expected.strip()
+            elif key in {"due", "defer_until", "remind_at"} and expected and len(expected) > 10:
+                if not actual:
+                    return False
+                expected = datetime.fromisoformat(expected.replace("Z", "+00:00"))
+                actual = datetime.fromisoformat(actual)
+            if actual != expected:
+                return False
+        return True
 
 
 class TaskChange(BaseModel):

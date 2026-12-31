@@ -13,12 +13,15 @@ from magi.agent.execution.evidence import ToolExecutionEvidence
 STAMP = "2031-01-01T10:00:00+08:00"
 FIELDS = {"title": "打电话", "remind_at": STAMP, "timezone": "Asia/Shanghai"}
 ARGS = {"action": "create", "request_id": "request", "fields": FIELDS}
+ORIGIN = dict(kind="chat", id="turn", session_id="s")
 ITEM = dict(id="one", user_id="owner", version=1, status="active", **FIELDS,
+            origin="user", created_at=0, updated_at=1, references=[ORIGIN],
             reminder_revision=3, reminder_synced_revision=3)
 
 
 def bind(name, args, **data):
-    return bind_actions(name, args, success=True, result=data, user_id="owner", session_id="s", workspace="/work")
+    return bind_actions(name, args, success=True, result=data, user_id="owner", session_id="s",
+                        workspace="/work", turn_id="turn")
 
 
 def test_one_write_proves_task_and_synchronized_reminder_and_keeps_private_details_out_of_refs():
@@ -35,6 +38,7 @@ def test_one_write_proves_task_and_synchronized_reminder_and_keeps_private_detai
     {"user_id": "other"}, {"version": 2}, {"title": "打游戏"}, {"reminder_synced_revision": 2},
     {"remind_at": "2031-01-01T15:00:00+08:00"}, {"status": "completed"},
     {"timezone": "UTC"}, {"remind_at": "2031-01-01T10:00:00Z"}, {"remind_at": "bad"},
+    {"references": []}, {"references": [{**ORIGIN, "session_id": "other"}]},
 ])
 def test_mismatched_registration_is_never_positive(changes):
     rows = bind("personal_task_update", ARGS, item={**ITEM, **changes}, reminders_pending=False)

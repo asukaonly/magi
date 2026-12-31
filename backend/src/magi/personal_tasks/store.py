@@ -18,6 +18,7 @@ from .models import (
     ItemDetail,
     ItemFields,
     ItemPage,
+    MAX_TASK_REFERENCES,
     MutationResult,
     PersonalItem,
     TaskChange,
@@ -25,6 +26,7 @@ from .models import (
     TaskMutation,
     TaskNotFoundError,
     TaskReference,
+    merge_task_references,
 )
 
 _PROFILE = SqliteProfile(synchronous="FULL")
@@ -226,8 +228,6 @@ class PersonalTaskStore(PersonalWatchStoreMixin):
                 if origin == "source":
                     data.update(status="inbox", remind_at=None)
                 fields = ItemFields.model_validate(data)
-                if references:
-                    fields.references = _merge_references(fields.references, references)
                 version = 1
             else:
                 item_id = str(command.item_id)
@@ -248,9 +248,11 @@ class PersonalTaskStore(PersonalWatchStoreMixin):
                 if data["status"] in _CLOSED or data["status"] == "someday":
                     data["remind_at"] = None
                 fields = ItemFields.model_validate(data)
-                if references:
-                    fields.references = _merge_references(fields.references, references)
 
+            if references:
+                links = merge_task_references(fields.references, references)
+                # Roll over inherited history only. The item schema must validate all explicit links.
+                fields.references = links if command.fields.references is not None else links[-MAX_TASK_REFERENCES:]
             if fields.status not in {"active", "waiting"}:
                 fields.remind_at = None
             if fields.kind == "project" and fields.parent_id:
@@ -453,9 +455,3 @@ class PersonalTaskStore(PersonalWatchStoreMixin):
             await db.commit()
             await db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return len(items) + watches[0]
-
-
-def _merge_references(left: list[TaskReference], right: list[TaskReference]) -> list[TaskReference]:
-    result = {(ref.kind, ref.id): ref for ref in left}
-    result.update({(ref.kind, ref.id): ref for ref in right})
-    return list(result.values())[-50:]
