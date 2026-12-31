@@ -610,9 +610,9 @@ def test_phase1_keeps_valid_claim_when_a_peer_claim_has_bad_evidence():
     assert result.fact_claims[0].supporting_event_ids == ["evt-diiv"]
 
 
-def test_phase1_applies_language_and_entity_grounding_contract(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.mark.parametrize("language", ["zh-CN", "en"])
+def test_phase1_applies_language_and_entity_grounding_contract(language: str) -> None:
+    from magi.i18n import language_context
     from magi.memory.l2.llm_service import L2LLMService
     from magi.memory.l2.models import L2BatchEvent, L2EventWindow
 
@@ -660,26 +660,23 @@ def test_phase1_applies_language_and_entity_grounding_contract(
             ensure_ascii=False,
         )
     )
-    monkeypatch.setattr(
-        "magi.memory.l2.llm_extraction._effective_user_language",
-        lambda: "zh-CN",
-    )
     service = L2LLMService(_FakeScenarioPool(adapter))
 
-    result = asyncio.run(
-        service.extract_phase1(
-            event_window=L2EventWindow(
-                events=[
-                    L2BatchEvent(
-                        event_id="evt-walk",
-                        content=evidence,
-                        author_type="user",
-                    )
-                ]
-            ),
-            focal_subject={"entity_ref": "user:self", "entity_type": "user"},
+    with language_context(language):
+        result = asyncio.run(
+            service.extract_phase1(
+                event_window=L2EventWindow(
+                    events=[
+                        L2BatchEvent(
+                            event_id="evt-walk",
+                            content=evidence,
+                            author_type="user",
+                        )
+                    ]
+                ),
+                focal_subject={"entity_ref": "user:self", "entity_type": "user"},
+            )
         )
-    )
 
     assert result.entities == []
     assert result.fact_claims[0].object_ref == surface
@@ -689,7 +686,7 @@ def test_phase1_applies_language_and_entity_grounding_contract(
     assert result.diagnostics["repaired_entity_name_count"] == 1
     messages = adapter.calls[0]["messages"]
     assert isinstance(messages, list)
-    assert "Configured user language: `zh-CN`" in messages[1]["content"]
+    assert f"Configured user language: `{language}`" in messages[1]["content"]
     assert "Letter scripts detected in current evidence: Han" in messages[1]["content"]
 
 

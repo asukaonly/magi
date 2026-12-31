@@ -7,6 +7,7 @@ from functools import partial
 from typing import Any
 
 from ...core.logger import get_logger
+from ...i18n import get_effective_language
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .claim_spans import ClaimSpanIndex
 from .chat_intent import ground_remember_requests
@@ -82,7 +83,6 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
             session_id=session_id,
             user_id=user_id,
         )
-        user_language = _effective_user_language()
         ref_labels = evidence_ref_labels(event_window, context_messages)
         spans = ClaimSpanIndex.build(event_window, ref_labels)
         prompt = render_phase1_extract_prompt(
@@ -92,7 +92,7 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
             existing_entities=existing_entities,
             context_messages=context_messages,
             extraction_instructions=extraction_instructions,
-            user_language=user_language or None,
+            user_language=get_effective_language(default="") or None,
             evidence_scripts=evidence_script_names(event_window),
             event_ref_labels=ref_labels,
         )
@@ -159,15 +159,6 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
                 fact_claims=_summarize_phase1_fact_claims(result),
             )
         return result
-
-
-def _effective_user_language() -> str:
-    from ...i18n import get_effective_language
-
-    try:
-        return get_effective_language(default="")
-    except Exception:
-        return ""
 
 
 def _normalize_phase1_contract(
