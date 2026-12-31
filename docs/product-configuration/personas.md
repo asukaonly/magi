@@ -12,9 +12,19 @@ smooth, symmetric rounded silhouette while retaining the crescent-highlight eyes
 and smile. The body and face use tangent-continuous curves through the cheeks
 and chin; keep these clean curves instead of retracing irregular raster edges.
 Keep the named body, face, eye, and smile paths editable for future persona artwork.
-Native desktop bundles continue to consume their platform-specific PNG, ICO,
-and ICNS assets under `frontend/src-tauri/icons/`; SVG is the editable brand
-source rather than a replacement for those packaging formats.
+
+Native desktop bundles use the assets in `frontend/src-tauri/icons/`. After
+editing the mark, run `node frontend/scripts/generate-macos-icons.mjs` from
+the repository root with the frontend dependencies installed. Append `--check`
+to verify the committed outputs without changing them. The script generates
+two macOS assets from the same SVG.
+
+- `icon.icns` keeps a light rounded background with transparent margins. The
+  16 pt Finder list icon uses a slightly heavier outline and smile. Check the
+  list and preview using an app bundle, since Finder scales the artwork.
+- `tray-template-macos.png` is the 36 px template for the 18 pt menu bar item.
+  The face interior must be transparent so the system tints only the outline,
+  eyes and smile. Rebuild the desktop binary to pick up the embedded template.
 
 Both languages use the same editable SVG avatars under
 `backend/personalities/avatar/`. The four files in display order are

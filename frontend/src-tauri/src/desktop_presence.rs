@@ -316,13 +316,14 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn desktop_presence_includes_a_macos_template_icon_asset() {
-        let icon_bytes = super::macos_template_icon_bytes();
-        assert!(icon_bytes.starts_with(&[0x89, b'P', b'N', b'G']));
-        let image = tauri::image::Image::from_bytes(icon_bytes)
-            .expect("expected macOS tray template icon to load");
-        assert!(image.width() > 0);
-        assert!(image.height() > 0);
+    fn macos_tray_template_has_an_open_face_at_retina_size() {
+        let image = super::load_tray_icon().expect("expected macOS tray template icon to load");
+        assert_eq!((image.width(), image.height()), (36, 36));
+        let alpha = |x: usize, y: usize| image.rgba()[(y * 36 + x) * 4 + 3];
+        assert_eq!(alpha(18, 18), 0, "the face must show the menu bar");
+        assert!(alpha(18, 3) > 128, "missing outline");
+        assert!(alpha(11, 16) > 128 && alpha(25, 16) > 128, "missing eyes");
+        assert!(alpha(18, 24) > 128, "missing smile");
     }
 
     #[cfg(target_os = "macos")]
