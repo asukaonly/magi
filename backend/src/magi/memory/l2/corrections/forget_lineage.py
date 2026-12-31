@@ -724,22 +724,6 @@ def _correction_lineage_overlaps_forget(
     )
 
 
-async def _target_record_is_forgotten(
-    db: aiosqlite.Connection,
-    correction: MemoryCorrection,
-) -> bool:
-    if correction.target_kind == CorrectionTargetKind.ASSERTION:
-        query = "SELECT authority_ref FROM tom_trait_assertions WHERE assertion_id = ?"
-    else:
-        query = "SELECT status_reason FROM knowledge_graph WHERE triple_id = ?"
-    async with db.execute(query, (correction.target_id,)) as cursor:
-        row = await cursor.fetchone()
-    marker = str(row[0] or "") if row is not None else ""
-    if correction.target_kind == CorrectionTargetKind.ASSERTION:
-        return marker.startswith("forget:")
-    return marker == "user_forget"
-
-
 def _correction_subject_keys(correction: MemoryCorrection) -> tuple[str, ...]:
     before = correction.before
     if correction.target_kind == CorrectionTargetKind.ASSERTION:

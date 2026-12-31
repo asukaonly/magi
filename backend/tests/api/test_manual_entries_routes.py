@@ -1331,16 +1331,18 @@ async def test_in_flight_workflow_compensates_late_projection_after_delete(monke
     entry = await store.get("manual-1")
     assert entry is not None
 
+    # A lost L1 record sends the application through its actual repair workflow.
+    del memory.l1.events["event-old"]
     projection_task = asyncio.create_task(
-        application._project_and_link(
+        application._repair_projection_if_needed(
             entry=entry,
-            predecessor_event_id="event-old",
+            reason="manual_entry_update",
             store=store,
             projector=projector,
             memory=memory,
         )
     )
-    await projector.project_started.wait()
+    await asyncio.wait_for(projector.project_started.wait(), timeout=5)
     pending_event_id = store.entry.pending_l1_event_id
     assert pending_event_id is not None
 

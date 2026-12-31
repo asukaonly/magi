@@ -205,17 +205,6 @@ async def _load_projection_state(store, entry_id: str) -> ManualEntry:
         raise _workflow_error(exc) from exc
 
 
-async def _project_and_link(
-    *, entry: ManualEntry, predecessor_event_id: str | None, store, projector, memory
-) -> None:
-    try:
-        await ManualEntryWorkflow(store=store, projector=projector, memory=memory).project_and_link(
-            entry=entry, predecessor_event_id=predecessor_event_id
-        )
-    except ManualEntryWorkflowError as exc:
-        raise _workflow_error(exc) from exc
-
-
 async def _replace_and_project(
     *, entry: ManualEntry, predecessor_event_id: str | None, store, projector, memory, reason: str
 ) -> None:
