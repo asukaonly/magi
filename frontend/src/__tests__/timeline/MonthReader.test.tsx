@@ -33,7 +33,7 @@ function setup(blind=false,importJobId?:string) {
   const props = {
     start,end,timezone:scope.timezone,heading:'February 2024',trials:new Map(),blind,importJobId,
     onOriginal:vi.fn(),onMoment:vi.fn(),onExperience:vi.fn(),onDay:vi.fn(),onWeek:vi.fn(),
-    onRecent:vi.fn(),onCalendar:vi.fn(),
+    onRecent:vi.fn(),onCalendar:vi.fn(),onOrganize:vi.fn(),
     onTrial:vi.fn(),onAddNote:vi.fn(),onFind:vi.fn(),onAll:vi.fn(),
   };
   const view = render(<MemoryRouter><MonthReader {...props}/></MemoryRouter>);

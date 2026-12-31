@@ -85,6 +85,19 @@ The model call times out after 90 seconds. The authenticated
 the ongoing selection. It cannot recall a request already received by the
 provider. The application does not cache request bodies.
 
+The reader opens a quick view without a model. Review originals opens a
+separate source picker within the same period. Read here is distinct from
+Share with model. Choosing the latter also checks the former. Removing a
+read permission clears its model permission and invalidates the offer.
+Rule-based reading remains available with zero model grants. Model results
+show shared records only. The reader can expand a group to inspect every
+member, open its day or original, add a linked note, seal it, or reduce
+its appearance. Starting an experience sends only those original references
+to the existing draft editor. The owner must still confirm the experience.
+The global dates-only control unmounts the reader and dialogs. Closing,
+changing scope or masking the reading aborts pending work and drops late
+responses. No private grant or excerpt is written to browser storage.
+
 ### Saving a closed month
 
 The owner can save one arrangement per authenticated device, month and

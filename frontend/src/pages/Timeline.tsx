@@ -597,6 +597,7 @@ export const TimelinePage: React.FC = () => {
         {scale === 'month' ? (
           <MonthReader key={JSON.stringify([scope,albumRevision,importJobId])} start={windowStart} end={viewportEnd}
             recentThrough={rolling?.through} onRecent={showRecent} onCalendar={() => selectWindow(viewportStart)}
+            onOrganize={handleOrganizeExperience}
             timezone={timezone} heading={dateLabel} trials={trials} blind={trialStart === viewportStart}
             importJobId={importJobId} onAll={() => setImportJobId(undefined)}
             onDay={timestamp => drill('day', timestamp, {})}

@@ -21,6 +21,30 @@ export interface ReadingActions {
   onExperience: (key:string, id:string) => void;
 }
 
+export function OriginalMenu({day, disabled, open, reflect, less, seal, className}: {
+  day: string;
+  disabled: boolean;
+  open: () => void;
+  reflect?: () => void;
+  less: () => void;
+  seal: () => void;
+  className?: string;
+}) {
+  const {t} = useTranslation('app');
+  return <DropdownMenu>
+    <DropdownMenuTrigger aria-label={t('timeline.album.more',{day})} disabled={disabled}
+      className={cn('grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted', className)}>
+      <Ellipsis className="size-4"/>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <DropdownMenuItem onSelect={open}>{t('timeline.album.original')}</DropdownMenuItem>
+      {reflect && <DropdownMenuItem onSelect={reflect}>{t('timeline.linkedNotes.open')}</DropdownMenuItem>}
+      <DropdownMenuItem onSelect={less}>{t('timeline.curate.less')}</DropdownMenuItem>
+      <DropdownMenuItem onSelect={seal}>{t('timeline.seal.action')}</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
+
 type Props = ReadingActions & {
   items: AlbumItem[];
   timezone: string;
@@ -131,21 +155,10 @@ export function AlbumClips({items, timezone, photos, onOriginal, onMoment, onExp
           {reflecting.has(id) && <Reflections anchor={id} onOriginal={onOriginal}
             onClose={() => setReflecting(current => { const next = new Set(current); next.delete(id); return next; })}/>}
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger aria-label={t('timeline.album.more',{day})} disabled={disabled}
-            className="absolute right-0 top-5 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted sm:static">
-            <Ellipsis className="size-4"/>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => onOriginal(id)}>{t('timeline.album.original')}</DropdownMenuItem>
-            {!reflecting.has(id) && item.timestamp <= Date.now() / 1000 &&
-              <DropdownMenuItem onSelect={() => setReflecting(current => new Set(current).add(id))}>
-                {t('timeline.linkedNotes.open')}
-              </DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => less(id)}>{t('timeline.curate.less')}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setSealing(id)}>{t('timeline.seal.action')}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <OriginalMenu day={day} disabled={disabled} className="absolute right-0 top-5 sm:static"
+          open={() => onOriginal(id)} less={() => less(id)} seal={() => setSealing(id)}
+          reflect={!reflecting.has(id) && item.timestamp <= Date.now() / 1000
+            ? () => setReflecting(current => new Set(current).add(id)) : undefined}/>
       </li>;
     })}
     </ol>

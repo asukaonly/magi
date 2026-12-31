@@ -589,6 +589,105 @@
       "losses": "{{unavailable}} unavailable or outside this month · {{excluded}} excluded by scope or filters · {{missed}} eligible but missing",
       "model": "{{permitted}} pass the model content filters. Up to {{shortlisted}} would fit after deduplication and limits. Nothing was sent."
     },
+    "book": {
+      "start": "Review originals",
+      "quickSettings": "Quick view and comparison settings",
+      "back": "Back to quick view",
+      "change": "Arrange again",
+      "choose": "Which records would you like to revisit?",
+      "scope": "Pick what you want to read. To let a model group related days, also choose what it may receive. These choices apply to this review only.",
+      "materials": "Sources",
+      "here": "Read here",
+      "model": "Share with model",
+      "allow": "{{name}} · {{grant}}",
+      "onlyHere": "Read only",
+      "family": {
+        "notes": "Notes",
+        "chat": "My words",
+        "browser": "Page titles",
+        "music": "Music",
+        "git": "Code activity"
+      },
+      "fields": {
+        "notes": "Excerpts you wrote at the time",
+        "chat": "Your own messages in chats and attributed imports",
+        "browser": "Filtered titles that may include search terms or routes",
+        "music": "Track, artist, album, sequence and playback source",
+        "git": "Project, action and verified commit subject"
+      },
+      "noSend": "No sources selected for the model. A rule-based review runs without a model.",
+      "checking": "Checking eligible records and the recipient…",
+      "local": "The device or network model {{name}} will receive {{n}} excerpts",
+      "external": "External model {{name}} will receive {{n}} excerpts",
+      "total": "{{source}} {{n}}",
+      "cost": "About {{n}} input tokens. Only records shared with the model can appear in its selection.",
+      "egress": "Includes local dates, times, record types and temporary numbers. Repeated pages and tracks can share a temporary number. The model returns groups and order only. Rate limits or formatting errors may cause retries. Sent data cannot be recalled.",
+      "block": {
+        "empty": "No records can be shared in this selection. Try other sources or use rules.",
+        "incomplete": "Some sources could not be read in full. Narrow the selection before sending.",
+        "too_large": "These records exceed the model’s capacity. Choose fewer sources.",
+        "unavailable": "The model is unavailable. You can still use rules.",
+        "restricted": "The records did not pass the privacy check. Nothing was sent. You can use rules instead."
+      },
+      "ruleRead": "Review with rules",
+      "send": "Confirm and send",
+      "wait": "The model is grouping your records. Stopping hides the result. Sent data cannot be recalled.",
+      "stop": "Stop review",
+      "kind": {
+        "note": "Note",
+        "words": "My words",
+        "title": "Page title",
+        "directions": "Route page",
+        "search": "Search page",
+        "track": "Track update"
+      },
+      "operation": {
+        "commit": "Commit",
+        "initial_commit": "Initial commit",
+        "merge_commit": "Merge commit",
+        "amend": "Amend",
+        "merge": "Merge",
+        "checkout": "Checkout",
+        "pull": "Pull",
+        "rebase": "Rebase",
+        "reset": "Reset",
+        "clone": "Clone",
+        "branch": "Branch",
+        "cherry-pick": "Cherry-pick",
+        "stash": "Stash"
+      },
+      "queue": "From radio or a playlist",
+      "collapse": "Show fewer records",
+      "expand": "Show all {{n}} originals",
+      "draft": "Start an experience",
+      "coverage": "Review sources",
+      "counts": "{{source}} · {{all}} readable, {{n}} in model scope",
+      "gaps": "{{n}} more missing track details",
+      "version": {
+        "read": "Selected by rules",
+        "select": "Originals selected by the model",
+        "open": "Saved album"
+      },
+      "saved": "You saved this month",
+      "savedScope": "Recheck and show {{names}} without calling a model.",
+      "open": "Read saved album",
+      "save": "Save this album",
+      "replace": "Replace saved album",
+      "remove": "Remove album",
+      "confirm": {
+        "replace": "Replace the previous selection with this one?",
+        "remove": "Remove only this arrangement. Your records, notes and experiences will stay."
+      },
+      "empty": "No passages were selected. Try other sources or choose a day on the calendar.",
+      "statusFailed": "Couldn’t check the saved version. Saving is paused.",
+      "failure": {
+        "read": "Couldn’t read your records. Please try again.",
+        "select": "The model could not finish. You can use rules or confirm a new selection.",
+        "open": "This album changed or an original is no longer available. Review the sources again.",
+        "save": "Couldn’t save the album. Check the records and current version before trying again.",
+        "remove": "Couldn’t remove the album. Check the current version before trying again."
+      }
+    },
     "album": {
       "pages": "{{first}} · {{from}}\n{{last}} · {{to}}",
       "samePage": "The same documentation page appears on {{first}} and {{last}}.",

@@ -1,19 +1,23 @@
-import { Feather, SlidersHorizontal } from 'lucide-react';
+import { useState } from 'react';
+import { BookOpen, Feather, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AlbumItem } from '@/api/modules/timelineAlbum';
 import { Button } from '@/components/ui/button';
 import { getCurrentPeriodStart } from '@/domain/timeline/calendarWindow';
+import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { ReviewDatePicker } from '../immersive/ReviewDatePicker';
 import { AlbumClips, type ReadingActions } from './AlbumClips';
 import { AlbumOptions } from './AlbumOptions';
 import { BlindReading } from './BlindReading';
 import { MonthCalendar } from './MonthCalendar';
+import { ReviewReader } from './ReviewReader';
 import { useMonthlyReading, type AlbumSession } from './useMonthlyReading';
 
 interface Props extends AlbumSession, ReadingActions {
   heading: string;
   onRecent: () => void;
   onCalendar: () => void;
+  onOrganize: (ids:string[]) => void;
   onWeek: (timestamp:number) => void;
   onDay: (timestamp:number) => void;
   onAddNote: () => void;
@@ -26,6 +30,8 @@ export function MonthReader(props: Props) {
   const {start, end, heading, onAddNote, onDay, onWeek} = props;
   const importsOnly = !!props.importJobId;
   const {t} = useTranslation('app');
+  const [detailed, setDetailed] = useState(false);
+  useTimelineInvalidation(() => setDetailed(false), {includePlugins:true});
   const {
     arranging, arrange, pending, problem, initial, accounts, photos, confirm, local, reading, omitting, less,
   } = useMonthlyReading(props);
@@ -59,12 +65,20 @@ export function MonthReader(props: Props) {
         <Button type="button" size="sm" variant="ghost" onClick={onAddNote}>
           <Feather className="size-4"/>{t('timeline.review.addNote')}
         </Button>
-        {!arranging && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={arrange}>
-          <SlidersHorizontal className="size-4"/>{t(props.recentThrough ? 'timeline.album.recentArrange' : 'timeline.album.arrange')}
+        {!detailed && !arranging && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={arrange}
+          title={t('timeline.book.quickSettings')}
+          aria-label={t(props.recentThrough ? 'timeline.album.recentArrange' : 'timeline.album.arrange')}>
+          <SlidersHorizontal className="size-4"/>{importsOnly && t('timeline.album.arrange')}
+        </Button>}
+        {!importsOnly && !arranging && !detailed && !comparing && <Button type="button" size="sm" disabled={pending === 'model'}
+          onClick={() => setDetailed(true)}>
+          <BookOpen className="size-4"/>{t('timeline.book.start')}
         </Button>}
       </div>
     </header>
 
+    {detailed && !importsOnly ? <ReviewReader {...props} disabled={omitting}
+      onClose={() => setDetailed(false)} onLess={id => {setDetailed(false); less(id);}}/> : <>
     {importsOnly && <p className="mb-4 text-sm text-muted-foreground">
       {t('timeline.album.importScope')}{' '}
       <button type="button" onClick={props.onAll} className="text-primary hover:underline">{t('timeline.album.allMonth')}</button>
@@ -99,5 +113,6 @@ export function MonthReader(props: Props) {
       {t(props.recentThrough ? 'timeline.album.recentFind' : 'timeline.album.find')}
     </button>}
     <MonthCalendar start={start} end={end} moments={selectedDays} onWeek={onWeek} onDay={onDay}/>
+    </>}
   </article>;
 }
