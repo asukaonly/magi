@@ -116,7 +116,8 @@ _DENIAL = re.compile(
     r"失败|没能|没(?:有)?(?:发|设|保存|写入|创建)|未能|未(?:发|设|保存|写入|创建)"
     r"|\b(?:failed|haven['’]t|didn['’]t|couldn['’]t|not (?:sent|saved|scheduled|set))\b", re.I,
 )
-_DATA_ANSWER = re.compile(r"(?:第[一二三\d]+行|内容是|文件里|first line|file contains)", re.I)
+# A request to paste a line does not assert what the line contains.
+_FILE_CONTENT = re.compile(r"(?:第[一二三\d]+行|内容|first line)\s*(?:是|is\b|[:：])|\bfile contains\b", re.I)
 
 
 def requires_claim_review(text: str, goals: tuple[ActionGoal, ...]) -> bool:
@@ -269,7 +270,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
             continue
         limited = bool(_NEGATIVE.search(outside))
         limitation |= limited
-        if "file" in requested and _DATA_ANSWER.search(outside) and not limited:
+        if "file" in requested and _FILE_CONTENT.search(outside) and not limited:
             general_claim = True
         positives = [inherited] if inherited else [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
         if reminders and not limited and not positives:

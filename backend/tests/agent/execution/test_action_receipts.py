@@ -146,6 +146,9 @@ EMPTY = _receipt("personal_task_query", effect="read_only", items=[], total=0)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("question,proposal,evidence,expected", [
+    (FILE, "我打不开文件。第一行是 Hello。", [], "没能读到"),
+    ("Read notes.md.", "I can't open notes.md. The first line is Hello.", [], "couldn’t read"),
+    ("不要读 notes.md。", "我马上打开 notes.md。", [], "没能读到"),
     (FILE, "我先看看你桌面上这个文件在不在。", [], "没能读到"),
     ("Read the file notes.md", "I'll check notes.md.", [], "couldn’t read"),
     (FILE, "我马上打开文件。", [_receipt("file_read", ok=False)], "没能读到"),
@@ -175,6 +178,9 @@ async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal,
 
 
 @pytest.mark.parametrize("question,proposal,evidence", [
+    (FILE, "我无法读取 `notes.md`（没有读取权限）。请把第一行复制粘贴到聊天里，或重新上传文件。", []),
+    (FILE, "读取 `notes.md` 时权限被拒绝，无法获取第一行。请打开文件，把第一行复制粘贴到这里。", []),
+    ("Read notes.txt.", "I couldn’t read notes.txt because access was denied. Please paste just the first line.", []),
     (FILE, "我打不开文件。请上传文件。", []),
     (FILE, "我先看看你贴的这段就能告诉你。", []),
     (FILE, "你把文件上传后，我就能打开了。", []),
@@ -708,6 +714,8 @@ def test_english_subject_weekday_and_zone_round_trip():
 
 
 @pytest.mark.parametrize(("question", "reply"), [
+    ("五分钟后提醒我喝水。", "我没能设好。到时我会提醒你。"),
+    ("不要提醒我喝水。", "我会提醒你喝水。"),
     ("读一下 A.txt。", "读好了，也给小王发了消息。"),
     ("读一下 A.txt。不要发给小王。", "读完了，已发给小王。"),
     ("读一下 A.txt。", "读了A.txt并已发送给小王。"),

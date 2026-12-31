@@ -1564,7 +1564,9 @@ the assistant has sent it, requires matching current-run proof. Quoted wording
 does not establish a command to send or a delivery receipt.
 
 The same check withholds a standalone promise to inspect a file without a
-read receipt. On a record-lookup opt-out, an admission of uncertainty is
+read receipt. A request to paste a missing line does not claim its content.
+A statement giving the line still needs proof alongside a limitation.
+On a record-lookup opt-out, an admission of uncertainty is
 valid, but a categorical denial of prior disclosure is unsupported. Empty
 personal-task results alone cannot establish an empty schedule or an absence
 of prior conversations. Chat holds these guarded responses through completion
