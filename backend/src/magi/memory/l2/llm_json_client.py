@@ -94,6 +94,7 @@ class _L2JsonCall:
     scenario: LLMScenario
     thinking_depth: ThinkingDepth | None
     priority: LLMRequestPriority
+    output_limit: int | None = None
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     before_dispatch: Callable[[], Awaitable[None]] | None = None
 
@@ -135,7 +136,10 @@ class L2LLMJsonClientMixin:
         contract_validator: Callable[[dict[str, Any]], list[str]] | None = None,
         source_records: Sequence[Mapping[str, Any]] = (),
         check_sources: Callable[[], Awaitable[None]] | None = None,
+        output_limit: int | None = None,
     ) -> dict[str, Any]:
+        if output_limit is not None and output_limit < 1:
+            raise ValueError("Invalid JSON response budget")
         call = _L2JsonCall(
             system_prompt=system_prompt,
             prompt=prompt,
@@ -144,6 +148,7 @@ class L2LLMJsonClientMixin:
             session_id=session_id,
             scenario=scenario,
             thinking_depth=thinking_depth,
+            output_limit=output_limit,
             priority=(
                 LLMRequestPriority.coerce(priority)
                 if priority is not None
@@ -298,6 +303,8 @@ class L2LLMJsonClientMixin:
         started_at: float,
     ) -> ProviderResponse:
         max_output_tokens = target.max_output_tokens
+        if call.output_limit is not None:
+            max_output_tokens = min(max_output_tokens, call.output_limit)
         attempt_index = 0
         while True:
             try:

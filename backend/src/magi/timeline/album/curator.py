@@ -12,6 +12,7 @@ import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ...config import get_config
 from ...llm import ScenarioLLMPool
 from ...memory.application_errors import MemoryApplicationError
 from ...memory.l2.experiences.curation import digest
@@ -90,7 +91,7 @@ def _resolve(raw: dict[str, Any], choices: dict[str, Pick]) -> list[Pick]:
     return [choices[ref] for ref in raw["picks"]]
 
 
-class Curator(L2LLMJsonClientMixin):
+class ApprovedReader(L2LLMJsonClientMixin):
     def __init__(self, pool: ScenarioLLMPool | None):
         self._scenario_llm_pool = pool
 
@@ -117,6 +118,7 @@ class Curator(L2LLMJsonClientMixin):
             [
                 binding,
                 id(adapter),
+                id(get_config().agent),
                 instance,
                 label,
                 bound.snapshot.endpoint,
@@ -125,6 +127,20 @@ class Curator(L2LLMJsonClientMixin):
         )
         return key, label, bound.policy.is_local
 
+    def _issue(self, binding: str) -> dict[str, Any]:
+        key, label, local = self._identity(binding)
+        nonce = secrets.token_urlsafe(32)
+        _PENDING[nonce] = (key, time.monotonic() + 300)
+        while len(_PENDING) > 128:
+            _PENDING.popitem(last=False)
+        return {"token": nonce, "recipient": label, "local": local}
+
+    @staticmethod
+    def discard(token: str) -> tuple[str, float] | None:
+        return _PENDING.pop(token, None)
+
+
+class Curator(ApprovedReader):
     def offer(self, binding: str, choices: list[Pick]) -> dict[str, Any] | None:
         """Name the recipient without leaking credentials, paths or endpoint query strings."""
         if not self._scenario_llm_pool or not choices:
@@ -132,18 +148,7 @@ class Curator(L2LLMJsonClientMixin):
         with bind_recipient(self):
             if not (bound := bound_recipient(self)) or not bound.target:
                 return None
-            key, label, local = self._identity(binding)
-            nonce = secrets.token_urlsafe(32)
-            _PENDING[nonce] = (key, time.monotonic() + 300)
-            while len(_PENDING) > 128:
-                _PENDING.popitem(last=False)
-            return {
-                "token": nonce,
-                "recipient": label,
-                "local": local,
-                "count": len(choices),
-                "rounds": rounds(choices),
-            }
+            return {**self._issue(binding), "count": len(choices), "rounds": rounds(choices)}
 
     async def select(
         self,
@@ -155,7 +160,7 @@ class Curator(L2LLMJsonClientMixin):
         check: Callable[[], Awaitable[None]],
     ) -> list[Pick]:
         """Validate the authorization before dispatch, every retry and publication."""
-        offer = _PENDING.pop(token, None)
+        offer = self.discard(token)
         if not choices or not offer or any(not item.model_allowed for item in choices):
             raise HistoryChanged
         ballots = [ballot(choices, zone, reverse=i > 0) for i in range(rounds(choices))]

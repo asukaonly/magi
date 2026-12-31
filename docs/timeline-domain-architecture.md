@@ -54,6 +54,33 @@ radio update is weak context. A missing name contributes only a coverage
 gap. Active reads recheck the whole input set, including revision changes
 that leave the displayed heading unchanged.
 
+The authenticated `POST /timeline/album/review` accepts a local read,
+an explicit model preview, or a selection confirmed against that preview.
+Only the last action can send material. The preview binds a five-minute
+single-use token to the recipient, privacy settings, client, period, read
+and share grants, and the complete input. It reports the actual recipient,
+locality, counts and estimated tokens. Partial shared sources, blocked
+payloads and inputs over the size or estimated context limit cannot produce
+an offer. Narrow the request explicitly. Never drop the tail or switch
+providers. The ordinary album remains usable without a model.
+
+One chronological JSON list carries temporary row numbers, local times,
+typed text, music details and temporary same-object numbers. Only repeated
+verified keys get a number. The auxiliary model returns zero to ten groups
+of one to five unique row numbers. The host resolves every member in date
+order, rejects fabricated or duplicated references and never renders
+generated prose. An independent music passage needs a non-queue return
+across local dates. No playback or visit is asserted. The JSON transport
+can retry a rate limit and make one format repair with static feedback.
+Every dispatch and the final response revalidate the full material, even
+unselected originals. No memory clear barrier is held over the network.
+The model call times out after 90 seconds. The authenticated
+`POST /timeline/album/review/cancel` consumes a pending handle or cancels
+the ongoing selection. It cannot recall a request already received by the
+provider. The application does not cache request bodies or results.
+
+### Passive and compact album selection
+
 The calendar's bounded overview is an activity sample, never a complete set of
 owner expressions. The album reads notes, opted-in owner turns and attributed
 imports separately through PersonalHistory. Confirmed experience members and

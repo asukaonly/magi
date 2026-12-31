@@ -13,9 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ...memory.period_originals import ReviewPeriod
 from ...timeline.album.coverage import check_coverage
 from ...timeline.album.imports import import_months
+from ...timeline.album.material import Family, Kind, MaterialScope
 from ...timeline.album.observations import Section
 from ...timeline.album.keeps import chat_keep
 from ...timeline.album.reading import Intent, Scope, read_album
+from ...timeline.album.review import Intent as ReviewIntent, cancel, review
+from ...timeline.album.review_editor import Block
 from ..data_epoch import check_expected_data_epoch
 from .memory.operation_boundary import memory_operation_boundary
 from .timeline_experiences import _history, _result
@@ -159,6 +162,90 @@ class AlbumSettings(AlbumWindow):
             self.include_web,
             self.compare_history,
         )
+
+
+ReviewToken = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")]
+
+
+class ReviewRequest(AlbumWindow):
+    intent: ReviewIntent
+    read: list[Family] = Field(min_length=1, max_length=5)
+    share: list[Family] = Field(default_factory=list, max_length=4)
+    token: ReviewToken | None = None
+
+    @model_validator(mode="after")
+    def permissions(self) -> ReviewRequest:
+        if (self.intent == "select") != bool(self.token):
+            raise ValueError("Review requires a one-time approval")
+        if (self.intent != "read") != bool(self.share):
+            raise ValueError("The model requires explicit source grants")
+        if len(set(self.read)) != len(self.read) or len(set(self.share)) != len(self.share):
+            raise ValueError("Repeated source")
+        self.scope()
+        return self
+
+    def scope(self) -> MaterialScope:
+        return MaterialScope(self.interval(), frozenset(self.read), frozenset(self.share))
+
+
+class ReviewCancel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: ReviewToken
+
+
+class ReviewCoverage(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    family: Family
+    readable: int = Field(ge=0)
+    shareable: int = Field(ge=0)
+    missing_metadata: int = Field(ge=0)
+    partial: bool
+
+
+class ReviewOriginal(BaseModel):
+    event_id: str
+    timestamp: float
+    source: str
+    kind: Kind
+    text: str
+    detail: str
+    origin: str
+    album: str
+
+
+class ReviewOffer(BaseModel):
+    token: ReviewToken
+    recipient: str
+    local: bool
+    count: int = Field(gt=0)
+    estimated_tokens: int = Field(gt=0)
+
+
+class ReviewView(BaseModel):
+    start: float
+    end: float
+    coverage: list[ReviewCoverage]
+    passages: list[Annotated[list[ReviewOriginal], Field(min_length=1, max_length=5)]] = Field(
+        max_length=10
+    )
+    offer: ReviewOffer | None
+    blocked: Block | None
+
+
+@timeline_album_router.post(
+    "/album/review", response_model=ReviewView, dependencies=[Depends(check_expected_data_epoch)]
+)
+async def review_originals(
+    request: Request, response: Response, body: ReviewRequest
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    return await _result(review(_history(request), body.scope(), body.intent, body.token))
+
+
+@timeline_album_router.post("/album/review/cancel", status_code=204)
+async def cancel_review(request: Request, body: ReviewCancel) -> Response:
+    cancel(_history(request), body.token)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 class AlbumRequest(AlbumSettings):
