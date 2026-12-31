@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 import hashlib
 import os
@@ -1136,3 +1137,31 @@ def test_creating_a_task_with_a_reminder_requires_both_readbacks():
     assert receipt_gap(text, "已安排。", [_receipt(item=ITEM)]) is None
     assert receipt_gap(text, "已安排。", [_receipt(item=ITEM, reminders_pending=True)]) == "partial"
     assert receipt_gap(text, "已安排。", [_receipt("schedule", schedule=SCHEDULE)]) == "partial"
+
+
+@pytest.mark.parametrize(("claim", "gap"), [
+    ("Created the task “Delete outdated spreadsheets.”", None),
+    ("Created the task “Delete outdated spreadsheets”", None),
+    ("Created the task “Delete current spreadsheets.”", "partial"),
+])
+def test_reply_typography_does_not_change_the_verified_task(claim, gap):
+    item = {**ITEM, "title": "Delete outdated spreadsheets", "remind_at": None}
+    proof = [_receipt(item=item)]
+    assert receipt_gap("Create a task to delete outdated spreadsheets.", claim, proof) == gap
+    assert receipt_gap("创建任务“Delete outdated spreadsheets.”", "Done.", proof)
+
+
+@pytest.mark.parametrize(("claim", "gap"), [
+    ("I’ll remind you at 1:53 p.m. to take a 5-minute break.", None),
+    ("I’ll remind you at 1:53 PM to take a 5-minute break.", None),
+    ("I’ll remind you at 13:53 to take a 5-minute break.", None),
+    ("I’ll remind you at 1:53 a.m. to take a 5-minute break.", "partial"),
+    ("I’ll remind you at 1:54 PM to take a 5-minute break.", "partial"),
+])
+def test_displayed_clock_is_independent_of_the_activity_duration(claim, gap):
+    question = "20 minutes from now, remind me to take a 5-minute break."
+    item = {**ITEM, "title": "Take a 5-minute break", "remind_at": "2031-01-01T13:53:04+08:00"}
+    now = datetime.fromisoformat("2031-01-01T13:33:04+08:00")
+    proof = replace(_receipt(item=item), created_at_ms=int(now.timestamp() * 1000))
+    assert receipt_gap(question, claim, [proof]) == gap
+    assert receipt_gap(question, "Done.", [_receipt(item=ITEM)])

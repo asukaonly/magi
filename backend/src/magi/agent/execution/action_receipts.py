@@ -65,7 +65,7 @@ def _matches(
         return False
     return goal.matches_fields(
         title=receipt.label, operation=receipt.operation, status=receipt.status,
-        instant=receipt.instant, zone=receipt.zone, clock=clock,
+        instant=receipt.instant, zone=receipt.zone, clock=clock, display=display,
     )
 
 

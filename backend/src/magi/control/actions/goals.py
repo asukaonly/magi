@@ -35,7 +35,7 @@ _TITLE_HEAD = re.compile(
 
 
 def _literal_title(text: str) -> str:
-    """A quoted operand is a title. A name quoted inside the operand is not."""
+    """Keep quoted title operands separate from names embedded in the activity."""
     if label := re.search(r"(?:^|[，,；;]\s*)(?:标题|title)\s*[:：]\s*([^，,。；;\n]+)", mask_quoted(text), re.I):
         return text[label.start(1):label.end(1)].strip(' ."“”「」')
     for match in QUOTED.finditer(text):
@@ -141,7 +141,7 @@ class ActionGoal:
 
     def matches_fields(
         self, *, title: str, operation: str, status: str, instant: float | None,
-        zone: str, clock: tuple[float, str],
+        zone: str, clock: tuple[float, str], display: bool = False,
     ) -> bool:
         """Check explicit fields identically before dispatch and against the settled readback."""
         if self.operation and self.operation != operation:
@@ -149,7 +149,9 @@ class ActionGoal:
         if self.status and self.status != status:
             return False
         if self.literal_title and self.literal_title != title.strip():
-            return False
+            # Sentence punctuation in a caption is not part of the stored field.
+            if not (display and title and self.literal_title.rstrip(".。") == title.strip()):
+                return False
         return not self.calendar or self.calendar.matches(
             instant, zone, reference=clock[0], client_zone=clock[1],
         )

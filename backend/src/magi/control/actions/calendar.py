@@ -20,16 +20,15 @@ _DAYS = {"大后天": 3, "后天": 2, "明天": 1, "明早": 1, "明晚": 1, "to
 _CLOCK = re.compile(
     r"(?P<period>上午|下午|早上|中午|晚上|明早|明晚|今晚|凌晨)?\s*"
     r"(?:(?P<h>\d{1,2}|[零一二两三四五六七八九十]{1,3})[点时](?P<m>半|\d{1,2}|[零一二三四五六七八九十]{1,3})?分?"
-    r"|(?P<time>\d{1,2}):(?P<minutes>\d{2})(?::(?P<seconds>\d{2}))?(?:\s*(?P<ampm>am|pm)\b)?"
-    r"|(?P<hour>\d{1,2})\s*(?P<suffix>am|pm)\b)", re.I,
+    r"|(?P<time>\d{1,2})(?::(?P<minutes>\d{2})(?::(?P<seconds>\d{2}))?|(?=\s*[ap]\.?m\b))"
+    r"(?:\s*(?P<ampm>[ap]\.?m)\b)?)", re.I,
 )
 _AMOUNT = r"(?:\d{1,4}|[零一二两三四五六七八九十]{1,3}|半)"
-_HOURS = rf"(?P<hours>{_AMOUNT})\s*个?(?:小时|hours?\b)"
 _MINUTES = r"\s*(?:分钟|minutes?\b)"
 _DURATION = re.compile(
-    rf"(?P<prefix>过\s*|\b(?:in|after)\s+)?"
-    rf"(?:{_HOURS}(?:\s*(?:and\s+)?(?P<rest>{_AMOUNT}){_MINUTES})?|(?P<minutes>{_AMOUNT}){_MINUTES})"
-    r"(?:\s*(?P<suffix>之后|后|later\b))?", re.I,
+    rf"(?P<prefix>过\s*|\b(?:in|after)\s+)?(?P<amount>{_AMOUNT})"
+    rf"(?:(?P<hour>\s*个?(?:小时|hours?\b))(?:\s*(?:and\s+)?(?P<rest>{_AMOUNT}){_MINUTES})?|{_MINUTES})"
+    r"(?:\s*(?P<suffix>[以之]?后|later\b))?", re.I,
 )
 _WEEKDAY = re.compile(
     r"(本|这|下下|下)?(?:周|星期|礼拜)([一二三四五六日天])"
@@ -54,13 +53,11 @@ def _timezone(name: str) -> tzinfo:
     return ZoneInfo(_NAMED.get(name, name))
 
 
-def _number(value: str) -> int:
+def _number(value: str | None) -> int:
     if not value:
         return 0
     if value.isdecimal():
         return int(value)
-    if value == "半":
-        return 30
     value = value.replace("两", "二")
     if "十" in value:
         a, b = value.split("十", 1)
@@ -68,19 +65,16 @@ def _number(value: str) -> int:
     return int("".join(str("零一二三四五六七八九".index(ch)) for ch in value))
 
 
-def _seconds(match: re.Match[str]) -> int:
-    def seconds(part: str | None, unit: int) -> int:
-        if not part:
-            return 0
-        return unit // 2 if part == "半" else unit * _number(part)
-
-    return seconds(match["hours"], 3600) + seconds(match["rest"] or match["minutes"], 60)
+def _duration(match: re.Match[str]) -> int:
+    scale = 3600 if match["hour"] else 60
+    seconds = scale // 2 if match["amount"] == "半" else _number(match["amount"]) * scale
+    return seconds + (30 if match["rest"] == "半" else _number(match["rest"]) * 60)
 
 
 def _clock(match: re.Match[str]) -> tuple[int, int, int | None]:
-    hour = _number(match["h"] or match["time"] or match["hour"])
-    minute = _number(match["m"] or match["minutes"])
-    period = (match["period"] or match["ampm"] or match["suffix"] or "").lower()
+    hour = _number(match["h"] or match["time"])
+    minute = 30 if match["m"] == "半" else _number(match["m"] or match["minutes"])
+    period = (match["period"] or match["ampm"] or "").lower().replace(".", "")
     if period in {"pm", "下午", "明晚", "今晚", "晚上", "中午"} and hour < 12:
         hour += 12
     elif period in {"am", "凌晨"} and hour == 12:
@@ -121,13 +115,13 @@ class Calendar:
     def for_reminder(cls, text: str) -> Calendar:
         """Separate an explicit trigger from dates mentioned in the reminder body."""
         if marker := re.search(r"提醒[我你]|\bto\b", text, re.I):
-            trigger = cls.parse(text[:marker.start()])
+            trigger = cls.parse(text[:marker.start()], trigger=True)
             if trigger.durations or trigger.clocks:
                 return trigger
         return cls.parse(text)
 
     @classmethod
-    def parse(cls, text: str) -> Calendar:
+    def parse(cls, text: str, *, trigger: bool = False) -> Calendar:
         zones = tuple(m[0] for m in _ZONE.finditer(text)) + tuple(_OFFSET.findall(text))
         # A Chinese weekday and hour can be adjacent ("周三十点"). Resolve
         # the day before recognizing numerals in the clock.
@@ -140,8 +134,8 @@ class Calendar:
             zones, tuple(dates), tuple(_DAYS.get(x, 0) for x in _RELATIVE.findall(text.lower())),
             tuple(map(_weekday, _WEEKDAY.finditer(text))),
             tuple(
-                _seconds(m) for m in _DURATION.finditer(text)
-                if m["prefix"] or m["suffix"] or m[0] == text.strip()
+                _duration(m) for m in _DURATION.finditer(text)
+                if trigger or m["prefix"] or m["suffix"] or m[0] == text.strip()
             ),
             tuple(map(_clock, _CLOCK.finditer(clocks))), bool(_VAGUE.search(_CLOCK.sub("", clocks))),
         )
