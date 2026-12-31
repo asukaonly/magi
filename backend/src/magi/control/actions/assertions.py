@@ -36,15 +36,19 @@ def _confirmation(subject: str, verb: str, english: str) -> re.Pattern[str]:
     )
 
 
-_CONFIRMATIONS = {
+_CONFIRMATIONS: dict[Action, re.Pattern[str]] = {
+    "send": _confirmation(
+        "邮件|消息|短信|微信", r"(?:发送?给[^，。！？\n]{1,36}?(?=了|啦)|发送?|发出(?:去)?|寄出)",
+        r"sent|i(?:['’]ve| have| just)? sent|(?:your |the )?(?:message|email) (?:is |has been )?sent",
+    ),
     "reminder": _confirmation(
         "提醒|闹钟|日程|日历", "(?:设置?|安排|添加|创建|订|定|加|建)",
         r"scheduled|i(?:['’]ve| have| just)? (?:set|scheduled|created|added)"
         r"|(?:your |the )?(?:reminder|alarm|event) (?:is |has been )?(?:set|scheduled)",
     ),
-    "send": _confirmation(
-        "邮件|消息|短信|微信", r"(?:发送?给[^，。！？\n]{1,36}?(?=了|啦)|发送?|发出(?:去)?|寄出)",
-        r"sent|i(?:['’]ve| have| just)? sent|(?:your |the )?(?:message|email) (?:is |has been )?sent",
+    "task": _confirmation(
+        "待办|任务", rf"(?:删除|标记|更新|{TASK_CREATE.pattern}|取消|完成)",
+        r"(?:i(?:['’]ve| have)? )?(?:marked|deleted|completed|updated|added|created)",
     ),
     "file": _confirmation(
         "文件", "(?:读(?:取)?|打开|查看|看)",
@@ -52,10 +56,6 @@ _CONFIRMATIONS = {
     ),
     "save": _confirmation(
         "文件", "(?:保存|写入|存|修改|编辑|追加)", r"(?:i(?:['’]ve| have)? )?(?:saved|wrote|edited|updated the file)",
-    ),
-    "task": _confirmation(
-        "待办|任务", rf"(?:删除|标记|更新|{TASK_CREATE.pattern}|取消|完成)",
-        r"(?:i(?:['’]ve| have)? )?(?:marked|deleted|completed|updated|added|created)",
     ),
 }
 _PROMISES = {
@@ -106,7 +106,6 @@ _PLAN_DENIAL = re.compile(
 )
 
 
-
 _NEGATIVE = re.compile(
     r"(?:[?？]|(?:未|无法|不能|没法|没能|没(?:有)?(?:发|设|保存|写入|创建)|失败|不确定|找不到|打不开|没有找到|你可以|就能|如果|上传后|请上传))"
     r"|\b(?:cannot|can['’]t|couldn['’]t|unable|failed|not|haven['’]t|didn['’]t|if|once|after you|please provide)\b",
@@ -150,7 +149,6 @@ _SUBJECT: dict[Action, re.Pattern[str]] = {
     "send": re.compile(r"邮件|消息|短信|微信|发给|发送|sent|emailed", re.I),
     "reminder": re.compile(r"提醒|闹钟|日历|日程|remind|alarm|calendar", re.I),
     "task": re.compile(r"待办|任务|\b(?:task|todo)s?\b", re.I),
-    "file": re.compile(r"文件|附件|\b(?:file|attachment)s?\b", re.I),
     "save": re.compile(r"文件|保存|写入|\b(?:saved|wrote)\b", re.I),
 }
 _COUNT = re.compile(r"([一二两三四五六七八九十]|\d{1,4})条(?:消息|短信|微信|邮件)")
@@ -272,7 +270,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
         limitation |= limited
         if "file" in requested and _FILE_CONTENT.search(outside) and not limited:
             general_claim = True
-        positives = [inherited] if inherited else [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
+        positives = [inherited] if inherited else [kind for kind in _CONFIRMATIONS if _positive(kind, outside, requested)]
         if reminders and not limited and not positives:
             if detail := _reminder_detail(clause, outside):
                 reminder_claims.append(detail)

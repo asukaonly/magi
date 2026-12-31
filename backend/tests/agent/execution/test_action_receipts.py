@@ -632,6 +632,15 @@ def test_file_request_and_target_parser_agree_on_quoted_names(query):
     assert not receipt_gap(query, "First", [_read("/work/release notes.markdownx")])
 
 
+@pytest.mark.parametrize("query", [
+    "请保存文件。", "保存到桌面。", "请将附件保存到桌面。", "Save the file.",
+])
+def test_unnamed_file_destination_still_requires_a_write(query):
+    assert [(g.kind, g.target) for g in requested_actions(query)] == [("save", "")]
+    assert RunInstructions(query).hold_answer
+    assert receipt_gap(query, "Done.", []) == "unconfirmed"
+
+
 @pytest.mark.parametrize(("query", "reply"), [
     ("保存附件作为贴纸", "贴纸已加入收藏。"),
     ("Save attachment as sticker.", "Added it to your sticker library."),
@@ -723,6 +732,13 @@ def _delivery(body, key, *, remote=None, ok=True):
         receipt=dict(channel_id="c", magi_session_id="s", delivery_id=key, delivered_at_ms=1,
                      external_message_id=remote or f"remote-{key}"),
     )
+
+
+@pytest.mark.parametrize("reply", ["两条消息都发给小王了。", "已发送2条消息。"])
+def test_one_delivery_cannot_support_a_larger_count_in_the_reply(reply):
+    evidence = [_delivery("甲", "first")]
+    assert not receipt_gap("发给小王“甲”。", "已发送。", evidence)
+    assert receipt_gap("发给小王“甲”。", reply, evidence) == "partial"
 
 
 def test_distinct_deliveries_are_events_and_each_goal_has_its_own_proof():
