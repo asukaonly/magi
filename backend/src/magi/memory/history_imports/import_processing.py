@@ -60,17 +60,18 @@ class HistoryImportProcessing:
                     await self._store.mark_running(job_id=job_id)
                     expected_epoch = self._memory.memory_operation_epoch()
                     quick_records = await self._store.select_quick_records(job_id=job_id)
-            for record in quick_records:
-                async with self.jobs._operation():
-                    async with self.jobs._lock_for(job_id):
-                        await self._store_raw_record(
-                            record,
-                            quick=True,
-                            expected_epoch=expected_epoch,
-                        )
+            # Individual documents may be several MiB; chat rows share a bounded write.
+            batch_size = RAW_BATCH_SIZE if job.source_type == "platform_chat" else 1
+            for offset in range(0, len(quick_records), batch_size):
+                async with self.jobs._operation(), self.jobs._lock_for(job_id):
+                    await self._store_raw_batch(
+                        quick_records[offset:offset + batch_size], quick=True, expected_epoch=expected_epoch,
+                    )
                 await asyncio.sleep(0)
             async with self.jobs._operation():
                 async with self.jobs._lock_for(job_id):
+                    if self._memory.memory_operation_epoch() != expected_epoch:
+                        raise _HistoryImportEpochChanged
                     await self._store.mark_quick_ready(job_id=job_id)
                     quick_ready_job = await self.jobs._get_job_progress(job_id)
                     await self._log_job_checkpoint(
@@ -115,60 +116,16 @@ class HistoryImportProcessing:
                         checkpoint="background_started",
                         job=running_job,
                     )
+            await self._run_stage(running_job, projection=False, expected_epoch=expected_epoch)
             while True:
-                async with self.jobs._operation():
-                    async with self.jobs._lock_for(job_id):
-                        records = await self._store.list_pending_raw_records(
-                            job_id=job_id,
-                            limit=RAW_BATCH_SIZE,
-                        )
-                if not records:
-                    break
-                for record in records:
-                    async with self.jobs._operation():
-                        async with self.jobs._lock_for(job_id):
-                            await self._store_raw_record(
-                                record,
-                                quick=False,
-                                expected_epoch=expected_epoch,
-                            )
-                async with self.jobs._operation():
-                    async with self.jobs._lock_for(job_id):
-                        raw_job = await self.jobs._get_job_progress(job_id)
-                        await self._log_job_checkpoint(
-                            checkpoint="raw_batch_completed",
-                            job=raw_job,
-                            batch_record_count=len(records),
-                        )
-                await asyncio.sleep(0)
-
-            while True:
-                async with self.jobs._operation():
-                    async with self.jobs._lock_for(job_id):
-                        records = await self._store.list_pending_projection_records(
-                            job_id=job_id,
-                            limit=PROJECTION_BATCH_SIZE,
-                        )
-                if not records:
-                    break
-                for record in records:
-                    async with self.jobs._operation():
-                        async with self.jobs._lock_for(job_id):
-                            await self._project_record(
-                                record,
-                                expected_epoch=expected_epoch,
-                            )
-                async with self.jobs._operation():
-                    async with self.jobs._lock_for(job_id):
-                        projection_job = await self.jobs._get_job_progress(job_id)
-                        await self._log_job_checkpoint(
-                            checkpoint="projection_batch_completed",
-                            job=projection_job,
-                            batch_record_count=len(records),
-                        )
-                await asyncio.sleep(0)
-            async with self.jobs._operation():
-                async with self.jobs._lock_for(job_id):
+                await self._run_stage(running_job, projection=True, expected_epoch=expected_epoch)
+                async with self.jobs._operation(), self.jobs._lock_for(job_id):
+                    if self._memory.memory_operation_epoch() != expected_epoch:
+                        raise _HistoryImportEpochChanged
+                    # A concurrent explicit retry can reopen earlier skipped rows
+                    # while this job still owns its background task.
+                    if await self._store.has_pending_projection(job_id=job_id):
+                        continue
                     await self._store.mark_completed(job_id=job_id)
                     completed_job = await self.jobs._get_job_progress(job_id)
                     await self._log_job_checkpoint(
@@ -176,6 +133,7 @@ class HistoryImportProcessing:
                         job=completed_job,
                     )
                     await self.log_integrity_audit(checkpoint="completed")
+                    break
             if self._consolidation_request is not None:
                 try:
                     await self._consolidation_request()
@@ -218,44 +176,71 @@ class HistoryImportProcessing:
             )
             return reason
 
-    async def _store_raw_record(
-        self,
-        record: HistoryImportRecord,
-        *,
-        quick: bool,
-        expected_epoch: int,
+    async def _run_stage(
+        self, job: HistoryImportJob, *, projection: bool, expected_epoch: int,
     ) -> None:
-        event = _memory_event_for_record(record)
+        job_id = job.job_id
+        async with self.jobs._operation(), self.jobs._lock_for(job_id):
+            keys = await self._store.pending_record_keys(job=job, projection=projection)
+        batch_size = PROJECTION_BATCH_SIZE if projection else RAW_BATCH_SIZE
+        for offset in range(0, len(keys), batch_size):
+            page = keys[offset:offset + batch_size]
+            async with self.jobs._operation(), self.jobs._lock_for(job_id):
+                if self._memory.memory_operation_epoch() != expected_epoch:
+                    raise _HistoryImportEpochChanged
+                if projection:
+                    records = await self._store.list_pending_projection_records(job_id=job_id, keys=page)
+                    outcomes = {}
+                    for record in records:
+                        outcomes[record.job_record_id] = await self._project_record(
+                            record, expected_epoch=expected_epoch,
+                        )
+                    await self._store.acknowledge_batch(job_id=job_id, outcomes=outcomes, projection=True)
+                else:
+                    records = await self._store.list_pending_raw_records(job_id=job_id, keys=page)
+                    if records:
+                        await self._store_raw_batch(records, quick=False, expected_epoch=expected_epoch)
+                if offset % (batch_size * 10) == 0 or offset + batch_size >= len(keys):
+                    await self._log_job_checkpoint(
+                        checkpoint="projection_batch_completed" if projection else "raw_batch_completed",
+                        job=await self.jobs._get_job_progress(job_id),
+                        batch_record_count=len(records),
+                    )
+            await asyncio.sleep(0)
+
+    async def _store_raw_batch(
+        self, records: list[HistoryImportRecord], *, quick: bool, expected_epoch: int,
+    ) -> None:
+        events = [_memory_event_for_record(record) for record in records]
         async with self._memory.governed_l1_write_guard():
             if self._memory.memory_operation_epoch() != expected_epoch:
                 raise _HistoryImportEpochChanged
-            stored_event_id = await self._memory.store_governed_l1_event_under_write_lock(event)
-        if stored_event_id is None:
+            if len(events) == 1:
+                stored = [await self._memory.store_governed_l1_event_under_write_lock(events[0])]
+            else:
+                stored = await self._memory.store_governed_l1_events_under_write_lock(events)
+            outcomes = {
+                record.job_record_id: event_id is not None
+                for record, event_id in zip(records, stored, strict=True)
+            }
+            await self._store.acknowledge_batch(
+                job_id=records[0].job_id, outcomes=outcomes, projection=False, quick=quick,
+            )
+        if not all(outcomes.values()):
             logger.warning(
-                "History import raw event was not stored",
+                "History import raw events were skipped",
                 process_id=os.getpid(),
-                job_id=record.job_id,
-                job_record_id=record.job_record_id,
-                event_id=event.event_id,
+                job_id=records[0].job_id,
+                skipped_count=sum(not accepted for accepted in outcomes.values()),
                 quick=quick,
             )
-            await self._store.mark_raw_skipped(
-                job_id=record.job_id,
-                job_record_id=record.job_record_id,
-            )
-            return
-        await self._store.mark_raw_stored(
-            job_id=record.job_id,
-            job_record_id=record.job_record_id,
-            quick=quick,
-        )
 
     async def _project_record(
         self,
         record: HistoryImportRecord,
         *,
         expected_epoch: int,
-    ) -> None:
+    ) -> bool:
         result = await self._memory.ingest_event(
             _memory_event_for_record(record),
             expected_epoch=expected_epoch,
@@ -291,15 +276,8 @@ class HistoryImportProcessing:
                 event_id=event_id,
                 skip_reason=result.get("skip_reason"),
             )
-            await self._store.mark_projection_skipped(
-                job_id=record.job_id,
-                job_record_id=record.job_record_id,
-            )
-            return
-        await self._store.mark_projected(
-            job_id=record.job_id,
-            job_record_id=record.job_record_id,
-        )
+            return False
+        return True
 
     async def _log_job_checkpoint(
         self,
@@ -310,7 +288,7 @@ class HistoryImportProcessing:
     ) -> None:
         """Log progress counters without recording imported names or content."""
 
-        l1_event_count = await self._l1_history_event_count()
+        l1_event_count = await self._l1_history_event_count() if batch_record_count is None else None
         logger.info(
             "History import checkpoint",
             process_id=os.getpid(),

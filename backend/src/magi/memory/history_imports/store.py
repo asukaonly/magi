@@ -10,6 +10,7 @@ from typing import Any
 import aiosqlite
 
 from ...core.sqlite import sqlite_connection_async
+from .import_contracts import PROJECTION_BATCH_SIZE, RAW_BATCH_SIZE
 from .models import (
     HistoryImportAppendResult,
     HistoryImportJob,
@@ -22,7 +23,7 @@ from .models import (
 _SOURCE_IDENTITY_READ_BATCH_SIZE = 400
 _SESSION_PREFIX_READ_BATCH_SIZE = 300
 
-_RECORD_SELECT = """
+_RECORD_COLUMNS = """
     SELECT membership.job_record_id,
            membership.job_id,
            source.source_record_key,
@@ -50,29 +51,17 @@ _RECORD_SELECT = """
            membership.projection_state,
            membership.created_at,
            membership.updated_at
+"""
+
+_RECORD_SELECT = f"""
+    {_RECORD_COLUMNS}
     FROM history_import_job_records AS membership
     JOIN history_import_source_records AS source
       ON source.source_record_key = membership.source_record_key
 """
 
-_CHAT_SESSION_ANCHOR_CTE = """
-    WITH session_anchors AS (
-        SELECT anchor_membership.job_id,
-               anchor_source.session_id,
-               MAX(anchor_source.event_at) AS latest_event_at
-        FROM history_import_job_records AS anchor_membership
-        JOIN history_import_source_records AS anchor_source
-          ON anchor_source.source_record_key = anchor_membership.source_record_key
-        WHERE anchor_membership.job_id = ?
-        GROUP BY anchor_membership.job_id, anchor_source.session_id
-    )
-"""
-
-_CHAT_SESSION_ANCHOR_JOIN = """
-    JOIN session_anchors AS session_anchor
-      ON session_anchor.job_id = membership.job_id
-     AND session_anchor.session_id = source.session_id
-"""
+_RAW_PENDING = "raw_state = 'pending'"
+_PROJECTION_PENDING = "raw_state = 'stored' AND speaker_role = 'user' AND projection_state = 'pending'"
 
 
 class HistoryImportStore:
@@ -764,29 +753,10 @@ class HistoryImportStore:
         job = await self.get_job_progress(job_id)
         if job is None:
             raise KeyError(job_id)
-        if job.source_type == "platform_chat":
-            query = f"""
-                {_CHAT_SESSION_ANCHOR_CTE}
-                {_RECORD_SELECT}
-                {_CHAT_SESSION_ANCHOR_JOIN}
-                WHERE membership.job_id = ? AND membership.raw_state = 'pending'
-                ORDER BY session_anchor.latest_event_at DESC,
-                         source.session_id ASC, membership.source_order ASC
-                LIMIT ?
-                """
-            params = (job_id, job_id, job.quick_max_records)
-        else:
-            query = f"""
-                {_RECORD_SELECT}
-                WHERE membership.job_id = ? AND membership.raw_state = 'pending'
-                ORDER BY source.event_at DESC, source.session_id DESC,
-                         membership.source_order DESC
-                LIMIT ?
-                """
-            params = (job_id, job.quick_max_records)
-        async with sqlite_connection_async(self.db_path) as db:
-            async with db.execute(query, params) as cursor:
-                rows = list(await cursor.fetchall())
+        keys = await self.pending_record_keys(
+            job=job, projection=False, quick=True, limit=job.quick_max_records,
+        )
+        rows = await self._pending_rows(job_id=job_id, keys=keys, projection=False)
         selected = rows[: job.quick_target_records]
         while (
             len(selected) < len(rows) and _meaningful_user_count(selected) < meaningful_user_target
@@ -798,29 +768,86 @@ class HistoryImportStore:
             return records
         return sorted(records, key=lambda item: (item.event_at, item.session_id, item.session_seq))
 
+    async def pending_record_keys(
+        self, *, job: HistoryImportJob, projection: bool, quick: bool = False, limit: int = -1,
+    ) -> list[str]:
+        """Sort lightweight IDs once per immutable confirmed scope without reading bodies."""
+        chat = job.source_type == "platform_chat"
+        anchor = "MAX(source.event_at) OVER (PARTITION BY source.session_id)" if chat else "source.event_at"
+        direction = "DESC" if quick else "ASC"
+        within_session = "DESC" if quick and not chat else "ASC"
+        # Compute session anchors across all members, including acknowledged rows.
+        # Restarting a job must not reorder its remaining conversations.
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
+            async with db.execute(
+                f"""
+                SELECT job_record_id FROM (
+                    SELECT membership.job_record_id, membership.source_order,
+                           membership.raw_state, membership.projection_state,
+                           source.speaker_role, source.session_id,
+                           {anchor} AS anchor
+                    FROM history_import_job_records AS membership
+                    JOIN history_import_source_records AS source
+                      ON source.source_record_key = membership.source_record_key
+                    WHERE membership.job_id = ?
+                )
+                WHERE {_PROJECTION_PENDING if projection else _RAW_PENDING}
+                ORDER BY anchor {direction}, session_id {within_session}, source_order {within_session}
+                LIMIT ?
+                """,
+                (job.job_id, limit),
+            ) as cursor:
+                return [str(row[0]) for row in await cursor.fetchall()]
+
+    async def _pending_rows(
+        self, *, job_id: str, keys: list[str], projection: bool,
+    ) -> list[aiosqlite.Row]:
+        if not keys:
+            return []
+        # Drive primary-key lookups from the bounded key list. A simple IN
+        # predicate allows SQLite to scan the entire pending queue per batch.
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
+            async with db.execute(
+                f"""
+                {_RECORD_COLUMNS}
+                FROM json_each(?) AS requested
+                CROSS JOIN history_import_job_records AS membership
+                  ON membership.job_record_id = requested.value
+                JOIN history_import_source_records AS source
+                  ON source.source_record_key = membership.source_record_key
+                WHERE membership.job_id = ?
+                  AND {_PROJECTION_PENDING if projection else _RAW_PENDING}
+                ORDER BY requested.key
+                """,
+                (json.dumps(keys), job_id),
+            ) as cursor:
+                return list(await cursor.fetchall())
+
     async def list_pending_raw_records(
-        self,
-        *,
-        job_id: str,
-        limit: int = 100,
+        self, *, job_id: str, limit: int = RAW_BATCH_SIZE, keys: list[str] | None = None,
     ) -> list[HistoryImportRecord]:
-        return await self._list_records(
-            job_id=job_id,
-            where="raw_state = 'pending'",
-            limit=limit,
-        )
+        return await self._list_records(job_id=job_id, projection=False, keys=keys, limit=limit)
 
     async def list_pending_projection_records(
-        self,
-        *,
-        job_id: str,
-        limit: int = 50,
+        self, *, job_id: str, limit: int = PROJECTION_BATCH_SIZE, keys: list[str] | None = None,
     ) -> list[HistoryImportRecord]:
-        return await self._list_records(
-            job_id=job_id,
-            where="raw_state = 'stored' AND speaker_role = 'user' AND projection_state = 'pending'",
-            limit=limit,
-        )
+        return await self._list_records(job_id=job_id, projection=True, keys=keys, limit=limit)
+
+    async def has_pending_projection(self, *, job_id: str) -> bool:
+        """Check for retried rows under the same job lock as completion."""
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
+            async with db.execute(
+                f"""
+                SELECT 1
+                FROM history_import_job_records AS membership
+                JOIN history_import_source_records AS source
+                  ON source.source_record_key = membership.source_record_key
+                WHERE membership.job_id = ? AND {_PROJECTION_PENDING}
+                LIMIT 1
+                """,
+                (job_id,),
+            ) as cursor:
+                return await cursor.fetchone() is not None
 
     async def list_source_records(
         self,
@@ -971,102 +998,51 @@ class HistoryImportStore:
             ) as cursor:
                 return [(str(row[0]), str(row[1])) for row in await cursor.fetchall()]
 
-    async def mark_raw_stored(
-        self,
-        *,
-        job_id: str,
-        job_record_id: str,
-        quick: bool,
+    async def acknowledge_batch(
+        self, *, job_id: str, outcomes: dict[str, bool], projection: bool, quick: bool = False,
     ) -> None:
+        """Atomically finalize pending rows and count only successful transitions."""
+        if not outcomes:
+            return
+        if len(outcomes) > (PROJECTION_BATCH_SIZE if projection else RAW_BATCH_SIZE) or (quick and projection):
+            raise ValueError("Invalid history acknowledgement batch")
         now = time.time()
+        pending = "raw_state = 'stored' AND projection_state = 'pending'" if projection else _RAW_PENDING
+        accepted = "projection_state = 'projected'" if projection else "raw_state = 'stored'"
+        skipped = "projection_state = 'skipped'" if projection else "raw_state = 'skipped', projection_state = 'skipped'"
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
             try:
-                cursor = await db.execute(
-                    """
-                    UPDATE history_import_job_records
-                    SET raw_state = 'stored', updated_at = ?
-                    WHERE job_record_id = ? AND job_id = ? AND raw_state = 'pending'
-                    """,
-                    (now, job_record_id, job_id),
-                )
-                if cursor.rowcount:
-                    await db.execute(
-                        """
-                        UPDATE history_import_jobs
-                        SET imported_count = imported_count + 1,
-                            quick_imported_count = quick_imported_count + ?,
-                            updated_at = ?
-                        WHERE job_id = ?
+                for success, assignment in ((True, accepted), (False, skipped)):
+                    values = [(now, key, job_id) for key, ok in outcomes.items() if ok == success]
+                    if not values:
+                        continue
+                    cursor = await db.executemany(
+                        f"""
+                        UPDATE history_import_job_records
+                        SET {assignment}, updated_at = ?
+                        WHERE job_record_id = ? AND job_id = ? AND {pending}
                         """,
-                        (1 if quick else 0, now, job_id),
+                        values,
                     )
+                    count = cursor.rowcount
+                    if success and count > 0:
+                        await db.execute(
+                            """
+                            UPDATE history_import_jobs
+                            SET imported_count = imported_count + ?,
+                                quick_imported_count = quick_imported_count + ?,
+                                projected_count = projected_count + ?,
+                                updated_at = ?
+                            WHERE job_id = ? AND deleted_at IS NULL
+                            """,
+                            (0 if projection else count, count if quick else 0,
+                             count if projection else 0, now, job_id),
+                        )
                 await db.commit()
             except BaseException:
                 await db.rollback()
                 raise
-
-    async def mark_projected(self, *, job_id: str, job_record_id: str) -> None:
-        now = time.time()
-        async with sqlite_connection_async(self.db_path) as db:
-            await db.execute("BEGIN IMMEDIATE")
-            try:
-                cursor = await db.execute(
-                    """
-                    UPDATE history_import_job_records
-                    SET projection_state = 'projected', updated_at = ?
-                    WHERE job_record_id = ? AND job_id = ?
-                      AND projection_state = 'pending'
-                    """,
-                    (now, job_record_id, job_id),
-                )
-                if cursor.rowcount:
-                    await db.execute(
-                        """
-                        UPDATE history_import_jobs
-                        SET projected_count = projected_count + 1, updated_at = ?
-                        WHERE job_id = ?
-                        """,
-                        (now, job_id),
-                    )
-                await db.commit()
-            except BaseException:
-                await db.rollback()
-                raise
-
-    async def mark_raw_skipped(self, *, job_id: str, job_record_id: str) -> None:
-        now = time.time()
-        async with sqlite_connection_async(self.db_path) as db:
-            await db.execute(
-                """
-                UPDATE history_import_job_records
-                SET raw_state = 'skipped',
-                    projection_state = 'skipped',
-                    updated_at = ?
-                WHERE job_record_id = ? AND job_id = ? AND raw_state = 'pending'
-                """,
-                (now, job_record_id, job_id),
-            )
-            await db.commit()
-
-    async def mark_projection_skipped(
-        self,
-        *,
-        job_id: str,
-        job_record_id: str,
-    ) -> None:
-        now = time.time()
-        async with sqlite_connection_async(self.db_path) as db:
-            await db.execute(
-                """
-                UPDATE history_import_job_records
-                SET projection_state = 'skipped', updated_at = ?
-                WHERE job_record_id = ? AND job_id = ?
-                  AND projection_state = 'pending'
-                """,
-                (now, job_record_id, job_id),
-            )
-            await db.commit()
 
     async def reset_skipped_projections(self, *, job_id: str) -> int:
         """Make failed user-memory handoffs eligible for an explicit retry."""
@@ -1205,38 +1181,15 @@ class HistoryImportStore:
             await db.commit()
 
     async def _list_records(
-        self,
-        *,
-        job_id: str,
-        where: str,
-        limit: int,
+        self, *, job_id: str, projection: bool, keys: list[str] | None, limit: int,
     ) -> list[HistoryImportRecord]:
-        job = await self.get_job_progress(job_id)
-        if job is None:
-            raise KeyError(job_id)
-        if job.source_type == "platform_chat":
-            query = f"""
-                {_CHAT_SESSION_ANCHOR_CTE}
-                {_RECORD_SELECT}
-                {_CHAT_SESSION_ANCHOR_JOIN}
-                WHERE membership.job_id = ? AND {where}
-                ORDER BY session_anchor.latest_event_at ASC,
-                         source.session_id ASC, membership.source_order ASC
-                LIMIT ?
-                """
-            params = (job_id, job_id, max(1, int(limit)))
-        else:
-            query = f"""
-                {_RECORD_SELECT}
-                WHERE membership.job_id = ? AND {where}
-                ORDER BY source.event_at ASC, source.session_id ASC,
-                         membership.source_order ASC
-                LIMIT ?
-                """
-            params = (job_id, max(1, int(limit)))
-        async with sqlite_connection_async(self.db_path) as db:
-            async with db.execute(query, params) as cursor:
-                rows = await cursor.fetchall()
+        limit = max(1, int(limit))
+        if keys is None:
+            job = await self.get_job_progress(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            keys = await self.pending_record_keys(job=job, projection=projection, limit=limit)
+        rows = await self._pending_rows(job_id=job_id, keys=keys[:limit], projection=projection)
         return [_record_from_row(row) for row in rows]
 
     @staticmethod

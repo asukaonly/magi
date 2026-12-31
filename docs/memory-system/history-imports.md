@@ -114,6 +114,16 @@ can restart the same stage after failure. Recovery selects only ledger records
 whose raw state is still pending, so an interrupted quick pass does not rewrite
 records already acknowledged in L1.
 
+Each quick or background pass orders pending membership keys once, using
+whole-session anchors for chats. The worker rechecks the selected job and
+pending state when it loads each bounded page. Chat writes use the same
+governed L1 guard and memory epoch for up to 100 events. The import ledger
+then commits accepted and skipped rows together with the counter increments.
+Only pending rows can advance. A crash before acknowledgement may replay
+durable event identities without duplicating their contents. Projection
+acknowledgements cover at most 40 rows. The worker checks for newly retried
+projections under the job lock before marking the job complete.
+
 History-import completion describes the importer boundary, not completed
 cognition. Reader-facing counters distinguish source records durably stored in
 L1 from records accepted by the durable L2 projection queue. A duplicate enqueue

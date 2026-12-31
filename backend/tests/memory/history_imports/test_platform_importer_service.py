@@ -62,6 +62,9 @@ class _Memory:
         self.raw_events.append(event)
         return event.event_id
 
+    async def store_governed_l1_events_under_write_lock(self, events):
+        return [await self.store_governed_l1_event_under_write_lock(event) for event in events]
+
     async def ingest_event(self, event, *, expected_epoch=None):  # type: ignore[no-untyped-def]
         self.projected_events.append(event)
         return {"event_id": event.event_id, "l2_job_enqueued": True}
@@ -865,6 +868,86 @@ async def test_platform_timestamp_contract_anchors_only_untimed_records(
     assert records[1].timestamp_anchor_source == "source_order"
     assert records[3].event_at > 1_700_000_100.0
     assert records[3].timestamp_anchor_source == "source_order"
+
+
+@pytest.mark.asyncio
+async def test_large_chat_batch_pause_resume_and_idempotent_acknowledgements(
+    platform_service, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, importer, memory, tmp_path = platform_service
+    store = service._store
+    count = 750
+
+    def parse(paths):
+        return HistoryImportParseResult(sources=[HistoryImportSource(
+            source_id="chat", source_name="Chat", session_key="chat",
+            records=[
+                HistoryImportRecord(
+                    message_key=f"entry-{i}", source_order=i, speaker_id="owner" if i % 4 == 0 else "peer",
+                    speaker_name="You" if i % 4 == 0 else "Peer",
+                    content=f"My personal diary entry about pottery number {i}.",
+                    timestamp_confidence="exact", occurred_at=1_700_000_000 + i,
+                )
+                for i in range(count)
+            ],
+        )])
+
+    monkeypatch.setattr(importer, "parse", parse)
+    path = tmp_path / "archive.json"
+    path.write_text("{}", encoding="utf-8")
+    preview = await service.preview_importer_paths(
+        connection_id="archive-connection", plugin_id="chat-archive", importer_id="export",
+        paths=[str(path)],
+    )
+    job_id = preview.job_id
+    sizes = []
+    plans = []
+    plan = store.pending_record_keys
+
+    async def tracked_plan(**kwargs):
+        plans.append((kwargs.get("quick", False), kwargs["projection"]))
+        return await plan(**kwargs)
+
+    async def bulk(events):
+        sizes.append(len(events))
+        if len(sizes) == 3:
+            memory.epoch += 1
+        # One user event has a permanent admission barrier.
+        memory.raw_events.extend(event for event in events if event.session_seq != 208)
+        return [event.event_id if event.session_seq != 208 else None for event in events]
+
+    monkeypatch.setattr(store, "pending_record_keys", tracked_plan)
+    monkeypatch.setattr(memory, "store_governed_l1_events_under_write_lock", bulk)
+    await service.confirm(
+        job_id=job_id, confirm_personal_writing=False,
+        included_source_ids=preview.included_source_ids,
+        self_participant_ids=[next(p.participant_id for p in preview.participants if p.display_name == "You")],
+    )
+    await service._tasks[job_id]
+    paused = await store.get_job_progress(job_id)
+    assert paused.status == "failed" and paused.error_text == "memory_changed_during_import"
+    assert paused.quick_imported_count == 200 and paused.imported_count == 299
+    assert sizes == [100, 100, 100]
+    await service.resume(job_id)
+    await service._tasks[job_id]
+    assert plans == [(True, False), (False, False), (False, False), (False, True)]
+    assert sizes == [100] * 7 + [50]
+    assert [event.session_seq for event in memory.raw_events] == [i for i in range(count) if i != 208]
+    assert [event.session_seq for event in memory.projected_events] == [
+        i for i in range(0, count, 4) if i != 208
+    ]
+    records = await store.list_source_records(
+        job_id=job_id, source_id=preview.included_source_ids[0], limit=2,
+    )
+    for projection in (False, True):
+        await store.acknowledge_batch(
+            job_id=job_id, outcomes={record.job_record_id: True for record in records},
+            projection=projection,
+        )
+    completed = await store.get_job_progress(job_id)
+    assert completed.status == "completed"
+    assert completed.imported_count == count - 1
+    assert completed.projected_count == len(memory.projected_events)
 
 
 @pytest.mark.asyncio

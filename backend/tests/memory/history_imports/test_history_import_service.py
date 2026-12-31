@@ -61,6 +61,9 @@ class _MemoryStub:
         self.raw_events.append(event)
         return event.event_id
 
+    async def store_governed_l1_events_under_write_lock(self, events):
+        return [await self.store_governed_l1_event_under_write_lock(event) for event in events]
+
     async def ingest_event(self, event, *, expected_epoch=None):
         if expected_epoch != self.epoch:
             return {
@@ -506,8 +509,8 @@ async def test_start_recovers_partially_finished_quick_import_without_rewriting_
             included_source_ids=preview.included_source_ids,
         )
         quick_records = await history_store.select_quick_records(job_id=preview.job_id)
-        await initial_service.processing._store_raw_record(
-            quick_records[0],
+        await initial_service.processing._store_raw_batch(
+            quick_records[:1],
             quick=True,
             expected_epoch=memory.memory_operation_epoch(),
         )
@@ -1294,10 +1297,8 @@ async def test_document_pending_work_remains_ordered_by_event_time(
 
     pending_raw = await history_store.list_pending_raw_records(job_id=job.job_id, limit=10)
     for item in records:
-        await history_store.mark_raw_stored(
-            job_id=job.job_id,
-            job_record_id=item.job_record_id,
-            quick=False,
+        await history_store.acknowledge_batch(
+            job_id=job.job_id, outcomes={item.job_record_id: True}, projection=False,
         )
     pending_projection = await history_store.list_pending_projection_records(
         job_id=job.job_id,
@@ -1320,17 +1321,17 @@ async def test_quick_retry_after_l1_write_does_not_duplicate_the_event(
     service = HistoryImportService(store=store, memory=memory)
     markdown = tmp_path / "personal-notes.md"
     markdown.write_text("I started learning pottery.", encoding="utf-8")
-    original_mark_raw_stored = store.mark_raw_stored
+    original_acknowledge_batch = store.acknowledge_batch
     fail_once = True
 
-    async def interrupted_mark_raw_stored(*args: Any, **kwargs: Any) -> None:
+    async def interrupted_acknowledge_batch(*args: Any, **kwargs: Any) -> None:
         nonlocal fail_once
         if fail_once:
             fail_once = False
             raise InterruptedError("simulated process interruption")
-        await original_mark_raw_stored(*args, **kwargs)
+        await original_acknowledge_batch(*args, **kwargs)
 
-    monkeypatch.setattr(store, "mark_raw_stored", interrupted_mark_raw_stored)
+    monkeypatch.setattr(store, "acknowledge_batch", interrupted_acknowledge_batch)
 
     try:
         preview = await service.preview_markdown_paths([str(markdown)])
