@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
-import asyncio
-from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Any, AsyncIterator, Callable
 
-from ..layer_settings import MemorySettingsGetter
+from ...config.memory_models import MemoryL4Settings
+from ..layer_settings import MemorySettingsGetter, read_memory_settings
 from ..embedding.embedding_service import MemoryEmbeddingService
-from ..embedding.ports import VectorIndex, VectorIndexFactory
-from ..embedding.sqlite_factory import SqliteVectorIndexFactory
+from ..embedding.ports import VectorIndexFactory
 from .embeddings.service import L4SkillEmbeddingMixin
-from .lifecycle import L4ProceduralLifecycleMixin
 from .recording import L4ProceduralRecordingMixin
 from .retrieval.operations import L4ProceduralRetrievalMixin
 from .source_event_governance import L4SourceEventGovernanceMixin
@@ -21,7 +16,6 @@ from .task_preferences import L4TaskPreferenceMixin
 
 
 class L4ProceduralMemoryStore(
-    L4ProceduralLifecycleMixin,
     L4SkillEmbeddingMixin,
     L4TaskPreferenceMixin,
     L4SourceEventGovernanceMixin,
@@ -42,35 +36,20 @@ class L4ProceduralMemoryStore(
         breaker_failure_threshold: int = 3,
         breaker_recovery_successes: int = 2,
     ) -> None:
-        self.db_path = str(Path(db_path).expanduser())
-        self._vector_indexes = vector_index_factory or SqliteVectorIndexFactory(
-            l1_db_path=self.db_path, memory_db_path=self.db_path,
+        super().__init__(
+            layer="l4", db_path=db_path, embedding_service=embedding_service,
+            vector_index_factory=vector_index_factory, memory_config_getter=memory_config_getter,
+            vector_enabled=vector_enabled, async_embeddings=async_embeddings,
         )
-        self._embedding_service = embedding_service
-        self._memory_config_getter = memory_config_getter
-        self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
-        self._default_async_embeddings = bool(async_embeddings)
-        self._vector_index: VectorIndex | None = (
-            self._vector_indexes.create("l4")
-            if embedding_service is not None or vector_enabled
-            else None
-        )
-        self._embedding_queue: asyncio.Queue[str | None] | None = (
-            asyncio.Queue() if embedding_service is not None else None
-        )
-        self._embedding_worker: asyncio.Task[None] | None = None
-        self._embedding_active_count = 0
-        self._embedding_mutation_lock = asyncio.Lock()
-        self._operation_guard_factory: Callable[[], Any] | None = None
         self.breaker_failure_threshold = int(breaker_failure_threshold)
         self.breaker_recovery_successes = int(breaker_recovery_successes)
-        self._initialized = False
 
-    @asynccontextmanager
-    async def embedding_mutation_guard(self) -> AsyncIterator[None]:
-        """Serialize skill vector publication and destructive cleanup."""
-        async with self._embedding_mutation_lock:
-            yield
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        """An unavailable configured policy never grants permission to learn."""
+        if self._memory_config_getter is None:
+            return MemoryL4Settings()
+        config = read_memory_settings(self._memory_config_getter)
+        return config.l4 if config is not None else None
 
 
 __all__ = ["L4ProceduralMemoryStore"]

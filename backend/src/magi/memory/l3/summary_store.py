@@ -4,25 +4,20 @@ from __future__ import annotations
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
 import logging
-import asyncio
 import inspect
 import time
 import uuid
-from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Mapping, Optional
 
 import aiosqlite
 
-from ...core.sqlite import sqlite_connection_async
-from ..layer_settings import MemorySettingsGetter, async_embeddings_enabled, configured_vectors
+from ..layer_settings import MemorySettingsGetter
 from ...llm import ScenarioLLMPool
 from ..embedding.batch_worker import EMBEDDING_BATCH_SIZE, EMBEDDING_BATCH_WAIT_SECONDS
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..l1.event_store import L1EventStore
 from ..source_recall import recall_profile
-from ..embedding.ports import VectorIndex, VectorIndexFactory
-from ..embedding.sqlite_factory import SqliteVectorIndexFactory
+from ..embedding.ports import VectorIndexFactory
 from .episode_backwrite import backwrite_episode_summary, episode_needs_summary_backfill
 from .evidence_selector import TemporalEvidenceSelection, select_temporal_evidence, select_cloud_evidence
 from .episodic_service import EpisodicSummaryLLMService
@@ -41,7 +36,6 @@ from .models import (
 )
 from .embeddings.operations import L3SummaryEmbeddingMixin
 from .retrieval.operations import L3SummarySearchMixin
-from .storage.schema import ensure_l3_summary_schema
 from .storage.operations import L3SummaryPersistenceMixin, SummaryWriteGuardRejected
 from .storage.review_operations import L3ReviewOperationsMixin
 
@@ -113,14 +107,11 @@ class L3SummaryStore(
             Callable[[List[str]], Awaitable[Mapping[str, float]]] | None
         ) = None,
     ) -> None:
-        self.db_path = str(Path(db_path).expanduser())
-        self._vector_indexes = vector_index_factory or SqliteVectorIndexFactory(
-            l1_db_path=self.db_path, memory_db_path=self.db_path,
+        super().__init__(
+            layer="l3", db_path=db_path, embedding_service=embedding_service,
+            vector_index_factory=vector_index_factory, memory_config_getter=memory_config_getter,
+            vector_enabled=vector_enabled, async_embeddings=async_embeddings,
         )
-        self._embedding_service = embedding_service
-        self._memory_config_getter = memory_config_getter
-        self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
-        self._default_async_embeddings = bool(async_embeddings)
         self._temporal_llm_service = TemporalSummaryLLMService(
             enabled=enable_temporal_llm_summary,
             hour_llm_enabled=enable_hour_llm_summary,
@@ -140,22 +131,9 @@ class L3SummaryStore(
         )
         self._temporal_summary_features_builder = temporal_summary_features_builder
         self._evidence_timestamp_resolver = evidence_timestamp_resolver
-        self._vector_index: VectorIndex | None = (
-            self._vector_indexes.create("l3")
-            if embedding_service is not None or vector_enabled
-            else None
-        )
-        self._embedding_queue: asyncio.Queue[Dict[str, Any] | None] | None = (
-            asyncio.Queue() if embedding_service is not None else None
-        )
-        self._embedding_worker: asyncio.Task[None] | None = None
-        self._embedding_active_count = 0
         self._embedding_batch_size = EMBEDDING_BATCH_SIZE
         self._embedding_batch_wait_seconds = EMBEDDING_BATCH_WAIT_SECONDS
-        self._embedding_mutation_lock = asyncio.Lock()
-        self._operation_guard_factory: Callable[[], Any] | None = None
         self._mutation_version = 0
-        self._initialized = False
 
     @property
     def mutation_version(self) -> int:
@@ -179,65 +157,6 @@ class L3SummaryStore(
             for event_id, observed_at in resolved.items()
             if str(event_id) in normalized
         }
-
-    def set_operation_guard_factory(self, factory: Callable[[], Any]) -> None:
-        """Bind the unified clear barrier used by embedding batches."""
-        self._operation_guard_factory = factory
-
-    @asynccontextmanager
-    async def embedding_mutation_guard(self) -> AsyncIterator[None]:
-        """Serialize summary embedding writes with correction cleanup."""
-        async with self._embedding_mutation_lock:
-            yield
-
-    async def initialize(self, *, start_workers: bool = True) -> None:
-        """Create the summaries schema."""
-        if self._initialized:
-            if (
-                start_workers
-                and self._embedding_queue is not None
-                and self._embedding_worker is None
-            ):
-                self._embedding_worker = asyncio.create_task(self._run_embedding_worker())
-            return
-
-        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
-        async with sqlite_connection_async(self.db_path) as db:
-            if self._vector_index is not None and self._embedding_service is not None:
-                await self._vector_index.initialize()
-            await ensure_l3_summary_schema(db)
-            await db.commit()
-        if start_workers and self._embedding_queue is not None and self._embedding_worker is None:
-            self._embedding_worker = asyncio.create_task(self._run_embedding_worker())
-        self._initialized = True
-
-    async def shutdown(self) -> None:
-        if self._embedding_queue is not None and self._embedding_worker is not None:
-            await self._embedding_queue.put(None)
-            await self._embedding_worker
-            self._embedding_worker = None
-        if self._vector_index is not None:
-            await self._vector_index.close()
-
-    async def abort_for_clear(self) -> None:
-        """Cancel embedding work and discard queued pre-clear summaries."""
-        worker = self._embedding_worker
-        if worker is not None and not worker.done():
-            worker.cancel()
-        if worker is not None:
-            await asyncio.gather(worker, return_exceptions=True)
-        self._embedding_worker = None
-        if self._embedding_queue is not None:
-            self._embedding_queue = asyncio.Queue(maxsize=self._embedding_queue.maxsize)
-        self._embedding_active_count = 0
-
-    def _vectors_enabled(self) -> bool:
-        return self._embedding_service is not None and configured_vectors(
-            self._memory_config_getter, "l3", self._default_vector_enabled,
-        )
-
-    def _async_embeddings_enabled(self) -> bool:
-        return async_embeddings_enabled(self._memory_config_getter, self._default_async_embeddings)
 
     async def generate_temporal_summary(
         self,

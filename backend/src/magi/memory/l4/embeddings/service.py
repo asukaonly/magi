@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from magi.memory.embedding.sqlite_visibility import sqlite_entity_visibility
 
-import asyncio
 import logging
 from typing import Any, Awaitable, Callable, Dict, List
 
@@ -16,8 +15,7 @@ from ...embedding.embedding_pipeline import (
     EmbeddingPipelineResult,
     verify_active_rebuild_profile,
 )
-from ...embedding.embedding_service import MemoryEmbeddingService
-from ...embedding.ports import VectorIndex
+from ...embedding.derived_store import DerivedEmbeddingStore
 from ...operation_barrier import optional_operation_guard
 from ..retrieval.search import ranked_semantic_skills
 from ..source_event_governance import workflow_predicate
@@ -35,36 +33,15 @@ from .skills import (
 logger = logging.getLogger(__name__)
 
 
-class L4SkillEmbeddingMixin:
+class L4SkillEmbeddingMixin(DerivedEmbeddingStore[str]):
     """Manage L4 skill embeddings and semantic retrieval support."""
-
-    db_path: str
-    _embedding_service: MemoryEmbeddingService | None
-    _embedding_queue: asyncio.Queue[str | None] | None
-    _embedding_worker: asyncio.Task[None] | None
-    _embedding_active_count: int
-    _vector_index: VectorIndex | None
-    _operation_guard_factory: Callable[[], Any] | None
-
-    async def initialize(self) -> None:
-        raise NotImplementedError
-
-    def _vectors_enabled(self) -> bool:
-        raise NotImplementedError
-
-    def _async_embeddings_enabled(self) -> bool:
-        raise NotImplementedError
-
-    def embedding_mutation_guard(self) -> Any:
-        raise NotImplementedError
 
     async def count_pending_embeddings(self) -> int:
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
-            cursor = await db.execute(
+            [row] = await db.execute_fetchall(
                 "SELECT COUNT(*) FROM procedural_skills AS skills "
                 f"WHERE skills.embedding_status='pending' AND {workflow_predicate()}",
             )
-            row = await cursor.fetchone()
         return int(row[0])
 
     async def rebuild_embeddings(
@@ -84,11 +61,8 @@ class L4SkillEmbeddingMixin:
             return 0
 
         async with sqlite_connection_async(self.db_path) as db:
-            async with db.execute(
-                "SELECT COALESCE(MAX(rowid), 0) FROM procedural_skills"
-            ) as cursor:
-                row = await cursor.fetchone()
-        high_water_rowid = int(row[0] or 0) if row is not None else 0
+            [row] = await db.execute_fetchall("SELECT COALESCE(MAX(rowid), 0) FROM procedural_skills")
+        high_water_rowid = int(row[0])
 
         processed = 0
         last_rowid = 0
@@ -107,7 +81,7 @@ class L4SkillEmbeddingMixin:
                         """,
                         (last_rowid, high_water_rowid, normalized_batch_size),
                     ) as cursor:
-                        rows = await cursor.fetchall()
+                        rows = list(await cursor.fetchall())
                 if not rows:
                     break
                 last_rowid = int(rows[-1]["rebuild_rowid"])
@@ -408,7 +382,7 @@ class L4SkillEmbeddingMixin:
             ) as cursor:
                 rows = await cursor.fetchall()
         return ranked_semantic_skills(
-            rows=rows,
+            rows=[dict(row) for row in rows],
             skill_ids=skill_ids,
             matched_chunks=matched_chunks,
             limit=limit,

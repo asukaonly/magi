@@ -1251,6 +1251,11 @@ db/
 
 ### Store baselines
 
+L3 summaries and L4 procedures always use the migrated `memory_shared`
+database. Their shared embedding lifecycle starts the index and worker only.
+Neither layer creates a partial application schema on first access. Standalone
+callers must apply the same migration chain before opening these stores.
+
 Some stores keep `CREATE TABLE IF NOT EXISTS` baseline DDL for fast
 fresh-install initialization, but registered runtime DB schema is still
 owned by its Alembic environment. Additive schema changes to registered

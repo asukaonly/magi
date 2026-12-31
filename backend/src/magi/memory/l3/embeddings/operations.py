@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, cas
 import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
+from ...embedding.derived_store import DerivedEmbeddingStore
 from ...embedding.batch_worker import run_embedding_batch_worker
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
@@ -83,17 +84,16 @@ class _L3SummaryEmbeddingHostProtocol(Protocol):
     ) -> List[Dict[str, Any]]: ...
 
 
-class L3SummaryEmbeddingMixin:
+class L3SummaryEmbeddingMixin(DerivedEmbeddingStore[dict[str, Any]]):
     """Embedding rebuild, vector upsert, and semantic search helpers."""
 
     async def count_pending_embeddings(self) -> int:
         host = cast(_L3SummaryEmbeddingHostProtocol, self)
         async with sqlite_connection_async(host.db_path, profile="readonly") as db:
-            cursor = await db.execute(
+            [row] = await db.execute_fetchall(
                 "SELECT COUNT(*) FROM summaries AS summaries "
                 f"WHERE summaries.embedding_status='pending' AND {active_summary_predicate('summaries')}",
             )
-            row = await cursor.fetchone()
         return int(row[0])
 
     async def rebuild_embeddings(
@@ -114,9 +114,8 @@ class L3SummaryEmbeddingMixin:
             return 0
 
         async with sqlite_connection_async(host.db_path) as db:
-            async with db.execute("SELECT COALESCE(MAX(rowid), 0) FROM summaries") as cursor:
-                row = await cursor.fetchone()
-        high_water_rowid = int(row[0] or 0) if row is not None else 0
+            [row] = await db.execute_fetchall("SELECT COALESCE(MAX(rowid), 0) FROM summaries")
+        high_water_rowid = int(row[0])
 
         processed = 0
         last_rowid = 0
@@ -135,7 +134,7 @@ class L3SummaryEmbeddingMixin:
                         """,
                         (last_rowid, high_water_rowid, normalized_batch_size),
                     ) as cursor:
-                        rows = await cursor.fetchall()
+                        rows = list(await cursor.fetchall())
                 if not rows:
                     break
                 last_rowid = int(rows[-1]["rebuild_rowid"])
@@ -274,9 +273,9 @@ class L3SummaryEmbeddingMixin:
                                 (summary_id,),
                             ) as cursor:
                                 current = await cursor.fetchone()
-                            if not _embedded_parent_is_current(current, snapshot):
+                            current_summary = _current_embedding_parent(current, snapshot)
+                            if current_summary is None:
                                 continue
-                            current_summary = host._row_to_dict(current)
                             if not policy_skip and build_summary_embedding_chunks(current_summary):
                                 continue
                             detached_chunk_ids.extend(
@@ -307,10 +306,7 @@ class L3SummaryEmbeddingMixin:
         return [
             result
             for result in results
-            if _embedded_parent_is_current(
-                current_by_id.get(result.parent_id),
-                result.payload,
-            )
+            if _current_embedding_parent(current_by_id.get(result.parent_id), result.payload) is not None
         ]
 
     async def _publish_summary_embedding_results(
@@ -340,7 +336,7 @@ class L3SummaryEmbeddingMixin:
                         chunk_id_for_summary(result.parent_id, chunk.chunk_index)
                         for chunk in result.chunks
                     ]
-                    if not _embedded_parent_is_current(current, summary):
+                    if _current_embedding_parent(current, summary) is None:
                         stale_embeddings.extend(zip(new_chunk_ids, result.embeddings, strict=True))
                         continue
 
@@ -551,18 +547,16 @@ class L3SummaryEmbeddingMixin:
         await run_embedding_batch_worker(host, host._embedding_queue, self._maybe_upsert_summary_embeddings)
 
 
-def _embedded_parent_is_current(
+def _current_embedding_parent(
     current: Mapping[str, Any] | aiosqlite.Row | None,
     embedded_summary: Dict[str, Any],
-) -> bool:
-    if current is None or str(current["derivation_state"]) != "current":
-        return False
-    current_summary = (
-        row_to_summary_dict(current) if isinstance(current, aiosqlite.Row) else dict(current)
-    )
-    return get_embedding_text(current_summary) == get_embedding_text(embedded_summary) and int(
-        current_summary.get("source_revision") or 0
-    ) == int(embedded_summary.get("source_revision") or 0)
+) -> dict[str, Any] | None:
+    if current is None or current["derivation_state"] != "current":
+        return None
+    summary = row_to_summary_dict(current) if isinstance(current, aiosqlite.Row) else dict(current)
+    if int(summary.get("source_revision") or 0) != int(embedded_summary.get("source_revision") or 0):
+        return None
+    return summary if get_embedding_text(summary) == get_embedding_text(embedded_summary) else None
 
 
 __all__ = ["L3SummaryEmbeddingMixin"]
