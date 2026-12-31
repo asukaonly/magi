@@ -469,15 +469,22 @@ def test_a_failed_read_cannot_supply_a_requested_original(tool, arguments, quest
     ("personal_task_update", _task("更新文档")),
     ("schedule", _schedule("提醒用户：现在去更新之前的文档。", title="更新文档")),
 ])
-def test_incidental_history_words_do_not_imply_a_request_to_copy_a_record(tool, arguments):
+@pytest.mark.parametrize("instruction", [
+    "5分钟后提醒我更新之前的文档",
+    "5分钟后提醒我把上次的报告带上",
+    "5分钟后提醒我按上次的方案开会",
+    "Remind me in five minutes to use my previous outline.",
+])
+def test_incidental_history_words_do_not_imply_a_request_to_copy_a_record(tool, arguments, instruction):
     assert verify_proposal(
         tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
-        instructions=RunInstructions("5分钟后提醒我更新之前的文档"), evidence=(),
+        instructions=RunInstructions(instruction), evidence=(),
     ) is None
 
 
 @pytest.mark.parametrize("instruction", [
     "用我上次的编号新建提醒",
+    "5分钟后提醒我喝水，标题用我上次的编号。",
     "Create a reminder using my previous reference.",
 ])
 @pytest.mark.parametrize(("tool", "arguments"), [

@@ -28,6 +28,7 @@ _SEND = {"recipient": "小王", "text": "甲", "channel_id": "c", "delivery_id":
     ("发给小王“乙”。", "send_message", _SEND, False),
     ("发给小李“甲”。", "send_message", _SEND, False),
     ("读 A.txt。不要发给小王。", "send_message", _SEND, False),
+    ("5分钟后提醒我喝水并且不要发给小王。", "send_message", _SEND, False),
     ("读 A.txt。不要发给小李。", "send_message", _SEND, True),
     ("发给小王“甲”。\n不用发了。", "send_message", _SEND, False),
     ("不要发给小王。\n改为发给小王“甲”。", "send_message", _SEND, True),
@@ -122,6 +123,7 @@ def test_each_revision_has_one_view_of_active_goals_and_prohibitions():
 @pytest.mark.parametrize(("request_text", "seconds"), [
     ("过5分钟提醒我喝水", 300),
     ("过五分钟提醒我喝水", 300),
+    ("过5分钟提醒我喝水。\n改成10分钟", 600),
     ("再过 5 分钟提醒我喝一瓶“矿泉水”", 300),
     ("5 分钟后提醒我喝水，明天有比赛", 300),
     ("过半个小时提醒我喝点水", 1800),
@@ -148,6 +150,8 @@ def test_duration_constrains_an_instant_independently_of_the_display_title(reque
 
 @pytest.mark.parametrize(("text", "kind"), [
     ("5分钟后提醒我给小王发消息", "reminder"),
+    ("5分钟后提醒我再给小王发消息", "reminder"),
+    ("提醒我5分钟后再发给小王“甲”", "reminder"),
     ("5分钟后提醒我打开 A.txt", "reminder"),
     ("过5分钟提醒我把任务 #one 标记为完成", "reminder"),
     ("Remind me in 5 minutes to send Bob a message.", "reminder"),

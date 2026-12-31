@@ -29,7 +29,7 @@ _MINUTES = r"\s*(?:分钟|minutes?\b)"
 _DURATION = re.compile(
     rf"(?P<prefix>过\s*|\b(?:in|after)\s+)?"
     rf"(?:{_HOURS}(?:\s*(?:and\s+)?(?P<rest>{_AMOUNT}){_MINUTES})?|(?P<minutes>{_AMOUNT}){_MINUTES})"
-    r"(?(prefix)(?:之后|后)?|\s*(?:之后|后|later\b))", re.I,
+    r"(?:\s*(?P<suffix>之后|后|later\b))?", re.I,
 )
 _WEEKDAY = re.compile(
     r"(本|这|下下|下)?(?:周|星期|礼拜)([一二三四五六日天])"
@@ -139,7 +139,10 @@ class Calendar:
         return cls(
             zones, tuple(dates), tuple(_DAYS.get(x, 0) for x in _RELATIVE.findall(text.lower())),
             tuple(map(_weekday, _WEEKDAY.finditer(text))),
-            tuple(map(_seconds, _DURATION.finditer(text))),
+            tuple(
+                _seconds(m) for m in _DURATION.finditer(text)
+                if m["prefix"] or m["suffix"] or m[0] == text.strip()
+            ),
             tuple(map(_clock, _CLOCK.finditer(clocks))), bool(_VAGUE.search(_CLOCK.sub("", clocks))),
         )
 
@@ -191,6 +194,11 @@ class Calendar:
             return True
         except (ValueError, OverflowError, OSError, KeyError):
             return False
+
+
+def starts_with_calendar(text: str) -> bool:
+    """Identify a leading time or date in an unlabeled reminder detail."""
+    return any(pattern.match(text) for pattern in (_ZONE, _DATE, _WEEKDAY, _DURATION, _CLOCK, _RELATIVE))
 
 
 def without_calendar(text: str) -> str:

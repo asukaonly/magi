@@ -47,7 +47,7 @@ _CLAUSE_BREAK = re.compile(
     r"[\n。；;!?！？]|(?<!\.)\.\s+"
     rf"|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then |{_NEGATED_REQUEST.pattern}))"
     rf"|\b(?:and|but|then)\s+(?=(?:{_NEGATED_REQUEST.pattern}|send\b|remind\b))"
-    r"|(?P<join>再|然后|接着|并且?)(?=(?:帮我|请)?(?:发|给|提醒|读|保存|写入))", re.I,
+    rf"|(?P<join>再|然后|接着|并且?)(?=(?:帮我|请)?(?:发|给|提醒|读|保存|写入|{_NEGATED_REQUEST.pattern}))", re.I,
 )
 _READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
 _DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
@@ -197,9 +197,10 @@ def _action_clauses(text: str) -> Iterator[str]:
             for separator in _CLAUSE_BREAK.finditer(masked):
                 if separator["join"]:
                     before = masked[start:separator.start()]
-                    if not (before.endswith("\ufffc") or _REQUESTS["reminder"].search(before)
-                            or _REQUESTS["task"].search(before)):
-                        continue
+                    if not before.endswith("\ufffc"):
+                        head = _REQUESTS["reminder"].search(before) or _REQUESTS["task"].search(before)
+                        if not head or not without_calendar(before[head.end():]).strip():
+                            continue
                 yield text[start:separator.start()]
                 start = separator.end()
             yield text[start:]
@@ -421,6 +422,11 @@ def action_requirements(text: str) -> ActionRequirements:
                     limits.add(index)
                 goals.append(goal)
     return ActionRequirements(tuple(_read_requirements(goals, limits)), tuple(forbidden))
+
+
+def current_action_text(text: str) -> str:
+    """Exclude instructions for the future self while keeping independent conditions."""
+    return re.sub(r"(?:提醒我|\bremind me\b[^,.;?!\n]*?\bto\b)[^，,。；;！？!?\n.]*", " ", text, flags=re.I)
 
 
 def requested_actions(text: str) -> tuple[ActionGoal, ...]:

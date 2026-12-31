@@ -1443,11 +1443,13 @@ zones must match current-run evidence. Vague times cannot certify a precise
 instant. Only a quoted title operand or labeled title supplies a literal
 title. Leave the wording of an ordinary reminder to the model. Do not turn
 the words left after removing a command and a date into an equality check.
-A name quoted inside an activity need not be the title. The action described
-inside a reminder or a new task describes future work. It does not require
-an immediate send, file access or completion of the new task. Independent
-commands still need separate proof. At each
-decision, bind the accepted instruction version and digests of its individual
+A name quoted inside an activity need not be the title. Treat the body of
+a reminder or new task as future work. It does not require an immediate
+send, file access, record lookup or completion of the new task. Separate
+commands and prohibitions outside that body still apply. A duration given
+alone in a correction replaces the previous delay.
+
+At each decision, bind the accepted instruction version and digests of its individual
 objectives to the invocation evidence. A later correction cannot borrow a
 receipt for a newly introduced objective. An explicit withdrawal drops its
 corresponding obligation without requiring the cancelled action to execute.

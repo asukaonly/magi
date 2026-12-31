@@ -821,6 +821,7 @@ def test_correction_of_one_reminder_preserves_independent_objectives():
 @pytest.mark.parametrize("reply", [
     "设好了，明天十点提醒你“去医院”。",
     "已经设好了。周五十点给外婆打电话。",
+    "已经设好了。周五。",
     "已设置。\n- 时间：明天十一点\n- 事项：去医院",
     "提醒已设好。\n**事项**：去医院\n**时间**：明天十点",
     "提醒已安排。\n明天早上 10:00。\n事项：去医院。",
@@ -841,6 +842,7 @@ def test_single_reminder_details_must_describe_the_confirmed_state(reply):
     "设好了。时间：2031-01-01 10:00。",
     "提醒已经安排好了。时间：明天上午十点。内容：给外婆打电话。",
     "设好了。明天十一点还要再提醒你吗？",
+    "提醒已设好。每天喝水很重要，尤其是下午2点。",
     "提醒已经安排好了。后天的会议也祝你顺利。",
 ])
 def test_single_reminder_can_repeat_matching_details(reply):

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from magi.events.literals import mask_quoted
 from magi.events.record_access import declines_record_lookup
 
-from .calendar import Calendar, without_calendar
+from .calendar import Calendar, starts_with_calendar, without_calendar
 from .goals import Action, ActionGoal
 from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _draft, explicit_targets, requested_actions
 
@@ -197,12 +197,14 @@ def _reminder_detail(clause: str, outside: str) -> ActionGoal | None:
     # Free prose has no canonical title. A stated time is independently checkable.
     if "?" in outside or "？" in outside:
         return None
+    named = _SUBJECT["reminder"].search(outside)
+    if not named and not starts_with_calendar(outside):
+        return None
     detail = ActionGoal.parse("reminder", clause)
     calendar = detail.calendar
-    if calendar and calendar.has_time and (
-        calendar.clocks or calendar.durations or _SUBJECT["reminder"].search(outside)
-        or not without_calendar(outside).strip(" ，,。.!！:：")
-    ):
+    if not calendar or not calendar.has_time:
+        return None
+    if named or calendar.clocks or calendar.durations or not without_calendar(outside).strip(" ，,。.!！:："):
         return detail
     return None
 
