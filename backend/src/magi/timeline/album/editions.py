@@ -26,9 +26,10 @@ class _Receipt:
     binding: str
     slots: str
     expires: float
+    savable: bool
 
 
-# Only a binding and anonymous ordinals live between viewing and pressing Save.
+# Returning from a day or week requires a fresh read, never cached excerpts.
 _RECEIPTS: OrderedDict[str, _Receipt] = OrderedDict()
 
 
@@ -66,9 +67,9 @@ def _binding(
 def receipt(
     history: PersonalHistory, revision: tuple[Any, ...], materials: Materials, groups: Passages
 ) -> str | None:
-    """Offer saving only for an actual result from a completed, fully read month."""
+    """Bind a complete reading for navigation. Only a closed month permits one save."""
     period = materials.scope.period
-    if not groups or period.rolling or period.end > time.time() or materials.partial:
+    if not groups or materials.partial:
         return None
     numbers = {row.event_id: index for index, row in enumerate(_inputs(materials), 1)}
     slots = json.dumps([[numbers[row.event_id] for row in group] for group in groups])
@@ -78,10 +79,32 @@ def receipt(
         _binding(history, revision, materials, slots),
         slots,
         time.monotonic() + 3600,
+        not period.rolling and period.end <= time.time(),
     )
     while len(_RECEIPTS) > 128:
         _RECEIPTS.popitem(last=False)
     return token
+
+
+def resume(
+    history: PersonalHistory,
+    materials: Materials,
+    token: str,
+    revision: tuple[Any, ...],
+) -> Passages:
+    """Recheck the exact original set before resolving any temporary ordinal."""
+    grant = _RECEIPTS.get(token)
+    if (
+        not grant
+        or grant.expires <= time.monotonic()
+        or grant.scope != materials.scope
+        or materials.partial
+        or grant.binding != _binding(history, revision, materials, grant.slots)
+    ):
+        raise HistoryChanged
+    return resolve(
+        {"passages": json.loads(grant.slots)}, _inputs(materials), materials.scope.period.zone
+    )
 
 
 def _describe(info: EditionInfo | None) -> dict[str, Any] | None:
@@ -114,7 +137,12 @@ async def edition_action(
             await store.remove(previous or "")
             return None
         grant = _RECEIPTS.pop(token or "", None)
-        if not grant or grant.scope.period != period or grant.expires <= time.monotonic():
+        if (
+            not grant
+            or not grant.savable
+            or grant.scope.period != period
+            or grant.expires <= time.monotonic()
+        ):
             raise HistoryChanged
         revision = await album_revision(memory)
         materials = await read_materials(history, grant.scope)

@@ -89,6 +89,18 @@ it('accepts grouped headings only for browser titles and preserves them on reope
   }
 });
 
+it('binds navigation to an unchanged receipt without allowing a rolling save',async () => {
+  const recent = recentAlbumWindow();
+  const rolling = {start:recent.start, end:recent.end, recent_through:recent.through, timezone:period.timezone};
+  const result = {...view,start:recent.start,end:recent.end,passages:[[{...row,timestamp:recent.start+60}]]};
+  const back = {intent:'resume' as const,token:receipt};
+  post.mockResolvedValueOnce(result).mockResolvedValueOnce({...result,receipt:token});
+  expect((await readReview(rolling,grant,back,signal)).passages).toEqual(result.passages);
+  await expect(readReview(rolling,grant,back,signal)).rejects.toThrow();
+  await expect(editionAction(rolling,{intent:'save',receipt,previous:null},signal)).rejects.toThrow();
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
 it('uses separate receipts and versioned control operations for closed months',async () => {
   const edition = {version:token,...grant};
   post.mockResolvedValueOnce({edition}).mockResolvedValueOnce({...view,receipt:null})

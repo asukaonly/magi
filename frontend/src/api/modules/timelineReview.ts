@@ -46,7 +46,7 @@ const editionResponse = z.object({edition: edition.nullable()}).strict();
 export type ReviewView = z.infer<typeof view>;
 export type ReviewEdition = z.infer<typeof edition>;
 export type ReviewWindow = AlbumDates & { timezone: string; start: number; end: number };
-export type ReviewAction = {intent: 'read' | 'prepare'} | {intent: 'open' | 'select'; token: string};
+export type ReviewAction = {intent: 'read' | 'prepare'} | {intent: 'open' | 'select' | 'resume'; token: string};
 type EditionAction = {intent: 'status'} | {intent: 'save'; receipt: string; previous: string | null}
   | {intent: 'remove'; previous: string};
 
@@ -119,9 +119,10 @@ function verify(result: ReviewView, period: ReviewWindow, scope: ReviewGrant, ac
   }
   check(counts.size === scope.read.length && (!result.offer || result.offer.count === allowed));
   if (result.receipt) {
-    check(closedMonth(period) && action.intent !== 'open' && !!result.passages.length
+    check(action.intent !== 'open' && !!result.passages.length
       && !result.coverage.some(item => item.partial));
   }
+  if (action.intent === 'resume') check(result.receipt === action.token);
   if (action.intent === 'open') check(!!result.passages.length);
   const seen = new Set<string>();
   for (const passage of result.passages) {
@@ -144,7 +145,7 @@ export async function readReview(
   const {read, share} = grant.parse(scope);
   const {intent} = action;
   if (intent === 'open') check(closedMonth(period));
-  else check((intent === 'read') === !share.length);
+  else if (intent !== 'resume') check((intent === 'read') === !share.length);
   const confirmation = 'token' in action ? {token: handle.parse(action.token)} : {};
   const response = await api.post('/timeline/album/review', {
     ...dates(period), read, share, intent, ...confirmation,

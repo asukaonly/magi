@@ -61,7 +61,7 @@ radio update is weak context. A missing name contributes only a coverage
 gap. Active reads recheck the whole input set, including revision changes
 that leave the displayed heading unchanged.
 
-The authenticated `POST /timeline/album/review` accepts a local read,
+The authenticated `POST /timeline/album/review` accepts a local read, resume,
 an explicit model preview, or a selection confirmed against that preview.
 Only the last action can send material. The preview binds a five-minute
 single-use token to the recipient, privacy settings, client, period, read
@@ -105,12 +105,19 @@ The global dates-only control unmounts the reader and dialogs. Closing,
 changing scope or masking the reading aborts pending work and drops late
 responses. No private grant or excerpt is written to browser storage.
 
+A complete nonempty reading issues an opaque receipt for up to one hour.
+The `resume` intent requires that receipt, the same owner and device,
+period, source grants, visibility revision and exact input fingerprint.
+The service rereads originals and resolves the original order locally.
+It never dispatches a model or extends the expiry. A changed input or
+missing handle requires a new reading. Saved versions use `open` instead.
+
 ### Saving a closed month
 
 The owner can save one arrangement per authenticated device, month and
-time zone. Only complete reads with at least one passage issue a one-use
-save handle. This in-memory handle holds ordinals and a fingerprint and
-expires after one hour. An independent `POST /timeline/album/edition`
+time zone. Only a receipt issued for an already closed natural month can
+be consumed for one save. It holds ordinals and a fingerprint in memory.
+An independent `POST /timeline/album/edition`
 checks status, saves or removes an arrangement. Replacement and removal
 require the current version. A save reconstructs the approved inputs and
 checks their revision again inside the write transaction. A rolling range

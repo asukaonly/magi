@@ -55,6 +55,73 @@ async def _model_edition(client, memory):
         return saved.json()["edition"], result["passages"]
 
 
+async def test_resume_rechecks_all_model_inputs_and_never_sends_again(album):
+    client, memory = album
+    async with summary_transport(replies=['{"passages":[[2],[1]]}']) as (pool, bodies):
+        memory.scenario_llm_pool = pool
+        scope = dict(READ, share=["chat"], intent="prepare")
+        offer = (await client.post(REVIEW, json=scope)).json()["offer"]
+        selection = dict(scope, intent="select", token=offer["token"])
+        result = (await client.post(REVIEW, json=selection)).json()
+        back = dict(scope, intent="resume", token=result["receipt"])
+        for change in ({"share": []}, {"read": ["notes", "chat"]}, {"token": offer["token"]}):
+            assert (await client.post(REVIEW, json={**back, **change})).status_code == 409
+        client.headers["x-magi-client-id"] = "another-device"
+        assert (await client.post(REVIEW, json=back)).status_code == 409
+        client.headers["x-magi-client-id"] = "local-owner"
+        response = await client.post(REVIEW, json=back)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == result
+        assert (await client.post(EDITION, json=_save(result))).status_code == 200
+        assert (await client.post(REVIEW, json=back)).status_code == 409
+        assert len(bodies) == 1
+
+
+async def test_unsaved_resume_expires_and_does_not_follow_changed_references(album, monkeypatch):
+    from magi.timeline.album import editions
+
+    client, memory = album
+    local = await _read(client)
+    back = dict(READ, intent="resume", token=local["receipt"])
+    assert (await client.post(REVIEW, json=back)).json() == local
+    grant = editions._RECEIPTS[local["receipt"]]
+    monkeypatch.setitem(editions._RECEIPTS, local["receipt"], replace(grant, expires=0))
+    assert (await client.post(REVIEW, json=back)).status_code == 409
+    back["token"] = (await _read(client))["receipt"]
+    store = OrganizationStore(memory.memory_db_path, CANONICAL_LOCAL_USER)
+    await store.respond("less", ["first"], None)
+    await store.respond("undo", ["first"], "less")
+    assert (await client.post(REVIEW, json=back)).status_code == 409
+
+
+async def test_rolling_reading_can_resume_but_cannot_create_a_saved_edition(album):
+    client, memory = album
+    now = datetime.now(ZONE)
+    await memory.l1.store(
+        replace(
+            _event(
+                "current",
+                timestamp=now.timestamp() - 120,
+                turn_id="new",
+                message_id="current",
+                content="The old tree outside my window has new leaves",
+            ),
+            user_id=CANONICAL_LOCAL_USER,
+        )
+    )
+    moving = dict(
+        intent="read",
+        read=["chat"],
+        recent_through=now.date().isoformat(),
+        timezone=MONTH["timezone"],
+    )
+    reading = (await client.post(REVIEW, json=moving)).json()
+    assert reading["receipt"] and reading["passages"]
+    resume = dict(moving, intent="resume", token=reading["receipt"])
+    assert (await client.post(REVIEW, json=resume)).json() == reading
+    assert (await client.post(EDITION, json=_save(reading))).status_code == 409
+
+
 async def test_reopen_after_later_arrivals_preserves_model_order_without_calling_it(album):
     client, memory = album
     edition, original = await _model_edition(client, memory)

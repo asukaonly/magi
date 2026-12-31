@@ -9,13 +9,13 @@ from typing import Any, Literal
 from ...memory.album_editions import album_revision
 from ...memory.l2.experiences.curation import digest
 from ...memory.personal_history import HistoryChanged, PersonalHistory
-from .editions import receipt, reopen
+from .editions import receipt, reopen, resume
 from .material import Materials, MaterialScope
 from .materials import read_materials
 from .passages import local_passages, views
 from .review_editor import ReviewEditor, project
 
-Intent = Literal["read", "prepare", "select", "open"]
+Intent = Literal["read", "prepare", "select", "open", "resume"]
 
 
 @dataclass(slots=True)
@@ -80,6 +80,10 @@ async def _run(
         }
         if intent == "open":
             result["passages"] = views(await reopen(history, materials, token, revision))
+            return result
+        if intent == "resume":
+            result["passages"] = views(resume(history, materials, token, revision))
+            result["receipt"] = token
             return result
         if intent == "read":
             groups = local_passages(materials.originals, period.zone)

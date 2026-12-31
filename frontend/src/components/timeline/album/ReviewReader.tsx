@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bookmark, BookOpen, Check, ChevronLeft, Settings2 } from 'lucide-react';
-import type { ReviewView, ReviewWindow } from '@/api/modules/timelineReview';
+import { closedMonth, type ReviewView, type ReviewWindow } from '@/api/modules/timelineReview';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { getCurrentPeriodStart, monthKeyForDate } from '@/domain/timeline/calendarWindow';
@@ -83,7 +83,7 @@ export function ReviewReader(props: Props) {
           {reading.mode === 'open' && <Check className="size-4 text-primary"/>}
           {t('timeline.book.version.'+reading.mode)}
         </h2>
-        {view.receipt && edition !== undefined && (edition
+        {view.receipt && closedMonth(period) && edition !== undefined && (edition
           ? <ConfirmButton action="replace" disabled={writing} onConfirm={() => run('save')}/>
           : <Button size="sm" variant="outline" busy={writing} onClick={() => run('save')}>
             <Bookmark className="size-4"/>{t('timeline.book.save')}

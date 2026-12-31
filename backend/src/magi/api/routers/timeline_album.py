@@ -176,11 +176,11 @@ class ReviewRequest(AlbumWindow):
 
     @model_validator(mode="after")
     def permissions(self) -> ReviewRequest:
-        if (self.intent in {"open", "select"}) != bool(self.token):
-            raise ValueError("Review requires a one-time approval")
+        if (self.intent in {"open", "select", "resume"}) != bool(self.token):
+            raise ValueError("Invalid review handle")
         if self.intent == "open" and (self.recent_through or self.interval().end > time.time()):
             raise ValueError("Choose a completed calendar month")
-        if self.intent != "open" and (self.intent != "read") != bool(self.share):
+        if self.intent not in {"open", "resume"} and (self.intent != "read") != bool(self.share):
             raise ValueError("The model requires explicit source grants")
         if len(set(self.read)) != len(self.read) or len(set(self.share)) != len(self.share):
             raise ValueError("Repeated source")
