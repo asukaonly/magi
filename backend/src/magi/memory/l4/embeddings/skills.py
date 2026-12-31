@@ -8,27 +8,10 @@ import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ...embedding.chunking import ChunkedText, chunk_text
-from ...embedding.embedding_pipeline import MemoryEmbeddingPipeline
-from ...embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingService
 from ...embedding.embedding_text_builders import build_l4_embedding_text
-from ...embedding.ports import VectorIndex, VectorSearchHit
+from ...embedding.ports import VectorSearchHit
 from ..source_event_governance import workflow_predicate
-from ..storage.schema import EMBEDDING_TEXT_BUILDER_VERSION
 from ..table_names import SKILL_CHUNKS_TABLE
-
-
-def build_embedding_pipeline(
-    *,
-    embedding_service: MemoryEmbeddingService | None,
-    vector_index: VectorIndex | None,
-) -> MemoryEmbeddingPipeline | None:
-    if embedding_service is None or vector_index is None:
-        return None
-    return MemoryEmbeddingPipeline(
-        embedding_service=embedding_service,
-        vector_index=vector_index,
-        text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-    )
 
 
 def build_skill_embedding_text(
@@ -64,22 +47,6 @@ def build_skill_embedding_chunks(*, skill_id: str, text: str) -> list[ChunkedTex
     ]
 
 
-def profile_from_embedding_result(
-    *,
-    embedding_service: MemoryEmbeddingService | None,
-    result: Any,
-) -> EmbeddingProfile:
-    getter = getattr(embedding_service, "profile_from_result", None)
-    if callable(getter):
-        return getter(result, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
-    return EmbeddingProfile.build(
-        provider_name="unknown",
-        model_name=result.model_name,
-        dimension=result.dimension,
-        text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-    )
-
-
 def fold_skill_chunk_hits(
     *,
     hits: list[VectorSearchHit],
@@ -107,78 +74,6 @@ def fold_skill_chunk_hits(
             }
         )
     return skill_ids, matched_chunks
-
-
-async def replace_skill_chunks(
-    *,
-    db_path: str,
-    skill_id: str,
-    chunks: list[ChunkedText],
-    embedded_at: float,
-) -> None:
-    async with sqlite_connection_async(db_path) as db:
-        await db.execute("BEGIN IMMEDIATE")
-        await db.execute(
-            f"DELETE FROM {SKILL_CHUNKS_TABLE} WHERE skill_id = ?",
-            (skill_id,),
-        )
-        async with db.execute(
-            f"""
-            SELECT 1
-            FROM procedural_skills AS skills
-            WHERE skills.skill_id = ? AND {workflow_predicate("skills")}
-            """,
-            (skill_id,),
-        ) as cursor:
-            active = await cursor.fetchone()
-        if active is None:
-            await db.commit()
-            return
-        await db.executemany(
-            f"""
-            INSERT INTO {SKILL_CHUNKS_TABLE}(
-                chunk_id, skill_id, chunk_index, chunk_text, char_start, char_end,
-                token_estimate, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    chunk.chunk_id,
-                    skill_id,
-                    chunk.chunk_index,
-                    chunk.text,
-                    chunk.char_start,
-                    chunk.char_end,
-                    chunk.token_estimate,
-                    embedded_at,
-                    embedded_at,
-                )
-                for chunk in chunks
-            ],
-        )
-        await db.commit()
-
-
-async def update_skill_embedding_state(
-    *,
-    db_path: str,
-    skill_id: str,
-    status: str,
-    profile_id: str | None,
-    chunk_count: int,
-    embedded_at: float,
-) -> None:
-    async with sqlite_connection_async(db_path) as db:
-        await db.execute(
-            f"""
-            UPDATE procedural_skills
-            SET embedding_status = ?, embedding_profile_id = ?, embedding_chunk_count = ?, last_embedded_at = ?, updated_at = updated_at
-            WHERE skill_id = ?
-              AND {workflow_predicate("procedural_skills")}
-            """,
-            (status, profile_id, int(chunk_count), float(embedded_at), skill_id),
-        )
-        await db.commit()
 
 
 async def fetch_skill_chunk_rows_by_ids(

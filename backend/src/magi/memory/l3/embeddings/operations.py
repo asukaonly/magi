@@ -17,6 +17,7 @@ from ...embedding.batch_worker import run_embedding_batch_worker
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
     EmbeddingPipelineResult,
+    PublishedEmbedding,
     partition_embedding_pipeline_items,
     verify_active_rebuild_profile,
 )
@@ -34,13 +35,11 @@ from ..storage.schema import (
 from ..storage.serialization import row_to_summary_dict
 from .summaries import (
     EMBEDDING_TEXT_BUILDER_VERSION,
-    build_embedding_pipeline,
     build_summary_embedding_chunks,
     chunk_id_for_summary,
     fetch_summary_chunk_rows_by_ids,
     fold_summary_chunk_hits,
     get_embedding_text,
-    profile_from_embedding_result,
 )
 
 logger = logging.getLogger(__name__)
@@ -193,10 +192,7 @@ class L3SummaryEmbeddingMixin(DerivedEmbeddingStore[dict[str, Any]]):
         embeddable_items, unembeddable_items = partition_embedding_pipeline_items(pipeline_items)
         await self._remove_unembeddable_summary_embeddings(unembeddable_items)
 
-        pipeline = build_embedding_pipeline(
-            embedding_service=host._embedding_service,
-            vector_index=host._vector_index,
-        )
+        pipeline = self._embedding_pipeline(EMBEDDING_TEXT_BUILDER_VERSION)
         if pipeline is None or not embeddable_items:
             return
         prepared_results = await pipeline.prepare_items(embeddable_items)
@@ -311,7 +307,7 @@ class L3SummaryEmbeddingMixin(DerivedEmbeddingStore[dict[str, Any]]):
 
     async def _publish_summary_embedding_results(
         self,
-        results: list[EmbeddingPipelineResult],
+        results: list[PublishedEmbedding],
     ) -> tuple[list[tuple[str, EmbeddingResult]], list[str]]:
         """Publish metadata only if the embedded parent version is still current."""
         host = cast(_L3SummaryEmbeddingHostProtocol, self)
@@ -372,10 +368,6 @@ class L3SummaryEmbeddingMixin(DerivedEmbeddingStore[dict[str, Any]]):
                             for chunk in result.chunks
                         ],
                     )
-                    profile = profile_from_embedding_result(
-                        embedding_service=host._embedding_service,
-                        result=result.embeddings[0],
-                    )
                     await db.execute(
                         """
                         UPDATE summaries
@@ -385,7 +377,7 @@ class L3SummaryEmbeddingMixin(DerivedEmbeddingStore[dict[str, Any]]):
                         """,
                         (
                             EMBEDDING_STATUS_READY,
-                            profile.profile_id,
+                            result.profile.profile_id,
                             len(result.chunks),
                             result.embedded_at,
                             result.parent_id,

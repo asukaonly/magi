@@ -156,7 +156,10 @@ embedding pipeline captures that generation before model work and checks it
 again at the serialized vector-publication gate. A result from an older
 configuration is discarded instead of being published as a newer normal write,
 and published parent metadata keeps the exact vector identity stamped at that
-gate. Independent identity checks still fail a job if its embedding identity
+gate. All chunks of one parent must share one profile and dimension before
+any write. L1 through L4 consume the published profile directly, including
+when the configured input profile differs from the output identity.
+Independent identity checks still fail a job if its embedding identity
 changes through another runtime path. The coordinator is process-local under
 the current single Python sidecar model; a future multi-process runtime must
 replace it with a database lease and durable generation before allowing

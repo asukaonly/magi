@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import cast
 
-from ...embedding.embedding_service import EmbeddingProfile, EmbeddingResult
 from ...embedding.embedding_text_builders import build_l1_embedding_text
 from ...embedding.ports import LocalVectorReader
 from ...event_contracts import MemoryEvent
@@ -38,9 +37,3 @@ class L1EventEmbeddingProfileMixin:
         if profile is None or profile.identity_kind != "local" or not profile.dimension:
             return None
         return profile.profile_id, profile.dimension
-
-    def _profile_from_embedding_result(self, embedding: EmbeddingResult) -> EmbeddingProfile:
-        service = cast(L1EventEmbeddingHostProtocol, self)._embedding_service
-        if service is None:
-            raise RuntimeError("An embedding result requires its originating service")
-        return service.profile_from_result(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)

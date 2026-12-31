@@ -12,7 +12,7 @@ import aiosqlite
 from ....core.sqlite import sqlite_connection_async
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
-    EmbeddingPipelineResult,
+    PublishedEmbedding,
     verify_active_rebuild_profile,
 )
 from ...embedding.derived_store import DerivedEmbeddingStore
@@ -22,12 +22,10 @@ from ..source_event_governance import workflow_predicate
 from ..storage.schema import EMBEDDING_STATUS_READY, EMBEDDING_TEXT_BUILDER_VERSION
 from ..table_names import SKILL_CHUNKS_TABLE, SKILL_EVENT_LINKS_TABLE
 from .skills import (
-    build_embedding_pipeline,
     build_skill_embedding_chunks,
     build_skill_embedding_text,
     fetch_skill_chunk_rows_by_ids,
     fold_skill_chunk_hits,
-    profile_from_embedding_result,
 )
 
 logger = logging.getLogger(__name__)
@@ -107,21 +105,6 @@ class L4SkillEmbeddingMixin(DerivedEmbeddingStore[str]):
             )
         return processed
 
-    def get_statistics(self) -> Dict[str, Any]:
-        """Return lightweight metadata for higher-level reporting."""
-        return {
-            "db_path": self.db_path,
-            "vector_enabled": self._vectors_enabled(),
-            "async_embeddings": self._async_embeddings_enabled(),
-            "embedding_queue_size": (
-                self._embedding_queue.qsize() if self._embedding_queue is not None else 0
-            ),
-            "embedding_active_count": int(getattr(self, "_embedding_active_count", 0)),
-            "embedding_worker_running": bool(
-                self._embedding_worker is not None and not self._embedding_worker.done()
-            ),
-        }
-
     async def _maybe_upsert_skill_embedding(
         self,
         *,
@@ -132,10 +115,7 @@ class L4SkillEmbeddingMixin(DerivedEmbeddingStore[str]):
         snapshot = await self._skill_embedding_snapshot(skill_id=skill_id)
         if snapshot is None:
             return
-        pipeline = build_embedding_pipeline(
-            embedding_service=self._embedding_service,
-            vector_index=self._vector_index,
-        )
+        pipeline = self._embedding_pipeline(EMBEDDING_TEXT_BUILDER_VERSION)
         if pipeline is None:
             return
         text = build_skill_embedding_text(
@@ -267,13 +247,9 @@ class L4SkillEmbeddingMixin(DerivedEmbeddingStore[str]):
 
     async def _publish_skill_embedding_result(
         self,
-        result: EmbeddingPipelineResult,
+        result: PublishedEmbedding,
     ) -> bool:
         snapshot = dict(result.payload)
-        profile = profile_from_embedding_result(
-            embedding_service=self._embedding_service,
-            result=result.embeddings[0],
-        )
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -327,7 +303,7 @@ class L4SkillEmbeddingMixin(DerivedEmbeddingStore[str]):
                     """,
                     (
                         EMBEDDING_STATUS_READY,
-                        profile.profile_id,
+                        result.profile.profile_id,
                         len(result.chunks),
                         result.embedded_at,
                         result.parent_id,
@@ -412,7 +388,7 @@ class L4SkillEmbeddingMixin(DerivedEmbeddingStore[str]):
             try:
                 await self._maybe_upsert_skill_embedding(skill_id=item)
             finally:
-                self._embedding_active_count = max(0, self._embedding_active_count - 1)
+                self._embedding_active_count -= 1
                 self._embedding_queue.task_done()
 
 

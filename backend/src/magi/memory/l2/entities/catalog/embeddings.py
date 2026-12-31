@@ -20,7 +20,7 @@ from ....embedding.embedding_pipeline import (
     MemoryEmbeddingPipeline,
     verify_active_rebuild_profile,
 )
-from ....embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingService
+from ....embedding.embedding_service import MemoryEmbeddingService
 from ....embedding.embedding_text_builders import build_l2_entity_embedding_text
 from ....embedding.ports import VectorIndex, VectorSearchHit
 from ....embedding.scoped_search import ScopedParents, search_scoped_vectors
@@ -256,11 +256,10 @@ class L2EntityCatalogEmbeddingMixin:
                         embedding=result.embeddings[0],
                     )
                     continue
-                profile = self._profile_from_embedding_result(result.embeddings[0])
                 if await self._update_entity_embedding_state(
                     snapshot=snapshot,
                     status=EMBEDDING_STATUS_READY,
-                    profile_id=profile.profile_id,
+                    profile_id=result.profile.profile_id,
                     embedded_at=result.embedded_at,
                     input_profile_id=result.execution_snapshot.profile_id,
                     generation=generation,
@@ -348,19 +347,6 @@ class L2EntityCatalogEmbeddingMixin:
         if index is None:
             raise RuntimeError("L2 entity vector index is unavailable")
         return index.source_write_guard()
-
-    def _profile_from_embedding_result(self, result: Any) -> EmbeddingProfile:
-        host = self._embedding_host()
-        getter = getattr(host._embedding_service, "profile_from_result", None)
-        if callable(getter):
-            profile = getter(result, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
-            return cast(EmbeddingProfile, profile)
-        return EmbeddingProfile.build(
-            provider_name="unknown",
-            model_name=result.model_name,
-            dimension=result.dimension,
-            text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-        )
 
     async def _update_entity_embedding_state(
         self,

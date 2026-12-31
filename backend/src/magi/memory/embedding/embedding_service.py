@@ -6,7 +6,7 @@ from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Awaitable, Callable, Optional, TypeVar
 
 from ...config import get_config
@@ -38,6 +38,9 @@ class EmbeddingResult:
     vector: list[float]
     model_identity: str | None = None
     index_identity: str | None = None
+
+    def with_profile(self, profile: EmbeddingProfile) -> EmbeddingResult:
+        return replace(self, index_identity=profile.profile_id)
 
 
 
@@ -181,13 +184,7 @@ class MemoryEmbeddingService:
         text_builder_version: str,
     ) -> EmbeddingResult:
         profile = self.profile_from_result(result, text_builder_version=text_builder_version)
-        return EmbeddingResult(
-            model_name=result.model_name,
-            dimension=result.dimension,
-            vector=result.vector,
-            model_identity=result.model_identity,
-            index_identity=profile.profile_id,
-        )
+        return result.with_profile(profile)
 
     def recipient(self, *, remote_storage: bool) -> EmbeddingRecipient:
         native = self._is_local_mode()

@@ -745,20 +745,5 @@ class L3SummaryStore(
         by_id = {row["event_id"]: row for row in rows}
         return [by_id[key] for key in ordered if key in by_id]
 
-    def get_statistics(self) -> Dict[str, Any]:
-        """Return lightweight metadata for reporting."""
-        return {
-            "db_path": self.db_path,
-            "vector_enabled": self._vectors_enabled(),
-            "async_embeddings": self._async_embeddings_enabled(),
-            "embedding_queue_size": (
-                self._embedding_queue.qsize() if self._embedding_queue is not None else 0
-            ),
-            "embedding_active_count": int(getattr(self, "_embedding_active_count", 0)),
-            "embedding_worker_running": bool(
-                self._embedding_worker is not None and not self._embedding_worker.done()
-            ),
-        }
-
 
 __all__ = ["L3SummaryStore"]

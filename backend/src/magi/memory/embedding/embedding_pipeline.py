@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 from ...config.embedding_coordination import (
@@ -14,7 +14,7 @@ from ...config.embedding_coordination import (
 from ..event_contracts import MemoryEvent
 from .chunking import ChunkedText
 from .egress import EmbeddingRecipient, EvidenceReader
-from .embedding_service import EmbeddingResult, MemoryEmbeddingService
+from .embedding_service import EmbeddingProfile, EmbeddingResult, MemoryEmbeddingService
 from .embedding_text_builders import build_l1_embedding_text
 from .ports import EmbeddingRebuildIdentityChangedError, VectorIndex
 
@@ -56,7 +56,7 @@ def partition_embedding_pipeline_items(
 
 @dataclass(slots=True)
 class EmbeddingPipelineResult:
-    """Successful vector write result for one parent object."""
+    """Prepared chunks and embeddings for one parent, without a publication claim."""
 
     parent_id: str
     chunks: list[ChunkedText]
@@ -65,6 +65,13 @@ class EmbeddingPipelineResult:
     payload: Any
     embedded_at: float
     execution_snapshot: _EmbeddingExecutionSnapshot
+
+
+@dataclass(slots=True)
+class PublishedEmbedding(EmbeddingPipelineResult):
+    """The profile stamped on every chunk at index publication."""
+
+    profile: EmbeddingProfile
 
 
 class MemoryEmbeddingPipeline:
@@ -173,10 +180,25 @@ class MemoryEmbeddingPipeline:
             if not all(recipient.allows_text(chunk.text) for chunk in item.chunks):
                 self.policy_skips.add(item.parent_id)
 
+    def _for_index(self, result: EmbeddingPipelineResult) -> PublishedEmbedding:
+        profiles = [
+            self._embedding_service.profile_from_result(embedding, text_builder_version=self._text_builder_version)
+            for embedding in result.embeddings
+        ]
+        profile = profiles[0]
+        if any(other.profile_id != profile.profile_id or other.dimension != profile.dimension for other in profiles):
+            raise EmbeddingPipelineIncompleteError("Chunks of one parent require the same embedding profile")
+        return PublishedEmbedding(
+            parent_id=result.parent_id, chunks=result.chunks,
+            embeddings=[embedding.with_profile(profile) for embedding in result.embeddings],
+            metadata=result.metadata, payload=result.payload, embedded_at=result.embedded_at,
+            execution_snapshot=result.execution_snapshot, profile=profile,
+        )
+
     async def persist_results(
         self,
         results: list[EmbeddingPipelineResult],
-    ) -> list[EmbeddingPipelineResult]:
+    ) -> list[PublishedEmbedding]:
         """Persist previously computed results through the vector index."""
         if not results:
             return []
@@ -192,16 +214,7 @@ class MemoryEmbeddingPipeline:
                     )
                 logger.info("Discarding prepared memory embeddings from an inactive identity")
                 return []
-            indexed_results = [
-                replace(
-                    result,
-                    embeddings=[
-                        self._embedding_service.result_for_index(embedding, text_builder_version=self._text_builder_version)
-                        for embedding in result.embeddings
-                    ],
-                )
-                for result in results
-            ]
+            indexed_results = [self._for_index(result) for result in results]
             try:
                 await self._vector_index.upsert_many(self._batch_vector_items(indexed_results))
             except EmbeddingRebuildIdentityChangedError:
@@ -259,7 +272,7 @@ class MemoryEmbeddingPipeline:
 
     def _batch_vector_items(
         self,
-        results: list[EmbeddingPipelineResult],
+        results: list[PublishedEmbedding],
     ) -> list[dict[str, Any]]:
         vector_items: list[dict[str, Any]] = []
         for result in results:
@@ -312,6 +325,7 @@ __all__ = [
     "EmbeddingPipelineItem",
     "EmbeddingPipelineIncompleteError",
     "EmbeddingPipelineResult",
+    "PublishedEmbedding",
     "MemoryEmbeddingPipeline",
     "partition_embedding_pipeline_items",
     "verify_active_rebuild_profile",

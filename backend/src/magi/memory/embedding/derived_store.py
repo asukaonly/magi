@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar
 
 from ..layer_settings import MemorySettingsGetter, async_embeddings_enabled, configured_vectors
+from .embedding_pipeline import MemoryEmbeddingPipeline
 from .embedding_service import MemoryEmbeddingService
 from .ports import VectorIndex, VectorIndexFactory
 from .sqlite_factory import SqliteVectorIndexFactory
@@ -88,6 +89,25 @@ class DerivedEmbeddingStore(ABC, Generic[Item]):
         if self._embedding_queue is not None:
             self._embedding_queue = asyncio.Queue(maxsize=self._embedding_queue.maxsize)
         self._embedding_active_count = 0
+
+    def get_statistics(self) -> dict[str, Any]:
+        """Report the live queue and worker owned by this store."""
+        return {
+            "db_path": self.db_path,
+            "vector_enabled": self._vectors_enabled(),
+            "async_embeddings": self._async_embeddings_enabled(),
+            "embedding_queue_size": self._embedding_queue.qsize() if self._embedding_queue is not None else 0,
+            "embedding_active_count": self._embedding_active_count,
+            "embedding_worker_running": self._embedding_worker is not None and not self._embedding_worker.done(),
+        }
+
+    def _embedding_pipeline(self, text_builder_version: str) -> MemoryEmbeddingPipeline | None:
+        if self._embedding_service is None or self._vector_index is None:
+            return None
+        return MemoryEmbeddingPipeline(
+            embedding_service=self._embedding_service, vector_index=self._vector_index,
+            text_builder_version=text_builder_version,
+        )
 
     def _vectors_enabled(self) -> bool:
         return self._embedding_service is not None and configured_vectors(

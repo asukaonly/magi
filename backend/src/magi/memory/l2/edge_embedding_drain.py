@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Any
 
 import aiosqlite
 
 from ...core.logger import get_logger
 from ...core.sqlite import sqlite_connection_async
 from ..embedding.chunking import ChunkedText
+from ..embedding.embedding_service import MemoryEmbeddingService
+from ..embedding.ports import VectorIndex
 from ..embedding.embedding_pipeline import EmbeddingPipelineItem, MemoryEmbeddingPipeline
 from ..embedding.embedding_text_builders import (
     L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
@@ -47,8 +47,8 @@ class EdgeEmbeddingDrainer:
         self,
         *,
         db_path: str,
-        embedding_service: Any,
-        edge_vector_index: Any,
+        embedding_service: MemoryEmbeddingService | None,
+        edge_vector_index: VectorIndex | None,
     ) -> None:
         self._db_path = db_path
         self._embedding_service = embedding_service
@@ -56,9 +56,6 @@ class EdgeEmbeddingDrainer:
 
     async def drain_once(self, *, batch_limit: int = 200, raise_on_error: bool = False) -> int:
         """Embed one batch of pending edges. Returns the number of edges embedded."""
-        if self._embedding_service is None or self._edge_vector_index is None:
-            return 0
-
         rows = await self._fetch_pending_edges(batch_limit=batch_limit)
         if not rows:
             return 0
@@ -71,7 +68,7 @@ class EdgeEmbeddingDrainer:
             logger.warning("Failed to embed pending edges: %s", exc)
             return 0
 
-    async def embed_rows_if_current(self, rows: list[Any]) -> int:
+    async def embed_rows_if_current(self, rows: list[aiosqlite.Row]) -> int:
         """Embed source rows that still match their canonical database state."""
 
         items = self._build_pipeline_items(rows)
@@ -80,7 +77,7 @@ class EdgeEmbeddingDrainer:
 
         return await self._upsert_pending_edges(items)
 
-    async def _fetch_pending_edges(self, *, batch_limit: int) -> list[Any]:
+    async def _fetch_pending_edges(self, *, batch_limit: int) -> list[aiosqlite.Row]:
         async with sqlite_connection_async(self._db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
@@ -96,9 +93,9 @@ class EdgeEmbeddingDrainer:
                 "ORDER BY kg.updated_at DESC LIMIT ?",
                 (batch_limit,),
             ) as cur:
-                return await cur.fetchall()
+                return list(await cur.fetchall())
 
-    def _build_pipeline_items(self, rows: list[Any]) -> list[EmbeddingPipelineItem]:
+    def _build_pipeline_items(self, rows: list[aiosqlite.Row]) -> list[EmbeddingPipelineItem]:
         items: list[EmbeddingPipelineItem] = []
         for row in rows:
             snapshot = self._snapshot_for_row(row)
@@ -124,7 +121,7 @@ class EdgeEmbeddingDrainer:
         return items
 
     @staticmethod
-    def _snapshot_for_row(row: Any) -> _EdgeEmbeddingSnapshot:
+    def _snapshot_for_row(row: aiosqlite.Row) -> _EdgeEmbeddingSnapshot:
         subject_id = str(row["subject_id"])
         predicate = str(row["predicate"])
         object_id = str(row["object_id"])
@@ -165,6 +162,8 @@ class EdgeEmbeddingDrainer:
         )
 
     async def _upsert_pending_edges(self, items: list[EmbeddingPipelineItem]) -> int:
+        if self._embedding_service is None or self._edge_vector_index is None:
+            return 0
         expected = {item.parent_id: item.payload for item in items}
 
         async def evidence(ids: list[str]) -> dict[str, list[str]]:
@@ -181,7 +180,7 @@ class EdgeEmbeddingDrainer:
 
         results = await pipeline.prepare_items(items)
         if pipeline.policy_skips:
-            async with self._vector_source_write_lock():
+            async with self._edge_vector_index.source_write_guard():
                 skipped = await self._mark_edges_embedded(
                     [(item.payload, None, None) for item in items if item.parent_id in pipeline.policy_skips],
                     status="skipped",
@@ -190,7 +189,7 @@ class EdgeEmbeddingDrainer:
                     await self._edge_vector_index.delete_entity(entity_id=key)
         if not results:
             return 0
-        async with self._vector_source_write_lock():
+        async with self._edge_vector_index.source_write_guard():
             current = await self._load_edge_snapshots([str(result.parent_id) for result in results])
             current_results = [
                 result
@@ -201,7 +200,9 @@ class EdgeEmbeddingDrainer:
             if not current_results:
                 return 0
             persisted = await pipeline.persist_results(current_results)
-            state_updates = self._edge_embedding_state_updates(persisted)
+            state_updates: list[tuple[_EdgeEmbeddingSnapshot, str | None, float | None]] = [
+                (result.payload, result.profile.profile_id, result.embedded_at) for result in persisted
+            ]
             if not state_updates:
                 return 0
             updated_ids = await self._mark_edges_embedded(state_updates)
@@ -213,21 +214,6 @@ class EdgeEmbeddingDrainer:
                     embedding=result.embeddings[0],
                 )
             return len(updated_ids)
-
-    def _edge_embedding_state_updates(
-        self,
-        results: list[Any],
-    ) -> list[tuple[_EdgeEmbeddingSnapshot, str | None, float | None]]:
-        state_updates: list[tuple[_EdgeEmbeddingSnapshot, str | None, float | None]] = []
-        for result in results:
-            if not isinstance(result.payload, _EdgeEmbeddingSnapshot):
-                continue
-            profile = self._embedding_service.profile_from_result(
-                result.embeddings[0],
-                text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
-            )
-            state_updates.append((result.payload, profile.profile_id, result.embedded_at))
-        return state_updates
 
     async def _mark_edges_embedded(
         self,
@@ -310,6 +296,3 @@ class EdgeEmbeddingDrainer:
                     rows.extend(await cursor.fetchall())
         snapshots = [self._snapshot_for_row(row) for row in rows]
         return {snapshot.triple_id: snapshot for snapshot in snapshots}
-
-    def _vector_source_write_lock(self) -> AbstractAsyncContextManager[None]:
-        return self._edge_vector_index.source_write_guard()

@@ -11,7 +11,7 @@ from ...event_retrieval import EventSearchScope, record_vector_gap
 
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
-    EmbeddingPipelineResult,
+    PublishedEmbedding,
     MemoryEmbeddingPipeline,
     partition_embedding_pipeline_items,
     verify_active_rebuild_profile,
@@ -60,8 +60,8 @@ class L1EventEmbeddingMixin(
         if embedding is None:
             record_vector_gap("query_embedding_unavailable")
             return []
-        profile = self._profile_from_embedding_result(embedding)
-        indexed = service.result_for_index(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+        profile = service.profile_from_result(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+        indexed = embedding.with_profile(profile)
         parents = await eligible_chunks(host, scope, profile_id=profile.profile_id, allows=allows)
         hits = await search_scoped_vectors(
             index, embedding=indexed, parents=parents, limit=limit, partition_value=scope["user_id"],
@@ -230,7 +230,7 @@ class L1EventEmbeddingMixin(
         )
 
     async def _event_embedding_publications(
-        self, eligible_events: list[MemoryEvent], results: list[EmbeddingPipelineResult],
+        self, eligible_events: list[MemoryEvent], results: list[PublishedEmbedding],
     ) -> list[EventEmbeddingPublication]:
         publications: list[EventEmbeddingPublication] = []
         by_event = {result.parent_id: result for result in results}
@@ -250,10 +250,9 @@ class L1EventEmbeddingMixin(
                     profile=failed_profile,
                 ))
                 continue
-            ready_profile = self._profile_from_embedding_result(result.embeddings[0])
             publications.append(EventEmbeddingPublication(
                 source=EventEmbeddingSource.from_event(event), status="ready",
-                profile_id=ready_profile.profile_id, profile=ready_profile,
+                profile_id=result.profile.profile_id, profile=result.profile,
                 chunks=tuple(result.chunks), embedded_at=result.embedded_at,
             ))
         return publications

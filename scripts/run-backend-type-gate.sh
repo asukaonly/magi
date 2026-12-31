@@ -60,12 +60,10 @@ TYPE_GATE_DIRS=(
   magi/memory/l2/pipeline/prompts
   magi/memory/l2/projection
   magi/memory/l2/retrieval
-  magi/memory/l3/embeddings
   magi/memory/l3/evidence
   magi/memory/l3/retrieval
   magi/memory/l3/storage
   magi/memory/l4/advisory
-  magi/memory/l4/embeddings
   magi/memory/l4/learning
   magi/memory/l4/retrieval
   magi/memory/l4/storage
@@ -358,6 +356,9 @@ BOUNDARY_TARGETS=(
   magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
   magi/memory/l0/working/projection.py magi/memory/hybrid_retrieval/planned_mentions.py
   magi/memory/hybrid_retrieval/query_temporal.py magi/memory/hybrid_retrieval/recall_shape.py
+  magi/memory/embedding/derived_store.py magi/memory/embedding/embedding_pipeline.py
+  magi/memory/embedding/vector_admin.py magi/memory/l2/edge_embedding_drain.py
+  magi/memory/l3/embeddings magi/memory/l4/embeddings
   magi/memory/l1/embedding_contracts.py magi/memory/l1/maintenance_contracts.py
   magi/memory/l1/overview_contracts.py magi/memory/l2/corrections/models.py
   magi/memory/l2/corrections/ports.py magi/memory/l2/experiences/models.py

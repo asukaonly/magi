@@ -830,7 +830,7 @@ async def rebuild_l2_edge_embeddings(
                 await progress_callback(processed)
         await vector_index.prune_orphans(
             valid_entity_ids=sqlite_entity_visibility(db_path, "SELECT triple_id AS entity_id FROM knowledge_graph WHERE status = 'active'"),
-            mutation_guard_factory=drainer._vector_source_write_lock,
+            mutation_guard_factory=vector_index.source_write_guard,
         )
         await verify_active_rebuild_profile(
             embedding_service=embedding_service,
@@ -874,7 +874,7 @@ async def _fetch_l2_edge_embedding_rows(
             """,
             (after_rowid, high_water_rowid, batch_size),
         ) as cursor:
-            return await cursor.fetchall()
+            return list(await cursor.fetchall())
 
 
 async def _run_rebuild_layer(
@@ -1010,7 +1010,7 @@ def _build_local_layer_identity(
 ) -> VectorConfigIdentity:
     if fingerprint is None:
         model_ref = _local_model_ref(local_cfg)
-        hard_payload = {
+        hard_payload: dict[str, str | int | None] = {
             "mode": "local",
             "model_file_hash": None,
             "model_ref": model_ref,
@@ -1153,7 +1153,7 @@ async def _count_layers(path: Path, queries: dict[str, str]) -> dict[str, int]:
     return counts
 
 
-def _job_row_to_dict(job_row: aiosqlite.Row, layer_rows: list[aiosqlite.Row]) -> dict[str, Any]:
+def _job_row_to_dict(job_row: aiosqlite.Row, layer_rows: Iterable[aiosqlite.Row]) -> dict[str, Any]:
     processed_items = int(job_row["processed_items"] or 0)
     succeeded_items = int(job_row["succeeded_items"] or 0)
     failed_items = int(job_row["failed_items"] or 0)

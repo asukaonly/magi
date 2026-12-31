@@ -30,17 +30,6 @@ class _RecordingEmbeddingService(LocalTestEmbeddings):
             for index, _text in enumerate(texts)
         ]
 
-    def result_for_index(
-        self, result: EmbeddingResult, *, text_builder_version: str
-    ) -> EmbeddingResult:
-        return EmbeddingResult(
-            model_name=result.model_name,
-            dimension=result.dimension,
-            vector=result.vector,
-            model_identity=result.model_identity,
-            index_identity=f"{result.model_name}:{result.dimension}:{text_builder_version}",
-        )
-
 
 class _EmptyEmbeddingService(_RecordingEmbeddingService):
     async def _embed_texts_local(self, texts: list[str]):
@@ -89,16 +78,6 @@ class _SwitchableProfileEmbeddingService(_RecordingEmbeddingService):
             EmbeddingResult(model_name="old-model", dimension=2, vector=[1.0, 0.0])
             for _text in texts
         ]
-
-    def result_for_index(
-        self, result: EmbeddingResult, *, text_builder_version: str
-    ) -> EmbeddingResult:
-        return EmbeddingResult(
-            model_name=result.model_name,
-            dimension=result.dimension,
-            vector=result.vector,
-            index_identity=self.profile_id,
-        )
 
 
 class _StrictRecordingVectorIndex(_RecordingVectorIndex):
@@ -240,8 +219,30 @@ async def test_embedding_pipeline_stamps_index_identity_with_text_builder_versio
         ]
     )
 
-    await pipeline.persist_results(prepared)
-    assert vector_index.index_identities == ["test-embedding:2:l3_summary_v1"]
+    [result] = await pipeline.persist_results(prepared)
+    assert result.profile.text_builder_version == "l3_summary_v1"
+    assert vector_index.index_identities == [result.profile.profile_id]
+    assert result.embeddings[0].index_identity == result.profile.profile_id
+    assert prepared[0].embeddings[0].index_identity is None
+
+
+@pytest.mark.asyncio
+async def test_mixed_chunk_profiles_cannot_mark_a_parent_ready():
+    from dataclasses import replace
+
+    from magi.memory.embedding.embedding_pipeline import EmbeddingPipelineIncompleteError, MemoryEmbeddingPipeline
+
+    index = _RecordingVectorIndex()
+    pipeline = MemoryEmbeddingPipeline(
+        embedding_service=_RecordingEmbeddingService(), vector_index=index, text_builder_version="summary-v1",
+    )
+    item = _profile_switch_item()
+    item.chunks.append(replace(item.chunks[0], chunk_id="other", chunk_index=1))
+    prepared = await pipeline.prepare_items([item])
+    prepared[0].embeddings[1].index_identity = "different-index"
+    with pytest.raises(EmbeddingPipelineIncompleteError):
+        await pipeline.persist_results(prepared)
+    assert not index.upsert_many_calls
 
 
 @pytest.mark.asyncio

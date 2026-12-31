@@ -262,6 +262,8 @@ async def test_l4_embedding_worker_cancels_active_model_phase_and_drops_queued_i
     await store._embedding_queue.put("old-active")
     await asyncio.wait_for(active_entered.wait(), timeout=1)
     await store._embedding_queue.put("old-queued")
+    stats = store.get_statistics()
+    assert stats["embedding_queue_size"] == stats["embedding_active_count"] == 1
 
     clear_entered = asyncio.Event()
 
@@ -275,6 +277,9 @@ async def test_l4_embedding_worker_cancels_active_model_phase_and_drops_queued_i
     await asyncio.wait_for(clear_entered.wait(), timeout=1)
     await asyncio.wait_for(clear_task, timeout=1)
     assert processed == []
+    stats = store.get_statistics()
+    assert stats["embedding_queue_size"] == stats["embedding_active_count"] == 0
+    assert not stats["embedding_worker_running"]
     release_active.set()
 
     store._embedding_worker = asyncio.create_task(store._run_embedding_worker())
