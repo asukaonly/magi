@@ -8,7 +8,7 @@ from magi.memory.l1.ports import MemoryEventRepository
 from magi.utils.runtime import RuntimePaths
 
 from magi.config.storage_models import StructuredStorageSettings
-from magi.config.memory_models import VectorStorageSettings
+from magi.config.memory_models import MemorySettings, MemoryL2Settings
 from types import SimpleNamespace
 
 import pytest
@@ -77,7 +77,6 @@ async def test_memory_store_module_passes_l2_batch_flush_interval(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from magi.bootstrap.context import RuntimeBootstrapContext
-    from magi.config.models import EmbeddingBackend
     from magi.memory.lifecycle import MemoryStoreModule
 
     usage_store = _FakeUsageStore()
@@ -98,39 +97,9 @@ async def test_memory_store_module_passes_l2_batch_flush_interval(
     context.core.config = SimpleNamespace(
         structured_storage=StructuredStorageSettings(),
         agent=SimpleNamespace(
-            memory=SimpleNamespace(
-                retention_days=90,
-                history_behavior="delete",
+            memory=MemorySettings(
                 archive_path=str(tmp_path / "custom-archive"),
-                vector_storage=VectorStorageSettings(),
-                embedding=SimpleNamespace(backend=EmbeddingBackend.OPENAI),
-                async_embeddings=True,
-                l0=SimpleNamespace(
-                    enabled=True,
-                    checkpoint_interval_seconds=60,
-                ),
-                l1=SimpleNamespace(
-                    enabled=True,
-                    vectors_enabled=True,
-                ),
-                l2=SimpleNamespace(
-                    enabled=True,
-                    vectors_enabled=True,
-                    batch_flush_interval_seconds=90,
-                    auto_extract_relations=True,
-                ),
-                l3=SimpleNamespace(
-                    enabled=True,
-                    vectors_enabled=True,
-                    llm_summary_enabled=True,
-                    hour_llm_summary_enabled=False,
-                    temporal_llm_timeout_seconds=30,
-                    temporal_llm_min_event_count=5,
-                ),
-                l4=SimpleNamespace(
-                    enabled=True,
-                    vectors_enabled=True,
-                ),
+                l2=MemoryL2Settings(batch_flush_interval_seconds=90, edge_embedding_drain_interval_seconds=42),
             )
         )
     )
@@ -153,6 +122,7 @@ async def test_memory_store_module_passes_l2_batch_flush_interval(
     assert captured["event_repository"] is context.memory.event_repository
     assert "runtime_structured_storage" in module.dependencies
     assert captured["l2_batch_flush_interval_seconds"] == 90
+    assert captured["tuning"].edge_embedding_drain_interval_seconds == 42
     assert captured["archive_dir_path"] == str(tmp_path / "custom-archive")
     assert registered_stores == [context.memory.unified_memory]
     assert usage_store.started is True
@@ -188,7 +158,6 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
     recovery_pending: bool,
 ) -> None:
     from magi.bootstrap.context import RuntimeBootstrapContext
-    from magi.config.models import EmbeddingBackend
     from magi.memory.lifecycle import MemoryStoreModule
 
     usage_store = _FakeUsageStore()
@@ -207,28 +176,7 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
     context.core.config = SimpleNamespace(
         structured_storage=StructuredStorageSettings(),
         agent=SimpleNamespace(
-            memory=SimpleNamespace(
-                archive_path=str(tmp_path / "archive"),
-                vector_storage=VectorStorageSettings(),
-                embedding=SimpleNamespace(backend=EmbeddingBackend.OPENAI),
-                async_embeddings=False,
-                l0=SimpleNamespace(enabled=True, checkpoint_interval_seconds=60),
-                l1=SimpleNamespace(enabled=True, vectors_enabled=False),
-                l2=SimpleNamespace(
-                    enabled=True,
-                    vectors_enabled=False,
-                    batch_flush_interval_seconds=0,
-                ),
-                l3=SimpleNamespace(
-                    enabled=True,
-                    vectors_enabled=False,
-                    llm_summary_enabled=False,
-                    hour_llm_summary_enabled=False,
-                    temporal_llm_timeout_seconds=30,
-                    temporal_llm_min_event_count=5,
-                ),
-                l4=SimpleNamespace(enabled=True, vectors_enabled=False),
-            )
+            memory=MemorySettings(archive_path=str(tmp_path / "archive"))
         )
     )
     context.core.runtime_paths = RuntimePaths(tmp_path)

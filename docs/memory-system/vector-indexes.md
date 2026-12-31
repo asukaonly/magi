@@ -212,8 +212,9 @@ a scoped search reranks the eligible rows. Switching models may still require
 an online rebuild for full coverage.
 
 Committed graph writes wake the L2 edge embedding worker. Its indexed fallback
-scan defaults to 30 seconds, and provider failures back off while pending edges
-remain eligible for recovery.
+scan uses the validated L2 interval from the startup configuration (30 seconds
+by default). Provider failures back off while pending edges remain eligible for
+recovery.
 
 The background status endpoint counts L1 events and L3 summaries as pending
 from enqueue through completion of the embedding write. Items a worker has

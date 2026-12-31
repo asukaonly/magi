@@ -11,6 +11,7 @@ from ..bootstrap.memory_storage_usage import compose_memory_storage_usage
 from ..core.logger import get_logger
 from ..llm import get_llm_usage_store
 from ..config import get_config
+from ..config.memory_models import MemorySettings
 from ..config.models import LLMScenario
 from ..llm.scenario_pool import ScenarioLLMPool
 from ..utils.runtime import memory_archive_dir
@@ -123,7 +124,7 @@ class MemoryStoreModule(LifecycleModule):
         runtime_paths: Any,
         scenario_llm_pool: Any,
         plugin_projection_service: Any,
-        memory_config: Any,
+        memory_config: MemorySettings,
     ) -> UnifiedMemoryStore:
         embedding_service = self._build_embedding_service(scenario_llm_pool)
         assets = self._asset_repository or ManualEntryAssetStore(media_root=runtime_paths.memory_dir.parent / "media")
@@ -171,7 +172,7 @@ class MemoryStoreModule(LifecycleModule):
             return None
         return MemoryEmbeddingService(scenario_llm_pool)
 
-    def _build_store_tuning(self, memory_config: Any) -> MemoryStoreTuning:
+    def _build_store_tuning(self, memory_config: MemorySettings) -> MemoryStoreTuning:
         # Vector initialization is held while full-clear recovery is pending.
         vectors_enabled = (
             self._enable_embedding
@@ -186,6 +187,7 @@ class MemoryStoreModule(LifecycleModule):
             enable_l3_llm_summary=memory_config.l3.llm_summary_enabled,
             enable_l3_hour_llm_summary=memory_config.l3.hour_llm_summary_enabled,
             l0_checkpoint_interval_seconds=memory_config.l0.checkpoint_interval_seconds,
+            edge_embedding_drain_interval_seconds=memory_config.l2.edge_embedding_drain_interval_seconds,
             temporal_l3_llm_timeout_seconds=memory_config.l3.temporal_llm_timeout_seconds,
             temporal_l3_llm_min_event_count=memory_config.l3.temporal_llm_min_event_count,
         )

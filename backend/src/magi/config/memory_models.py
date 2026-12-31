@@ -388,6 +388,9 @@ class MemoryL2AssertionSettings(BaseModel):
     )
 
 
+DEFAULT_EDGE_EMBEDDING_DRAIN_INTERVAL_SECONDS = 30.0
+
+
 class MemoryL2Settings(BaseModel):
     """L2 structured cognition settings."""
 
@@ -419,7 +422,7 @@ class MemoryL2Settings(BaseModel):
         description="Interval between L2 episode consolidation runs (seconds). Minimum 300 to avoid excessive load.",
     )
     edge_embedding_drain_interval_seconds: float = Field(
-        default=30.0,
+        default=DEFAULT_EDGE_EMBEDDING_DRAIN_INTERVAL_SECONDS,
         ge=1.0,
         description="Idle poll interval (seconds) for the dedicated L2 edge-embedding drain.",
     )

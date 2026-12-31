@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
+from ..config.memory_models import DEFAULT_EDGE_EMBEDDING_DRAIN_INTERVAL_SECONDS
 from .embedding.embedding_service import MemoryEmbeddingService
 from .embedding.ports import VectorIndexFactory
 from .archives.ports import ArchiveRepository
@@ -75,6 +76,7 @@ class MemoryStoreTuning:
     session_timeout_seconds: int = 3600
     temporal_l3_llm_timeout_seconds: float | None = None
     temporal_l3_llm_min_event_count: int = 2
+    edge_embedding_drain_interval_seconds: float = DEFAULT_EDGE_EMBEDDING_DRAIN_INTERVAL_SECONDS
 
 
 @dataclass(frozen=True)
@@ -381,7 +383,6 @@ class UnifiedMemoryStore(
     def _build_edge_embedding_worker(self, context: _MemoryStoreBuildContext) -> None:
         # The worker is always constructed so stop() is safe during shutdown,
         # but initialize() starts it only when an embedding service is present.
-        drain_interval = self._edge_embedding_drain_interval(context.memory_config_getter)
         self._edge_embedding_drainer = EdgeEmbeddingDrainer(
             db_path=context.paths.shared_memory_db_path,
             embedding_service=(
@@ -397,20 +398,9 @@ class UnifiedMemoryStore(
         )
         self._edge_embedding_worker = L2EmbeddingWorker(
             drainer=self._edge_embedding_drainer,
-            idle_interval_seconds=drain_interval,
+            idle_interval_seconds=context.tuning.edge_embedding_drain_interval_seconds,
             pending_event=self.l2.edge_embedding_changed if self.l2 is not None else None,
         )
-
-    @staticmethod
-    def _edge_embedding_drain_interval(
-        memory_config_getter: Callable[[], Any] | None,
-    ) -> float:
-        if memory_config_getter is None:
-            return 30.0
-        try:
-            return memory_config_getter().l2.edge_embedding_drain_interval_seconds
-        except Exception:
-            return 30.0
 
     @staticmethod
     def _build_l3_store(

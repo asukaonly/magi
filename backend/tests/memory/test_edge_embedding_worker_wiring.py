@@ -94,36 +94,22 @@ async def test_edge_embedding_worker_not_started_without_embedding_service(tmp_p
 async def test_edge_embedding_worker_uses_config_interval(
     tmp_path: Path, interval, expected
 ) -> None:
-    """_edge_embedding_worker idle interval matches memory_config_getter().l2.edge_embedding_drain_interval_seconds."""
-    from types import SimpleNamespace
+    """Worker construction must use the validated startup settings."""
+    from magi.bootstrap.context import RuntimeBootstrapContext
+    from magi.config.memory_models import MemorySettings
+    from magi.memory.lifecycle import MemoryStoreModule
 
-    from magi.memory.unified_store import MemoryStoreTuning
-
-    from magi.config.memory_models import MemoryL2Settings
-
-    config_l2 = MemoryL2Settings(maintenance_enabled=False, auto_extract_relations=False)
+    config = MemorySettings()
     if interval is not None:
-        config_l2.edge_embedding_drain_interval_seconds = interval
-    config = SimpleNamespace(
-        l2=config_l2,
-    )
-
+        config.l2.edge_embedding_drain_interval_seconds = interval
+    module = MemoryStoreModule(RuntimeBootstrapContext(), enable_embedding=False)
     store = build_memory_store(
         memory_db_path=str(tmp_path / "memory.db"),
         l1_db_path=str(tmp_path / "l1.db"),
         enable_l0=False,
         enable_l3=False,
         enable_l4=False,
-        embedding_service=_make_embedding_service(),
-        memory_config_getter=lambda: config,
-        tuning=MemoryStoreTuning(
-            enable_l1_vectors=False,
-            enable_l2_vectors=True,
-            enable_l3_vectors=False,
-            enable_l4_vectors=False,
-            enable_l3_llm_summary=False,
-            async_embeddings=False,
-        ),
+        tuning=module._build_store_tuning(config),
     )
 
     await store.initialize()
