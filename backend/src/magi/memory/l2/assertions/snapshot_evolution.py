@@ -5,10 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from ..profile_protection import requires_profile_confirmation
-from ..storage.utils import (
-    SNAPSHOT_HISTORY_LIMIT as _SNAPSHOT_HISTORY_LIMIT,
-    snapshot_history_limit,
-)
+from ..storage.utils import snapshot_history_limit
 
 
 class L2SnapshotEvolutionMixin:
@@ -370,4 +367,4 @@ class L2SnapshotEvolutionMixin:
         return ordered
 
 
-__all__ = ["L2SnapshotEvolutionMixin", "_SNAPSHOT_HISTORY_LIMIT"]
+__all__ = ["L2SnapshotEvolutionMixin"]

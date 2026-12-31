@@ -15,6 +15,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from magi import config
+from magi.config.memory_models import MemoryL2EpisodeSettings
+
 from ...core.logger import get_logger
 from ...core.sqlite import sqlite_connection_async
 from ..source_event_governance import (
@@ -23,7 +26,6 @@ from ..source_event_governance import (
 from .anchors import is_generic_experience_anchor
 from .models import EpisodeCandidateJob, EpisodeConsolidationStats
 from .store import L2CognitionStore
-from .storage.utils import _l2_setting
 
 logger = get_logger(__name__)
 
@@ -63,62 +65,6 @@ def episode_type_for_event(event_type: str) -> str:
     return _EVENT_TYPE_TO_EPISODE_TYPE.get(event_type, "activity")
 
 
-# ── Consolidation thresholds ─────────────────────────────────────
-
-MIN_EVENTS_TO_PROMOTE = 3
-MIN_AGE_TO_PROMOTE = 30 * 60  # 30 minutes
-MERGE_GAP_FACTOR = 1.5  # merge if gap < 1.5x normal threshold
-MIN_ENTITY_OVERLAP_FOR_MERGE = 0.3
-
-# Standout gate thresholds — episodes that pass become product-grade chapters
-# surfaced in the 经历 page. V1.1 rule:
-#   - at least 8 supporting events
-#   - at least 45 minutes of duration OR at least 20 dense supporting events
-#   - at least 2 distinct primary entities (not pure noise)
-STANDOUT_MIN_EVENTS = 8
-STANDOUT_MIN_DURATION_SECONDS = 45 * 60
-STANDOUT_DENSE_EVENT_COUNT = 20
-STANDOUT_MIN_DISTINCT_ENTITIES = 2
-
-
-def _episode_int(attr: str, default: int) -> int:
-    return int(_l2_setting("episode", attr, default))
-
-
-def _episode_float(attr: str, default: float) -> float:
-    return float(_l2_setting("episode", attr, default))
-
-
-@dataclass(frozen=True)
-class StandoutGate:
-    """Thresholds for the product-grade (经历 page) standout gate.
-
-    Defaults are the module constants so the gate stays deterministic when
-    called without an explicit gate (e.g. in unit tests); ``from_config`` builds
-    a config-driven gate, falling back to these defaults when no config is bound.
-    """
-
-    min_events: int = STANDOUT_MIN_EVENTS
-    min_duration_seconds: float = STANDOUT_MIN_DURATION_SECONDS
-    dense_event_count: int = STANDOUT_DENSE_EVENT_COUNT
-    min_distinct_entities: int = STANDOUT_MIN_DISTINCT_ENTITIES
-
-    @classmethod
-    def from_config(cls) -> "StandoutGate":
-        return cls(
-            min_events=_episode_int("standout_min_events", STANDOUT_MIN_EVENTS),
-            min_duration_seconds=_episode_float(
-                "standout_min_duration_seconds", STANDOUT_MIN_DURATION_SECONDS
-            ),
-            dense_event_count=_episode_int(
-                "standout_dense_event_count", STANDOUT_DENSE_EVENT_COUNT
-            ),
-            min_distinct_entities=_episode_int(
-                "standout_min_distinct_entities", STANDOUT_MIN_DISTINCT_ENTITIES
-            ),
-        )
-
-
 @dataclass(frozen=True)
 class _EpisodeBatchContext:
     event_ids: list[str]
@@ -130,52 +76,23 @@ class _EpisodeBatchContext:
     episode_type_hint: str
 
 
-@dataclass(frozen=True)
-class _EpisodeConsolidationPolicy:
-    standout_gate: StandoutGate
-    min_events_to_promote: int
-    min_age_to_promote: float
-    merge_gap_factor: float
-    min_entity_overlap_for_merge: float
-
-    @classmethod
-    def from_config(cls) -> "_EpisodeConsolidationPolicy":
-        return cls(
-            standout_gate=StandoutGate.from_config(),
-            min_events_to_promote=_episode_int("min_events_to_promote", MIN_EVENTS_TO_PROMOTE),
-            min_age_to_promote=_episode_float("min_age_to_promote_seconds", MIN_AGE_TO_PROMOTE),
-            merge_gap_factor=_episode_float("merge_gap_factor", MERGE_GAP_FACTOR),
-            min_entity_overlap_for_merge=_episode_float(
-                "min_entity_overlap_for_merge", MIN_ENTITY_OVERLAP_FOR_MERGE
-            ),
-        )
-
-
-def _passes_standout_gate(episode: dict[str, Any], gate: StandoutGate | None = None) -> bool:
-    """Decide whether a promoted episode is product-grade for the 经历 page.
-
-    Pure rule: enough events, enough time span, enough entity diversity. The
-    *gate* defaults to the module constants so direct callers stay deterministic.
-    """
-    gate = gate or StandoutGate()
+def _passes_standout_gate(episode: dict[str, Any], policy: MemoryL2EpisodeSettings) -> bool:
+    """Apply the run's event density, duration and entity diversity thresholds."""
     event_count = int(episode.get("source_event_count") or 0)
-    if event_count < gate.min_events:
+    if event_count < policy.standout_min_events:
         return False
 
     time_start = float(episode.get("time_start") or 0)
     time_end = float(episode.get("time_end") or 0)
     duration = time_end - time_start
-    if duration < gate.min_duration_seconds and event_count < gate.dense_event_count:
+    if duration < policy.standout_min_duration_seconds and event_count < policy.standout_dense_event_count:
         return False
 
     entities = episode.get("primary_entity_ids") or []
     if not isinstance(entities, list):
         entities = []
     distinct_entities = len({str(e).strip() for e in entities if str(e).strip()})
-    if distinct_entities < gate.min_distinct_entities:
-        return False
-
-    return True
+    return distinct_entities >= policy.standout_min_distinct_entities
 
 
 def _shares_theme(
@@ -358,7 +275,7 @@ async def _extend_episode_candidate(
     candidate: dict[str, Any],
     batch: _EpisodeBatchContext,
 ) -> str:
-    episode_id = candidate["episode_id"]
+    episode_id: str = candidate["episode_id"]
     ep_entities = candidate.get("primary_entity_ids") or []
     ep_places = candidate.get("primary_place_ids") or []
     ep_topics = candidate.get("primary_topic_keys") or []
@@ -433,7 +350,7 @@ async def consolidate_episodes(
     """
     stats = EpisodeConsolidationStats()
     now = time.time()
-    policy = _EpisodeConsolidationPolicy.from_config()
+    policy = config.get_config().agent.memory.l2.episode
 
     await _promote_mature_candidates(store, stats, now, policy)
     await _merge_adjacent_active_episodes(store, stats, policy)
@@ -453,7 +370,7 @@ async def _promote_mature_candidates(
     store: L2CognitionStore,
     stats: EpisodeConsolidationStats,
     now: float,
-    policy: _EpisodeConsolidationPolicy,
+    policy: MemoryL2EpisodeSettings,
 ) -> None:
     candidates = await store.list_episodes(status="candidate", limit=500)
     for episode in candidates:
@@ -465,13 +382,11 @@ async def _promote_mature_candidates(
 def _should_promote_candidate(
     episode: dict[str, Any],
     now: float,
-    policy: _EpisodeConsolidationPolicy,
+    policy: MemoryL2EpisodeSettings,
 ) -> bool:
-    age = now - episode["created_at"]
-    return (
-        episode["source_event_count"] >= policy.min_events_to_promote
-        and age >= policy.min_age_to_promote
-    )
+    age: float = now - episode["created_at"]
+    event_count: int = episode["source_event_count"]
+    return event_count >= policy.min_events_to_promote and age >= policy.min_age_to_promote_seconds
 
 
 async def _promote_candidate(
@@ -479,9 +394,9 @@ async def _promote_candidate(
     stats: EpisodeConsolidationStats,
     episode: dict[str, Any],
     now: float,
-    policy: _EpisodeConsolidationPolicy,
+    policy: MemoryL2EpisodeSettings,
 ) -> None:
-    standout = _passes_standout_gate(episode, policy.standout_gate)
+    standout = _passes_standout_gate(episode, policy)
     update_fields: dict[str, Any] = {"status": "active"}
     if standout:
         update_fields["magi_standout"] = True
@@ -505,7 +420,7 @@ async def _promote_candidate(
 async def _merge_adjacent_active_episodes(
     store: L2CognitionStore,
     stats: EpisodeConsolidationStats,
-    policy: _EpisodeConsolidationPolicy,
+    policy: MemoryL2EpisodeSettings,
 ) -> None:
     active_episodes = await store.list_episodes(status="active", limit=500)
     if len(active_episodes) < 2:
@@ -529,7 +444,7 @@ def _can_merge_episodes(
     current: dict[str, Any],
     next_episode: dict[str, Any],
     merged_ids: set[str],
-    policy: _EpisodeConsolidationPolicy,
+    policy: MemoryL2EpisodeSettings,
 ) -> bool:
     if current["episode_id"] in merged_ids or next_episode["episode_id"] in merged_ids:
         return False

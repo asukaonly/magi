@@ -7,9 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from magi.config.memory_models import MemoryL2EpisodeSettings
 from magi.memory.l2.episode_formation import (
-    STANDOUT_MIN_DURATION_SECONDS,
-    STANDOUT_MIN_EVENTS,
     _passes_standout_gate,
     consolidate_episodes,
     episode_type_for_event,
@@ -61,41 +60,41 @@ def _episode(**overrides):
     return base
 
 
-@pytest.mark.parametrize("event_count, expected", [(STANDOUT_MIN_EVENTS - 1, False), (10, True)])
+@pytest.mark.parametrize("event_count, expected", [(7, False), (10, True)])
 def test_standout_gate_event_count_boundary(event_count, expected):
-    assert _passes_standout_gate(_episode(source_event_count=event_count)) is expected
+    assert _passes_standout_gate(_episode(source_event_count=event_count), MemoryL2EpisodeSettings()) is expected
 
 
 def test_standout_gate_rejects_short_duration():
-    ep = _episode(time_start=0.0, time_end=STANDOUT_MIN_DURATION_SECONDS - 1)
-    assert _passes_standout_gate(ep) is False
+    ep = _episode(time_start=0.0, time_end=45 * 60 - 1)
+    assert _passes_standout_gate(ep, MemoryL2EpisodeSettings()) is False
 
 
 def test_standout_gate_rejects_sparse_mid_duration_episode():
     ep = _episode(source_event_count=10, time_start=0.0, time_end=30 * 60.0)
-    assert _passes_standout_gate(ep) is False
+    assert _passes_standout_gate(ep, MemoryL2EpisodeSettings()) is False
 
 
 def test_standout_gate_accepts_dense_short_episode():
     ep = _episode(source_event_count=24, time_start=0.0, time_end=15 * 60.0)
-    assert _passes_standout_gate(ep) is True
+    assert _passes_standout_gate(ep, MemoryL2EpisodeSettings()) is True
 
 
 def test_standout_gate_rejects_thin_entities():
     ep = _episode(primary_entity_ids=["only_one"])
-    assert _passes_standout_gate(ep) is False
+    assert _passes_standout_gate(ep, MemoryL2EpisodeSettings()) is False
 
 
 def test_standout_gate_handles_missing_fields():
     # Should not crash on missing or wrongly-typed fields
-    assert _passes_standout_gate({}) is False
-    assert _passes_standout_gate({"source_event_count": None}) is False
+    assert _passes_standout_gate({}, MemoryL2EpisodeSettings()) is False
+    assert _passes_standout_gate({"source_event_count": None}, MemoryL2EpisodeSettings()) is False
     assert _passes_standout_gate({
         "source_event_count": 99,
         "time_start": None,
         "time_end": None,
         "primary_entity_ids": "not-a-list",
-    }) is False
+    }, MemoryL2EpisodeSettings()) is False
 
 
 # ─── consolidate_episodes integration ────────────────────────────────
@@ -115,7 +114,7 @@ async def test_consolidate_promotes_and_marks_standout():
         ),
         _episode(
             episode_id="ep-thin",
-            source_event_count=4,  # below STANDOUT_MIN_EVENTS but above MIN_EVENTS_TO_PROMOTE (3)
+            source_event_count=4,  # enough events for promotion, below the standout threshold
             time_start=now - 7200,
             time_end=now - 3600,
             primary_entity_ids=["a"],
@@ -183,7 +182,7 @@ async def test_consolidate_exposes_promoted_ids_real_store(tmp_path):
         source_event_count=10,
     )
 
-    # Backdate the mature candidate so it clears MIN_AGE_TO_PROMOTE (created_at is
+    # Backdate the mature candidate so it clears the minimum age (created_at is
     # not an updatable field via the store API).
     conn = sqlite3.connect(db_path)
     conn.execute(

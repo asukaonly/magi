@@ -9,23 +9,8 @@ from magi.memory.l2.entities.maintenance import (
     L2EntityMaintenance,
     L2MaintenanceLifecycle,
 )
-from magi.memory.l2.episode_formation import (
-    MERGE_GAP_FACTOR,
-    MIN_ENTITY_OVERLAP_FOR_MERGE,
-    MIN_EVENTS_TO_PROMOTE,
-    STANDOUT_DENSE_EVENT_COUNT,
-    STANDOUT_MIN_DISTINCT_ENTITIES,
-    STANDOUT_MIN_DURATION_SECONDS,
-    STANDOUT_MIN_EVENTS,
-    StandoutGate,
-    _passes_standout_gate,
-)
+from magi.memory.l2.episode_formation import consolidate_episodes
 from magi.memory.l2.storage.utils import (
-    CONFIDENCE_ACCUMULATION_CAP,
-    MAX_EVIDENCE_EVENT_IDS,
-    MOOD_TRAJECTORY_LIMIT,
-    SINGLE_EVENT_CONFIDENCE_CAP,
-    SNAPSHOT_HISTORY_LIMIT,
     confidence_accumulation_cap,
     max_evidence_event_ids,
     mood_trajectory_limit,
@@ -178,36 +163,27 @@ async def test_maintenance_lifecycle_settings_change_persisted_selection(
     assert (stats.expired_assertions, stats.edges_archived) == ((2, 1) if overridden else (0, 0))
 
 
-def test_l2_limits_config_defaults_match_module_constants():
-    """Guard against drift between config defaults and the module fallback constants."""
-    limits = AppConfig().agent.memory.l2.limits
-
-    assert limits.snapshot_history_limit == SNAPSHOT_HISTORY_LIMIT
-    assert limits.mood_trajectory_limit == MOOD_TRAJECTORY_LIMIT
-    assert limits.max_evidence_event_ids == MAX_EVIDENCE_EVENT_IDS
-
-
-def test_l2_confidence_config_defaults_match_module_constants():
-    confidence = AppConfig().agent.memory.l2.confidence
-
-    assert confidence.accumulation_cap == CONFIDENCE_ACCUMULATION_CAP
-    assert confidence.single_event_cap == SINGLE_EVENT_CONFIDENCE_CAP
+def test_l2_config_uses_canonical_defaults_on_first_run():
+    assert snapshot_history_limit() == 5
+    assert mood_trajectory_limit() == 20
+    assert max_evidence_event_ids() == 50
+    assert confidence_accumulation_cap() == 0.99
+    assert single_event_confidence_cap() == 0.3
 
 
-def test_l2_limit_accessors_fall_back_when_config_unavailable(monkeypatch):
-    """The user-facing guarantee: defaults still apply when no config resolves."""
+@pytest.mark.parametrize("limit", [
+    snapshot_history_limit, mood_trajectory_limit, max_evidence_event_ids,
+    confidence_accumulation_cap, single_event_confidence_cap,
+])
+def test_invalid_l2_config_cannot_silently_change_limits(monkeypatch, limit):
     import magi.config
 
-    def _boom() -> object:
-        raise RuntimeError("no config bound")
+    def unavailable():
+        raise ValueError("Invalid policy")
 
-    monkeypatch.setattr(magi.config, "get_config", _boom)
-
-    assert snapshot_history_limit() == SNAPSHOT_HISTORY_LIMIT
-    assert mood_trajectory_limit() == MOOD_TRAJECTORY_LIMIT
-    assert max_evidence_event_ids() == MAX_EVIDENCE_EVENT_IDS
-    assert confidence_accumulation_cap() == CONFIDENCE_ACCUMULATION_CAP
-    assert single_event_confidence_cap() == SINGLE_EVENT_CONFIDENCE_CAP
+    monkeypatch.setattr(magi.config, "get_config", unavailable)
+    with pytest.raises(ValueError, match="Invalid policy"):
+        limit()
 
 
 def test_l2_limit_accessors_read_config_overrides(monkeypatch):
@@ -240,59 +216,31 @@ def test_accumulate_confidence_honors_configured_cap(monkeypatch):
     assert accumulate_confidence(0.9, 0.9) == 0.5
 
 
-def test_l2_episode_config_defaults_match_module_constants():
-    episode = AppConfig().agent.memory.l2.episode
+async def test_consolidation_uses_overrides_for_both_promotion_and_standout(tmp_path, monkeypatch):
+    import magi.config
+    from magi.memory.l2.store import L2CognitionStore
 
-    assert episode.min_events_to_promote == MIN_EVENTS_TO_PROMOTE
-    assert episode.merge_gap_factor == MERGE_GAP_FACTOR
-    assert episode.min_entity_overlap_for_merge == MIN_ENTITY_OVERLAP_FOR_MERGE
-    assert episode.standout_min_events == STANDOUT_MIN_EVENTS
-    assert episode.standout_min_duration_seconds == STANDOUT_MIN_DURATION_SECONDS
-    assert episode.standout_dense_event_count == STANDOUT_DENSE_EVENT_COUNT
-    assert episode.standout_min_distinct_entities == STANDOUT_MIN_DISTINCT_ENTITIES
-
-    gate = StandoutGate()
-    assert (
-        gate.min_events,
-        gate.min_duration_seconds,
-        gate.dense_event_count,
-        gate.min_distinct_entities,
-    ) == (
-        episode.standout_min_events,
-        episode.standout_min_duration_seconds,
-        episode.standout_dense_event_count,
-        episode.standout_min_distinct_entities,
+    path = str(tmp_path / "episodes.db")
+    store = L2CognitionStore(db_path=path)
+    await store.initialize()
+    await store.create_episode(
+        episode_id="ep-1", episode_type="activity", source_event_count=2,
+        time_start=0.0, time_end=3600.0, primary_entity_ids=["a", "b"],
     )
-
-
-def test_standout_gate_from_config_falls_back_without_config(monkeypatch):
-    import magi.config
-
-    def _boom() -> object:
-        raise RuntimeError("no config bound")
-
-    monkeypatch.setattr(magi.config, "get_config", _boom)
-
-    assert StandoutGate.from_config() == StandoutGate()
-
-
-def test_standout_gate_from_config_reads_override(monkeypatch):
-    import magi.config
-
+    await store.add_episode_events(episode_id="ep-1", event_ids=["e1", "e2"])
     cfg = AppConfig()
-    cfg.agent.memory.l2.episode.standout_min_events = 2
     monkeypatch.setattr(magi.config, "get_config", lambda: cfg)
-
-    gate = StandoutGate.from_config()
-    assert gate.min_events == 2
-    # A 2-event, rich-enough episode now passes the lowered gate.
-    episode = {
-        "source_event_count": 2,
-        "time_start": 0.0,
-        "time_end": 60 * 60.0,
-        "primary_entity_ids": ["a", "b"],
-    }
-    assert _passes_standout_gate(episode, gate) is True
+    assert (await consolidate_episodes(store)).promoted == 0
+    cfg.agent.memory.l2.episode = memory_models.MemoryL2EpisodeSettings(
+        min_events_to_promote=2, min_age_to_promote_seconds=0, standout_min_events=2,
+    )
+    stats = await consolidate_episodes(store)
+    assert stats.promoted == stats.standouts == 1
+    reopened = L2CognitionStore(db_path=path)
+    await reopened.initialize()
+    row = await reopened.get_episode(episode_id="ep-1")
+    assert row["status"] == "active"
+    assert row["magi_standout"] is True
 
 
 def test_l2_settings_exclude_automatic_experience_promotion():

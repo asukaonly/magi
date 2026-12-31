@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Protocol
 
-from ...storage.utils import MAX_EVIDENCE_EVENT_IDS, max_evidence_event_ids
+from ...storage.utils import max_evidence_event_ids
 
 
 def _merge_evidence_json(a: str, b: str, *, max_items: int | None = None) -> str:
@@ -56,7 +56,6 @@ class L2EntityGhostHostMixin:
 
 
 __all__ = [
-    "MAX_EVIDENCE_EVENT_IDS",
     "L2EntityGhostHostMixin",
     "_CatalogMaintenanceHostProtocol",
     "_CatalogMaintenanceStatsProtocol",

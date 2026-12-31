@@ -172,12 +172,7 @@ class MemoryL2LifecycleSettings(BaseModel):
 
 
 class MemoryL2LimitsSettings(BaseModel):
-    """Retention/capacity caps for L2 cognition artifacts.
-
-    These previously lived as hardcoded module constants. Defaults preserve the
-    prior runtime behavior; the runtime reads them through config-aware accessors
-    that fall back to the same defaults when no config is bound.
-    """
+    """Retention/capacity caps for L2 cognition artifacts."""
 
     snapshot_history_limit: int = Field(
         default=5,
@@ -197,12 +192,7 @@ class MemoryL2LimitsSettings(BaseModel):
 
 
 class MemoryL2ConfidenceSettings(BaseModel):
-    """Confidence policy for L2 extraction and evidence accumulation.
-
-    These previously lived as inline magic numbers. Defaults preserve the prior
-    runtime behavior; the runtime reads them through config-aware accessors that
-    fall back to the same defaults when no config is bound.
-    """
+    """Confidence policy for L2 extraction and evidence accumulation."""
 
     accumulation_cap: float = Field(
         default=0.99,
@@ -219,12 +209,7 @@ class MemoryL2ConfidenceSettings(BaseModel):
 
 
 class MemoryL2EpisodeSettings(BaseModel):
-    """Episode formation, promotion, merge, and standout-gate thresholds.
-
-    These previously lived as hardcoded module constants. Defaults preserve the
-    prior runtime behavior; the runtime reads them through config-aware accessors
-    that fall back to the same defaults when no config is bound.
-    """
+    """Episode formation, promotion, merge, and standout-gate thresholds."""
 
     min_events_to_promote: int = Field(
         default=3,
@@ -270,15 +255,7 @@ class MemoryL2EpisodeSettings(BaseModel):
 
 
 class MemoryL2AssertionSettings(BaseModel):
-    """Assertion confidence curve, graduation gates, and state-family decay TTLs.
-
-    Only the legitimate tuning knobs are surfaced: the evidence->confidence curve,
-    the evidence/time gates that graduate an assertion tentative -> corroborated ->
-    stable, the state confidence floors/ceilings, and the fast-decay TTLs for
-    volatile state families. These previously lived as inline magic numbers;
-    defaults preserve prior behavior and the runtime reads them through
-    config-aware accessors that fall back when no config is bound.
-    """
+    """Assertion confidence curve, graduation gates, and state-family decay TTLs."""
 
     confidence_base: float = Field(
         default=0.3,

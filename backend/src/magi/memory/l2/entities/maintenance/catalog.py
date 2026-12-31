@@ -11,7 +11,6 @@ from .....core.sqlite import sqlite_connection_async
 from ...assertions.assertion_rekey_coordinator import AssertionEntityRekeyCoordinator
 from ..identity_repository import has_identity_governance
 from .ghosts import (
-    MAX_EVIDENCE_EVENT_IDS,
     L2EntityGhostMaintenanceMixin,
     _CatalogMaintenanceHostProtocol,
     _CatalogMaintenanceStatsProtocol,
@@ -40,7 +39,7 @@ class L2EntityCatalogMaintenanceMixin(L2EntityGhostMaintenanceMixin):
 
         for name, ids in groups:
             stats.identity_review_candidates.append({"name": name, "entity_ids": json.loads(ids)})
-        stats.fragment_groups_processed += len(groups)
+            stats.fragment_groups_processed += 1
 
     async def _merge_entity_into(
         self,
@@ -443,7 +442,6 @@ class L2EntityCatalogMaintenanceMixin(L2EntityGhostMaintenanceMixin):
 
 
 __all__ = [
-    "MAX_EVIDENCE_EVENT_IDS",
     "L2EntityCatalogMaintenanceMixin",
     "_CatalogMaintenanceHostProtocol",
     "_CatalogMaintenanceStatsProtocol",

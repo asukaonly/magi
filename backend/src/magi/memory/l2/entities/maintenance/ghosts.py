@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .ghosts_common import (
-    MAX_EVIDENCE_EVENT_IDS,
     _CatalogMaintenanceHostProtocol,
     _CatalogMaintenanceStatsProtocol,
     _merge_evidence_json,
@@ -20,7 +19,6 @@ class L2EntityGhostMaintenanceMixin(
 
 
 __all__ = [
-    "MAX_EVIDENCE_EVENT_IDS",
     "L2EntityGhostMaintenanceMixin",
     "_CatalogMaintenanceHostProtocol",
     "_CatalogMaintenanceStatsProtocol",
