@@ -301,6 +301,48 @@ def test_drafting_does_not_discard_a_separate_reminder():
     assert receipt_gap(query, "已设好提醒。", []) == "unconfirmed"
 
 
+@pytest.mark.parametrize(("text", "kind", "target"), [
+    ("给我写一封邮件，然后保存到“draft.txt”。", "save", "draft.txt"),
+    ("帮我起草一封邮件，读取“agenda.txt”。", "file", "agenda.txt"),
+    ('Draft a message. Read "agenda.txt".', "file", "agenda.txt"),
+    ("请翻译“上海”。再打开 report.txt。", "file", "report.txt"),
+    ('Could you write "ok" to out.txt?', "save", "out.txt"),
+    ("可以帮我写入“report.txt”内容为“ok”", "save", "report.txt"),
+])
+def test_independent_file_operand_survives_drafting(text, kind, target):
+    assert [(g.kind, g.target) for g in requested_actions(text)] == [(kind, target)]
+    assert receipt_gap(text, "Done.", [])
+
+
+@pytest.mark.parametrize("text", [
+    "写封短信。然后不用发给小王。",
+    "给我写一封邮件，接着不要发给小王。",
+    "帮我写一段话。暂时不要发给小王。",
+    "暂时不要发给小王。",
+])
+def test_withdrawal_never_requests_delivery(text):
+    actions = RunInstructions(text).actions
+    assert not actions.required
+    assert [(g.kind, g.target) for g in actions.forbidden] == [("send", "小王")]
+
+
+@pytest.mark.parametrize("text", [
+    "过五分钟提醒我查一下谁要来",
+    "请过5分钟提醒我问谁去取快递",
+    "过5分钟提醒我去看他交了什么",
+])
+def test_question_inside_reminder_is_future_work(text):
+    goal, = requested_actions(text)
+    assert goal.kind == "reminder" and goal.calendar.durations == (300,)
+    assert receipt_gap(text, "已设好。", []) == "unconfirmed"
+
+
+def test_new_task_and_historical_question_have_distinct_scopes():
+    goal, = requested_actions("新建任务：看看是谁发了文件")
+    assert goal.kind == "task" and goal.operation == "create"
+    assert not requested_actions("创建了什么任务？")
+
+
 def test_quoted_recipient_in_draft_content_cannot_replace_the_requested_target():
     query = "写封邮件，再发给张三“办好，发给小王”。"
     assert [goal.target for goal in requested_actions(query)] == ["张三"]
@@ -958,6 +1000,8 @@ def test_english_calendar_details_preserve_prepositions_in_the_subject(sentence)
     "我上次读取文件 A.txt 的时间是什么时候？",
     "What file did I save to A.txt yesterday?",
     "When did I open the file A.txt?",
+    "Hi, when did I open report.txt?",
+    "Just checking, what did I save in out.txt?",
 ])
 def test_historical_predicates_never_create_new_obligations(text):
     assert not requested_actions(text)

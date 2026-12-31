@@ -35,16 +35,14 @@ _DISPATCH = re.compile(
     r"|\b(?:and|then)\s+(?=send\b)", re.I,
 )
 _COPY_MODIFIER = re.compile(r"(?:能|可|可以|适合|方便|让我|供我|由我|我自己)\s*$")
-_DECLINE = r"(?:不(?:需)?要|不用|无需|别)"
 _NOT_DISPATCH = re.compile(
     r"^(?:再|然后)?(?:由我|我(?:自己|来)?|留给我)(?:再|自己|来|直接)*(?:发给|发送)"
-    rf"|^(?:先|暂时)?{_DECLINE}(?:真的|直接)?发"
     r"|^(?:能|可以|适合)(?:直接)?发给[^。！？]{1,32}的[那这]?(?:种|话)?$"
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
 _NEGATED_REQUEST = re.compile(
-    rf"(?:但|并|先|也|还是|现在|那|(?:and|but|then)\s+)?(?:请你?|please\s+)?"
-    rf"(?:{_DECLINE}|do not |don['’]t |no need to )", re.I,
+    r"(?:但|并|先|暂时|也|还是|现在|那|(?:and|but|then)\s+)?(?:请你?|please\s+)?"
+    r"(?:不(?:需)?要|不用|无需|别|do not |don['’]t |no need to )", re.I,
 )
 _CLAUSE_BREAK = re.compile(
     r"[\n。；;!?！？]|(?<!\.)\.\s+"
@@ -194,23 +192,11 @@ def _phrases(clause: str) -> Iterator[_Phrase]:
         yield _Phrase(verb.kind, part, targets)
 
 
-def _action_clauses(text: str) -> Iterator[str]:
-    """Preserve commands outside the message, including a later explicit send."""
-    # Split outside quoted payloads while binding targets to the original text.
+def _outside_draft(text: str) -> Iterator[str]:
+    """Leave quoted operands intact for the same command parser used outside drafts."""
     masked = mask_quoted(text)
     if not _MESSAGE_DRAFT.search(masked):
-        if not _draft(text):
-            start = 0
-            for separator in _CLAUSE_BREAK.finditer(masked):
-                if separator["join"]:
-                    before = masked[start:separator.start()]
-                    if not before.endswith("\ufffc"):
-                        head = next((v for v in _predicates(before) if v.kind in {"reminder", "task"}), None)
-                        if not head or not without_calendar(before[head.end:]).strip():
-                            continue
-                yield text[start:separator.start()]
-                start = separator.end()
-            yield text[start:]
+        yield text
         return
     for match in re.finditer(r"(?:[^，,。；;!?！？\n.]|\.(?!\s|$))+", masked):
         start = match.start()
@@ -224,11 +210,24 @@ def _action_clauses(text: str) -> Iterator[str]:
             if dispatch is None:
                 continue
             start += dispatch.end()
-        elif not _NEGATED_REQUEST.match(match[0].strip()) and (
-            _NOT_DISPATCH.search(match[0].strip()) or not any(_phrases(match[0].strip()))
-        ):
+        elif _NOT_DISPATCH.match(match[0].strip()):
             continue
         yield text[start:match.end()]
+
+
+def _action_clauses(text: str) -> Iterator[str]:
+    for command in _outside_draft(text):
+        masked = mask_quoted(command)
+        start = 0
+        for separator in _CLAUSE_BREAK.finditer(masked):
+            before = masked[start:separator.start()]
+            if separator["join"] and before.strip() and not before.endswith("\ufffc"):
+                head = next((v for v in _predicates(before) if v.kind in {"reminder", "task"}), None)
+                if not head or not without_calendar(before[head.end:]).strip():
+                    continue
+            yield command[start:separator.start()]
+            start = separator.end()
+        yield command[start:]
 
 
 _BARE_ACTION: dict[str, Action] = {
@@ -240,12 +239,13 @@ _BARE_ACTION: dict[str, Action] = {
 
 
 def _draft(text: str) -> bool:
-    start = text.strip()[:160]
-    if re.match(
-        r"^(?:请|帮我|给我|麻烦你|please )*(?:写(?:入|到)|write\b)", start, re.I,
-    ) and any(phrase.kind == "save" for phrase in _phrases(text)):
-        return False
-    return bool(_DRAFT.search(start) or quoted_literal(text.strip()))
+    text = text.strip()
+    if not (head := _DRAFT.match(text)):
+        return quoted_literal(text)
+    # A leading "write" can govern a real destination. Use the same
+    # predicate and object as dispatch instead of matching another prefix.
+    verb = _REQUESTS["save"].search(text)
+    return not (verb and verb.start() < head.end() and any(p.kind == "save" for p in _phrases(text)))
 
 
 _CORRECTION = re.compile(
@@ -283,33 +283,42 @@ _QUESTION_ROLE = re.compile(r"谁|哪位|哪天|什么|何时|为何")
 _COMPLETED_ASPECT = re.compile(r"了|过")
 
 
+def _current_scope(clause: str) -> str:
+    """Separate the current command from the activity delegated to the future."""
+    for verb in _predicates(clause):
+        head, rest = clause[:verb.end], clause[verb.end:]
+        if verb.kind == "reminder" and head.endswith("提醒我"):
+            return head
+        if verb.creates_task(clause) or (verb.kind == "reminder" and head.lower().endswith("remind me")):
+            body = rest.lstrip()
+            if body.startswith((":", "：")) and not body[1:].lstrip().lower().startswith(("标题", "title")):
+                return head
+            return head + rest.lower().partition(" to ")[0]
+    return clause
+
+
 def _current_instruction(clause: str) -> str:
     """Separate a reported action from any current instruction about its result."""
     outside = mask_quoted(clause)
-    if not (_PAST_ATTRIBUTE.search(outside) or _QUESTION_ROLE.search(outside) or _PAST_EN.match(outside)):
-        return clause
-    verbs = [verb.start for verb in _predicates(outside)]
     spans: list[tuple[int, int]] = []
     for part in re.finditer(r"[^，,]+", outside):
         if _PAST_EN.match(part[0]):
             spans.append(part.span())
             continue
-        # A question about a completed event cannot create a fresh effect.
-        # Only remove the question through its last predicate marker.
-        role = _QUESTION_ROLE.search(outside, *part.span())
-        aspect = _COMPLETED_ASPECT.search(outside, *part.span())
+        # An activity may itself ask about a past event. Only the current
+        # action can be reported speech, never its future payload.
+        role = _QUESTION_ROLE.search(part[0])
+        aspect = _COMPLETED_ASPECT.search(part[0]) if role else None
         if role and aspect:
             end = max(role.end(), aspect.end())
-            if any(part.start() <= pos < end for pos in verbs):
-                spans.append((part.start(), end))
+            scope = _current_scope(part[0])
+            if end <= len(scope) and any(verb.start < end for verb in _predicates(scope)):
+                spans.append((part.start(), part.start() + end))
                 continue
-        # In a modifier, neither the old action nor its recipient is a
-        # current command. Keep the outer predicate, including a prohibition.
+        # Keep the outer predicate, including a prohibition.
         for attribute in _PAST_ATTRIBUTE.finditer(outside, *part.span()):
-            if any(attribute.start() <= pos < attribute.end() for pos in verbs):
+            if any(_predicates(attribute[0])):
                 spans.append(attribute.span())
-    if not spans:
-        return clause
     pieces = []
     start = 0
     for left, right in spans:
@@ -428,19 +437,7 @@ def action_requirements(text: str) -> ActionRequirements:
 
 def action_conditions(text: str) -> str:
     """Exclude quoted and future work from prerequisites for every tool in this revision."""
-    def current(clause: str) -> str:
-        for verb in _predicates(clause):
-            head, rest = clause[:verb.end], clause[verb.end:]
-            if verb.kind == "reminder" and head.endswith("提醒我"):
-                return head
-            if verb.creates_task(clause) or (verb.kind == "reminder" and head.lower().endswith("remind me")):
-                body = rest.lstrip()
-                if body.startswith((":", "：")) and not body[1:].lstrip().lower().startswith(("标题", "title")):
-                    return head
-                return head + rest.lower().partition(" to ")[0]
-        return clause
-
-    return "".join(current(part) for part in re.split(r"([，,。；;！？!?\n.])", instruction_text(text)))
+    return "".join(_current_scope(part) for part in re.split(r"([，,。；;！？!?\n.])", instruction_text(text)))
 
 
 def requested_actions(text: str) -> tuple[ActionGoal, ...]:

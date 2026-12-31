@@ -1466,7 +1466,11 @@ For direct file reads and saves, personal-task changes, reminders and sends,
 the host holds the reply until it has checked each requested action separately.
 Match a reminder request at its instruction boundary, preserving offsets when
 masking times. A report that somebody reminded the user creates no obligation.
-Each independent prohibition also withdraws its own earlier request.
+Identify the current action before interpreting a historical question. A
+question inside a future activity does not turn that request into a past
+event. Independent commands outside a draft use the same literal operands
+and withdrawals as standalone commands. Each independent prohibition also
+withdraws its own earlier request.
 Concrete paths, recipients, task IDs and requested status, quoted content and
 explicit titles, weekdays, calendar dates, elapsed durations, clocks and
 zones must match current-run evidence. Vague times cannot certify a precise
