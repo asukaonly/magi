@@ -23,7 +23,13 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
     runtime_paths_with_schema, monkeypatch
 ):
     import asyncio
-    from types import SimpleNamespace
+    from _shared.chat_handler import assembled_prompt, chat_context, chat_dependencies
+    from magi.agent.task_agents.common import CapabilitySelection, UserMessagePayload
+    from magi.agent.task_agents.handlers.contracts import ChatExecutionRequest
+    from magi.agent.task_agents.handlers.handlers import AgentRunHandler
+    from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+    from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
+    from magi.context.contracts import PromptPackage
     import magi.bootstrap.background_tasks as bootstrap
     from magi.agent.run_triggers import build_user_message_trigger
     from magi.agent.task_agents.handlers.run_contracts import AgentRun
@@ -60,6 +66,9 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
         run_plan_store=ControlSessionStore(),
         settings=BackgroundTasksSettings(max_concurrent=3),
     )
+    deps = chat_dependencies()
+    deps.context_service.build_prompt_package.return_value = PromptPackage(assembled_prompt(), SYSTEM_PROMPT_CACHE_BOUNDARY)
+    handler = AgentRunHandler(deps)
     await wiring.manager.start()
     ids = []
     try:
@@ -71,7 +80,7 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
                 requires_authorization=False, allow_memory_lookup=True,
                 run_id=f"run-{index}",
                 messages=[{"role": "user", "content": f"goal-{index}"}],
-                effective_system_prompt="system",
+                effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
                 iteration=1,
                 reasoning_policy=policy,
                 reasoning_state=ReasoningState.start(policy),
@@ -79,18 +88,16 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
             trigger = build_user_message_trigger(
                 source="api", requester="owner", content=f"goal-{index}", turn_id=f"turn-{index}",
             )
-            request = SimpleNamespace(
-                mode=None,
-                admission=None,
-                capabilities=SimpleNamespace(tools=[]),
-                context=SimpleNamespace(
-                    active_run=AgentRun("session", checkpoint.run_id, root_turn_id=checkpoint.turn_id, trigger=trigger),
-                    user_id="owner",
-                    session_id="session",
-                    latest_user_message=f"goal-{index}",
-                    latest_payload=SimpleNamespace(turn_id=f"turn-{index}"),
-                ),
+            context = chat_context(
+                UserMessagePayload("owner", "session", f"goal-{index}", turn_id=checkpoint.turn_id),
+                active_run=AgentRun("session", checkpoint.run_id, root_turn_id=checkpoint.turn_id, trigger=trigger),
             )
+            request = await handler.build_request(ChatExecutionRequest(
+                mode=None,
+                context=context,
+                admission=ChatTurnAdmissionService().resolve(context),
+                capabilities=CapabilitySelection(),
+            ))
             result = await wiring.launch_service.enqueue_from_request(
                 request,
                 trigger=trigger, checkpoint=checkpoint, cancel_token=null_cancel_token(),
@@ -103,14 +110,8 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
         assert [row.spec.goal for row in rows] == [f"goal-{i}" for i in range(4)]
         release.set()
 
-        async def wait_completed():
-            while True:
-                rows = [await wiring.store.get_task(task_id) for task_id in ids]
-                if all(row.status.value == "succeeded" for row in rows):
-                    return rows
-                await asyncio.sleep(0.005)
-
-        rows = await asyncio.wait_for(wait_completed(), 3)
+        rows = await asyncio.gather(*(wiring.manager.await_terminal(task_id, timeout_seconds=3) for task_id in ids))
+        assert all(row and row.status.value == "succeeded" for row in rows)
         assert peak == 3
         assert set(seen) == set(ids)
         assert [row.summary for row in rows] == [f"goal-{i}" for i in range(4)]
