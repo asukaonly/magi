@@ -17,14 +17,12 @@ from .assets import TimelineAssets
 from ..memory.manual_entries.asset_ports import ImageAssetRepository, asset_io
 from ..memory.personal_history import PersonalHistory
 from ..memory.sealed_originals import seal_state
-from .contracts import TimelineEvent
 from .device_reads import readable_episodes
 from .cover_preferences import (
     TIMELINE_COVER_ASSET_SOURCES,
     TimelineCoverAssetSource,
     TimelineCoverPreference, TimelineCoverRepository,
 )
-from .insight_pipeline import TimelineInsightPipeline
 from .viewport_builder import TimelineViewportBuilder
 
 _WEEKDAY_LABELS_ZH = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -97,7 +95,6 @@ class TimelineService:
             uploads=manual_entry_asset_store, references=getattr(unified_memory, "asset_references", None),
             covers=cover_repository, sources=source_objects,
         )
-        self._insight_pipeline = TimelineInsightPipeline(unified_memory)
         self._viewport_builder = TimelineViewportBuilder(
             l1_store=getattr(unified_memory, "l1", None),
             l2_store=getattr(unified_memory, "l2", None),
@@ -114,27 +111,6 @@ class TimelineService:
     async def _restricted(self, client_id: str) -> bool:
         return client_id != "local-owner" or (await seal_state(self._unified_memory))[1]
 
-    async def upsert_event(
-        self,
-        event: TimelineEvent,
-        *,
-        relation_candidates: Optional[list[dict]] = None,
-        allowed_edge_whitelist: Optional[list[str]] = None,
-    ) -> str:
-        # Source outputs are already persisted into L1 by SourceIngestionGateway.
-        # Re-ingesting them here would create a second derived memory record and
-        # enqueue duplicate L2 work for the same source item.
-        event.processing_status["stored"] = True
-        if relation_candidates:
-            persisted = await self._insight_pipeline.process_event(
-                event,
-                relation_candidates,
-                allowed_edge_whitelist or [],
-            )
-            event.processing_status["analyzed"] = True
-            event.processing_status["persisted_relations"] = len(persisted)
-        return event.event_id
-
     async def get_viewport(
         self,
         *,
@@ -146,7 +122,8 @@ class TimelineService:
         focus: str = "self",
         locale: str = "en",
         client_id: str = "local-owner",
-    ) -> dict:
+    ) -> dict[str, Any]:
+        viewport: dict[str, Any]
         with self._read_batch():
             viewport, preference = await asyncio.gather(
                 self._viewport_builder.build_viewport(

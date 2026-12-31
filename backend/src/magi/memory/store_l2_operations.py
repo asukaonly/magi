@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Mapping, Optional
-
-from magi.identity.defaults import CANONICAL_LOCAL_USER
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..core.sqlite import sqlite_connection_async
 
@@ -12,16 +10,6 @@ if TYPE_CHECKING:
     from .l2.entities.catalog import L2EntityCatalog
     from .l2.pipeline.runtime import L2Pipeline
     from .l2.store import L2CognitionStore
-
-_CANONICAL_SELF_ENTITY_ID = f"user:{CANONICAL_LOCAL_USER}"
-
-
-def _canonicalize_user_entity_ref(value: Any) -> str:
-    text = str(value or "").strip()
-    if text == "user:self":
-        return _CANONICAL_SELF_ENTITY_ID
-    return text
-
 
 class UnifiedMemoryL2OperationsMixin:
     """Coordinate pending projections, failure recovery, and graph writes."""
@@ -98,89 +86,6 @@ class UnifiedMemoryL2OperationsMixin:
             if not session_id or self.l2_pipeline is None:
                 return []
             return await self.l2_pipeline.flush_session(session_id)
-
-    async def upsert_user_graph_edge(
-        self,
-        *,
-        subject_id: str,
-        subject_type: str,
-        predicate: str,
-        object_id: str,
-        object_type: str,
-        fact_kind: str | None = None,
-        evidence_event_ids: list[str],
-        confidence: float,
-        observed_at: float,
-        source_type: str,
-        subject_attributes: Optional[Dict[str, Any]] = None,
-        object_attributes: Optional[Dict[str, Any]] = None,
-        expected_epoch: int | None = None,
-    ) -> bool:
-        """Write a knowledge-graph edge through the unified cognition store."""
-        captured_epoch = (
-            int(self.memory_operation_epoch())  # type: ignore[attr-defined]
-            if expected_epoch is None
-            else int(expected_epoch)
-        )
-        async with self.memory_operation_guard():  # type: ignore[attr-defined]
-            if captured_epoch != int(self.memory_operation_epoch()):  # type: ignore[attr-defined]
-                return False
-            _ = subject_attributes
-            _ = object_attributes
-            if self.l2 is None:
-                return False
-            await self.l2.upsert_knowledge_edge(
-                subject_id=_canonicalize_user_entity_ref(subject_id),
-                subject_type=subject_type,
-                predicate=predicate,
-                object_id=_canonicalize_user_entity_ref(object_id),
-                object_type=object_type,
-                fact_kind=fact_kind,
-                evidence_event_ids=evidence_event_ids,
-                confidence=confidence,
-                observed_at=observed_at,
-                source_type=source_type,
-            )
-            return True
-
-    async def upsert_user_graph_edges(
-        self,
-        edges: Iterable[Mapping[str, Any]],
-        *,
-        expected_epoch: int | None = None,
-    ) -> list[str]:
-        """Write multiple knowledge-graph edges through one cognition-store batch."""
-        captured_epoch = (
-            int(self.memory_operation_epoch())  # type: ignore[attr-defined]
-            if expected_epoch is None
-            else int(expected_epoch)
-        )
-        async with self.memory_operation_guard():  # type: ignore[attr-defined]
-            if captured_epoch != int(self.memory_operation_epoch()):  # type: ignore[attr-defined]
-                return []
-            if self.l2 is None:
-                return []
-
-            edge_writes = [
-                {
-                    "subject_id": _canonicalize_user_entity_ref(edge["subject_id"]),
-                    "subject_type": str(edge["subject_type"]),
-                    "predicate": str(edge["predicate"]),
-                    "object_id": _canonicalize_user_entity_ref(edge["object_id"]),
-                    "object_type": str(edge["object_type"]),
-                    "fact_kind": edge.get("fact_kind"),
-                    "evidence_event_ids": [
-                        str(item) for item in edge.get("evidence_event_ids", [])
-                    ],
-                    "confidence": float(edge["confidence"]),
-                    "observed_at": float(edge["observed_at"]),
-                    "source_type": str(edge["source_type"]),
-                }
-                for edge in edges
-            ]
-            if not edge_writes:
-                return []
-            return await self.l2.upsert_knowledge_edges(edge_writes)
 
 
 __all__ = ["UnifiedMemoryL2OperationsMixin"]

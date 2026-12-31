@@ -7,7 +7,6 @@ import pytest
 from magi.memory.history_index import HistoryIndex
 from magi.memory.operation_barrier import AsyncOperationBarrier
 from magi.memory.store_ingestion import MemoryIngestionMixin
-from magi.memory.store_l2_operations import UnifiedMemoryL2OperationsMixin
 from magi.memory.store_lifecycle import UnifiedMemoryLifecycleMixin
 
 
@@ -293,53 +292,3 @@ async def test_direct_ingest_captures_epoch_before_waiting_for_clear() -> None:
 
     await host.ingest_event(occurrence("new"))
     assert host.written == ["new"]
-
-
-@pytest.mark.asyncio
-async def test_direct_graph_upsert_captures_epoch_before_waiting_for_clear() -> None:
-    class L2Store:
-        def __init__(self) -> None:
-            self.written: list[str] = []
-
-        async def upsert_knowledge_edges(self, edges):
-            self.written.extend(str(edge["object_id"]) for edge in edges)
-            return [str(edge["object_id"]) for edge in edges]
-
-    class GraphHost(UnifiedMemoryL2OperationsMixin):
-        def __init__(self) -> None:
-            self._barrier = AsyncOperationBarrier()
-            self._clear_epoch = 0
-            self.l2 = L2Store()
-
-        def memory_operation_guard(self):
-            return self._barrier.operation()
-
-        def memory_operation_epoch(self) -> int:
-            return self._clear_epoch
-
-    host = GraphHost()
-    edge = {
-        "subject_id": "user:self",
-        "subject_type": "user",
-        "predicate": "VIEWED",
-        "object_id": "site:old",
-        "object_type": "web_page",
-        "evidence_event_ids": ["event-old"],
-        "confidence": 0.8,
-        "observed_at": 1.0,
-        "source_type": "test",
-    }
-    clear_task, release_blocker = await _start_clear_behind_active_operation(
-        host._barrier,
-        lambda: setattr(host, "_clear_epoch", host._clear_epoch + 1),
-    )
-    write_task = asyncio.create_task(host.upsert_user_graph_edges([edge]))
-    await asyncio.sleep(0)
-    release_blocker.set()
-    await asyncio.gather(clear_task, write_task)
-    assert await write_task == []
-    assert host.l2.written == []
-
-    new_edge = {**edge, "object_id": "site:new", "evidence_event_ids": ["event-new"]}
-    assert await host.upsert_user_graph_edges([new_edge]) == ["site:new"]
-    assert host.l2.written == ["site:new"]

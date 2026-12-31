@@ -505,7 +505,7 @@ Source integrations enrich events before L2 processing:
 
 - Source integrations pass `structured_entity_hints` via `MemoryEvent.metadata_json`
 - Source integrations pass `fact_hints` as the preferred source-owned structured-fact path
-- Legacy `relation_candidates` may still feed older timeline/relation projections, but should not be the primary L2 cognition path for new plugins
+- The host projects `relation_candidates` into structured evidence. Only L2 can publish those relationships after applying the source profile and evidence checks.
 
 Core principle: whoever best understands the raw data produces the high-confidence structural facts. `L2` is responsible for unified integration, conflict handling, persistence, and residual LLM extraction.
 

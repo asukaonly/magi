@@ -266,11 +266,10 @@ The timeline domain is a downstream consumer of source ingestion. It does not ow
 Timeline owns:
 
 - experience discovery, reversible suggestions, selection and confirmation workflows
-- presentation of retained events and the internal `TimelineEvent` model
+- presentation of retained source activity snapshots
 - scale-aware viewport assembly (hour, day, week, month)
 - transient event clustering and episode-backed cluster fallback
 - state band derivation (valence, stress, engagement) from L2/L3 data
-- insight extraction (relation candidates → L2 knowledge graph)
 - context bundle assembly for UI detail panels
 - natural language query interpretation for timeline filtering
 - retention metadata tagging
@@ -278,7 +277,7 @@ Timeline owns:
 Timeline does not own:
 
 - source scheduling or execution (L1/L10)
-- durable memory storage or recall (L7)
+- durable memory storage, relation extraction and recall (L7)
 - chat transcript truth (L14 `chat/`)
 
 ## Data Flow
@@ -315,22 +314,17 @@ POST /timeline/context {event_ids}
 
 ## Core Data Models
 
-### TimelineEvent
-
-Timeline's internal event model carries these fields when a caller supplies an event:
-
-- `event_id`, `source_type`, `source_item_id`
-- `occurred_at`, `captured_at` — when the event happened vs. when it was captured
-- `title`, `summary` — display text
-- `retention_mode` — `retain_raw`, `analyze_only`, or `compressible`
-- `content_blocks` — list of `{kind, value, mime_type}`
-- `entities`, `tags`, `privacy_labels` — semantic annotations
-- `raw_payload_ref` — reference to the original source payload
-- `processing_status`, `provenance` — metadata and audit trail
+### Source activity snapshots
 
 Sources produce `SourceOutput` (L10). The host renders the source text and
 persists its neutral `activity_snapshot` with the L1 event. Timeline uses
 that metadata to present retained events in the viewport.
+
+The source projection records relation candidates as structured evidence
+with the committed L1 event. L2 owns profile checks, projection, promotion
+and withdrawal of the resulting relations. Timeline reads these relations
+through the evidence IDs on visible events. A repeated source delivery
+uses the same revision identity and creates no additional timeline write.
 
 The host projection layer also enforces each source output's
 `timeline_presentation` policy. Default `full` events keep the historical
@@ -807,7 +801,6 @@ day immediately. Its normal refresh loads the new day and notes independently.
 
 Service facade coordinating the domain:
 
-- `upsert_event()` — sends explicitly supplied relation candidates to the insight pipeline with the caller's edge allowlist
 - `get_viewport()` — assembles scale-aware viewport response
 - `get_context_bundle()` — assembles cross-layer detail payload
 
@@ -917,10 +910,6 @@ Parses natural language queries into structured constraints:
 - activity hints: game, coding, chat
 
 Returns `TimelineQueryInterpretation` with residual terms and search filters.
-
-### `insight_pipeline.py` — TimelineInsightPipeline
-
-Extracts user graph relations from timeline events. Normalizes to a whitelisted relation set (LIKES, DISLIKES, CARES_ABOUT, INTERACTED_WITH, VISITED, PURCHASED, VIEWED, CREATED, CAPTURED, OWNS, MENTIONED, RELATED_TO). Writes edges to L2 knowledge graph with evidence provenance.
 
 ### `context_bundle_builder.py` — TimelineContextBundleBuilder
 

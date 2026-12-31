@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, TYPE_CHECKING
 
-from ..awareness.kg_write_queue import KnowledgeGraphWriteQueue
 from ..bootstrap.lifecycle import LifecycleInitDeferred, LifecycleModule
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..config import get_user_preference
@@ -301,33 +300,3 @@ class TimelineSchedulersModule(LifecycleModule):
                     "Failed to unregister contrib %s: %s", type(contrib).__name__, exc
                 )
         self._contribs = []
-
-
-class KGSubscriberModule(LifecycleModule):
-    """Wire KGSubscriber to the runtime event bus."""
-
-    def __init__(self, context: RuntimeBootstrapContext) -> None:
-        super().__init__(
-            name="runtime_kg_subscriber",
-            dependencies=("runtime_message_bus", "runtime_memory"),
-        )
-        self._context = context
-        self._subscriber: Any = None
-
-    async def init(self) -> None:
-        if self._context.runtime_commands.full_clear_recovery_pending:
-            logger.warning("Knowledge graph subscriber held for full-clear recovery")
-            return
-        from .subscribers.kg_subscriber import KGSubscriber
-
-        bus = require_initialized(self._context.message_bus.message_bus, "message bus")
-        unified_memory = require_initialized(self._context.memory.unified_memory, "unified memory")
-        writer = KnowledgeGraphWriteQueue(unified_memory=unified_memory)
-        self._subscriber = KGSubscriber(event_bus=bus, kg_writer=writer)
-        await self._subscriber.start()
-        logger.info("KGSubscriber started")
-
-    async def shutdown(self) -> None:
-        if self._subscriber is not None:
-            await self._subscriber.stop()
-            self._subscriber = None

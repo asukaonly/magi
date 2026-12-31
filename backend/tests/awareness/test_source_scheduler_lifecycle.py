@@ -42,9 +42,6 @@ class _FakeUnifiedMemory:
     async def ingest_event(self, event_dict):
         pass
 
-    async def upsert_user_graph_edge(self, **kwargs):
-        pass
-
 
 class _FakeTimelineService:
     async def on_source_output(self, *args, **kwargs):

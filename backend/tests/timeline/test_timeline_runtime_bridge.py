@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -12,7 +10,6 @@ from magi_plugin_sdk.runtime import PluginConnection
 from magi_plugin_sdk.sources import SourceRecall, SourceSpec
 
 from magi.awareness.ingestion_gateway import SourceIngestionGateway
-from magi.awareness.kg_write_queue import KnowledgeGraphWriteQueue
 from magi.awareness.source_base import Source
 from magi.awareness.source_store import source_object_identity
 from magi.memory.source_event_governance import source_revision_identity
@@ -26,48 +23,9 @@ from magi.awareness.source_output import (
 )
 from magi.config import AppConfig
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
-from magi.memory.event_contracts import MemoryEvent
-from _shared.memory_schema import apply_memory_shared_schema
+from _shared.memory_stores import build_memory_store
 from magi.memory.source_ingestion import SourceEventCommitter
 from magi.timeline.handler import build_timeline_handler
-from magi.timeline.subscribers.kg_subscriber import KGSubscriber
-
-
-class _FakeL1Store:
-    def __init__(self) -> None:
-        self.timeline_events = []
-
-
-class _FakeUnifiedMemory:
-    def __init__(self, memory_db_path: Path) -> None:
-        self.l1 = _FakeL1Store()
-        self.edges: list[dict] = []
-        self.epoch = 0
-        self.memory_db_path = memory_db_path
-
-    @asynccontextmanager
-    async def memory_operation_guard(self):  # type: ignore[no-untyped-def]
-        yield
-
-    def memory_operation_epoch(self) -> int:
-        return self.epoch
-
-    async def ingest_event(  # type: ignore[no-untyped-def]
-        self,
-        event,
-        *,
-        expected_epoch,
-    ) -> dict:
-        assert expected_epoch == self.epoch
-        self.l1.timeline_events.append(event)
-        return {
-            "event_id": event.event_id,
-            "l1_written": True,
-            "l1_confirmed": True,
-        }
-
-    async def upsert_user_graph_edge(self, **kwargs) -> None:
-        self.edges.append(kwargs)
 
 
 class _FakePhotoLibrarySource(Source):
@@ -148,24 +106,22 @@ class _FakePluginManager:
 
 
 @pytest.mark.asyncio
-async def test_runtime_timeline_handler_persists_photo_library_entry_and_user_graph_edges(
+async def test_photo_retry_commits_one_event_with_governed_relation_candidates(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The timeline handler commits memory before publishing graph projections."""
+    """Resolve retries through the real source store and inspect persisted evidence."""
     monkeypatch.setattr(
         "magi.timeline.handler.get_runtime_paths",
         lambda: SimpleNamespace(runtime_dir=tmp_path),
     )
-    memory = _FakeUnifiedMemory(tmp_path / "memory.db")
-    await apply_memory_shared_schema(str(memory.memory_db_path))
+    memory = build_memory_store(
+        persist_dir=str(tmp_path), enable_l0=False, enable_l3=False, enable_l4=False,
+    )
+    await memory.initialize(start_workers=False)
     bus = InMemoryMessageBusBackend()
     await bus.start()
     bus.bind_memory_operation_epoch(memory.memory_operation_epoch)
-
-    kg_writer = KnowledgeGraphWriteQueue(unified_memory=memory)
-    kg_sub = KGSubscriber(event_bus=bus, kg_writer=kg_writer)
-    await kg_sub.start()
 
     gateway = SourceIngestionGateway(
         event_bus=bus,
@@ -208,43 +164,37 @@ async def test_runtime_timeline_handler_persists_photo_library_entry_and_user_gr
         }
         result = await handler(request)
         assert await handler(request) == result
-
-
-        # Memory is already committed; let the bus finish graph projection.
-        await asyncio.sleep(0.05)
-        await kg_sub.drain()
+        assert await memory.l1.count_events() == 1
+        stored = await memory.l1.get_event(result["event_id"])
+        assert await memory.l2.find_edges_by_event_ids([result["event_id"]]) == []
     finally:
-        await kg_sub.stop()
         await bus.stop()
+        await memory.shutdown()
 
     assert result["handled"] is True
     assert result["source_type"] == "photo_library"
-    assert len(memory.l1.timeline_events) == 1
-    stored = memory.l1.timeline_events[0]
-    assert isinstance(stored, MemoryEvent)
-    assert result["event_id"] == stored.event_id
+    assert stored is not None
+    assert result["event_id"] == stored["event_id"]
     assert result["connection_id"] == "photos-main"
-    metadata = stored.metadata_json
+    metadata = stored["metadata_json"]
     assert metadata["source_id"] == "timeline.photo_library"
     assert metadata["source_connection_id"] == "photos-main"
-    assert stored.idempotency_key == source_revision_identity(stored.source_item_id, "v1")
-    assert stored.idempotency_key != metadata["source_evidence_ref"]["resource_id"]
-    assert stored.source_item_id == source_object_identity(
+    assert stored["idempotency_key"] == source_revision_identity(stored["source_item_id"], "v1")
+    assert stored["idempotency_key"] != metadata["source_evidence_ref"]["resource_id"]
+    assert stored["source_item_id"] == source_object_identity(
         "photos-main", "timeline.photo_library", "photo-1"
     )
     provenance = metadata["activity_snapshot"]["provenance"]
     assert provenance["source_id"] == "timeline.photo_library"
     assert provenance["source_connection_id"] == "photos-main"
-    assert stored.source == "photo_library"
+    assert stored["source"] == "photo_library"
     # Personal history can find a photo by the source title even when the
     # narration omits it. Preserve the activity prefix and the full body.
-    assert stored.content.splitlines() == [
+    assert stored["content"].splitlines() == [
         "Photo Library Captured I still like Asuka best.",
         "Asuka photo",
     ]
     assert metadata["projection"]["source_details"] == ["Asuka photo"]
-    # Relation candidates are routed into L2 structured_graph_hints rather than bypassed via KGSubscriber.
-    assert len(memory.edges) == 0
     hints = metadata.get("structured_graph_hints") or []
     assert len(hints) == 1
     assert hints[0]["predicate"] == "LIKES"

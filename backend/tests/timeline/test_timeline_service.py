@@ -5,36 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.timeline.contracts import TimelineEvent
 from _shared.timeline import build_timeline_service
-
-
-@pytest.mark.asyncio
-async def test_upsert_event_does_not_reingest_into_unified_memory() -> None:
-    unified_memory = SimpleNamespace(
-        ingest_event=AsyncMock(),
-        l1=None,
-        l2=None,
-        l3=None,
-        l4=None,
-    )
-    service = build_timeline_service(unified_memory)
-
-    event = TimelineEvent(
-        event_id="evt_calendar_1",
-        source_type="calendar",
-        source_item_id="item-1",
-        occurred_at=1700000000.0,
-        captured_at=1700000001.0,
-        title="Interview",
-        summary="Interview",
-        retention_mode="analyze_only",
-    )
-
-    result = await service.upsert_event(event)
-
-    assert result == "evt_calendar_1"
-    unified_memory.ingest_event.assert_not_awaited()
 
 
 @pytest.mark.asyncio

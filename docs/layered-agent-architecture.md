@@ -449,10 +449,9 @@ executor.
 
 Responsibilities:
 
-- timeline read models (`TimelineEvent` is L13-internal, not exported)
 - scale-aware viewport and context-bundle read models
 - time-window queries for visible L1 source events and their period aggregates
-- timeline normalization and insight extraction
+- presentation of projected activity and evidence from L1 and L2
 - scheduled source sync policy
 
 Primary packages:
@@ -461,7 +460,7 @@ Primary packages:
 
 Notes:
 
-- `TimelineEvent` is an L13-internal view model; sources produce `SourceOutput` (L10)
+- sources produce `SourceOutput` (L10). L2 owns relation writes from source evidence
 - host projection is the sole owner of timeline display rendering from `SourceOutput.activity` + `SourceOutput.narration`
 - timeline reads the persisted activity snapshot when presenting a retained L1 source event
 

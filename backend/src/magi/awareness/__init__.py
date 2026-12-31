@@ -17,11 +17,6 @@ from .source_output import (
     SourceOutput,
     SourceOutputMetadata,
 )
-from .kg_write_queue import (
-    KnowledgeGraphEdgeWrite,
-    KnowledgeGraphWriteQueue,
-    KnowledgeGraphWriteQueueStats,
-)
 from .source_sync import PluginRuntimePaths, PullSource, SourceSyncContext, SourceChangeBatch
 from .ingestion_gateway import SourceIngestionGateway, SourceIngestionResult
 from magi_plugin_sdk import UserContentClearContext, UserContentClearRequest
@@ -33,9 +28,6 @@ __all__ = [
     "ActivityFacet",
     "ContentBlock",
     "L2BatchPolicy",
-    "KnowledgeGraphEdgeWrite",
-    "KnowledgeGraphWriteQueue",
-    "KnowledgeGraphWriteQueueStats",
     "PluginRuntimePaths",
     "PullSource",
     "SourceActivity",

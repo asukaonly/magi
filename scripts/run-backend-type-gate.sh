@@ -256,7 +256,7 @@ BOUNDARY_TARGETS=(
   magi/api/services/personality_reference_tools.py magi/api/services/personality_registry.py
   magi/api/services/revisions.py
   # awareness
-  magi/awareness/contracts.py magi/awareness/kg_write_queue.py
+  magi/awareness/contracts.py
   magi/awareness/lifecycle.py magi/awareness/remote_collection.py magi/awareness/source_base.py
   magi/awareness/source_output.py magi/awareness/source_sync.py
   magi/awareness/retrieval/service.py
@@ -358,6 +358,7 @@ BOUNDARY_TARGETS=(
   magi/memory/hybrid_retrieval/query_temporal.py magi/memory/hybrid_retrieval/recall_shape.py
   magi/memory/embedding/derived_store.py magi/memory/embedding/embedding_pipeline.py
   magi/memory/embedding/vector_admin.py magi/memory/l2/edge_embedding_drain.py
+  magi/memory/store_l2_operations.py magi/memory/store_lifecycle.py
   magi/memory/l3/embeddings magi/memory/l4/embeddings
   magi/memory/l1/embedding_contracts.py magi/memory/l1/maintenance_contracts.py
   magi/memory/l1/overview_contracts.py magi/memory/l2/corrections/models.py
@@ -397,9 +398,9 @@ BOUNDARY_TARGETS=(
   # scheduler
   magi/scheduler/contracts.py
   # timeline
-  magi/timeline/contracts.py magi/timeline/standout
+  magi/timeline/standout
   magi/timeline/device_reads.py magi/timeline/context_bundle_builder.py
-  magi/timeline/experiences/suggestions.py magi/timeline/lifecycle.py
+  magi/timeline/experiences/suggestions.py magi/timeline/lifecycle.py magi/timeline/service.py
   # tools
   magi/tools
   "$ROOT_DIR/sdk/src/magi_plugin_sdk/tools.py"

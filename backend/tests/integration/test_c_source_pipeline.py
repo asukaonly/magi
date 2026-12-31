@@ -18,7 +18,6 @@ from magi_plugin_sdk.runtime import PluginConnection
 from magi.awareness.ingestion_gateway import SourceIngestionGateway
 from magi.awareness.source_ingestion import SourceBatchIngestor
 from magi.awareness.source_store import SourceStore
-from magi.awareness.kg_write_queue import KnowledgeGraphWriteQueue
 from magi.awareness.source_base import Source
 from magi.awareness.source_output import (
     ActivityFacet,
@@ -27,7 +26,6 @@ from magi.awareness.source_output import (
     SourceNarration,
     SourceOutput,
 )
-from magi.timeline.subscribers.kg_subscriber import KGSubscriber
 from magi.timeline.service import TimelineService
 from magi.events.in_memory_backend import InMemoryMessageBusBackend
 from magi.memory import SourceEventCommitter
@@ -99,10 +97,6 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
 
     bus.publish = publish
 
-    kg_writer = KnowledgeGraphWriteQueue(unified_memory=store)
-    kg_sub = KGSubscriber(event_bus=bus, kg_writer=kg_writer)
-    await kg_sub.start()
-    cleanup.push_async_callback(kg_sub.stop)
 
     source = _PipelineSource()
     output = SourceOutput(
@@ -158,7 +152,6 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
         assert checkpoint.cursor == cursor
 
     await bus.stop()
-    await kg_sub.drain()
 
     version = await source_store.version(checkpoint, batch.changes[0])
     envelope_event_id = version["receipt"]["event_id"]
@@ -172,5 +165,3 @@ async def test_source_ingest_commits_memory_before_derived_subscribers(tmp_path:
     cluster, = viewport["clusters"]
     assert cluster["source_event_ids"] == [envelope_event_id]
     assert "something happened" in cluster["summary"]
-
-    assert kg_writer.get_stats().enqueued_count == 0

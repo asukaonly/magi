@@ -25,7 +25,8 @@ from magi.chat.projector import ChatProjector
 from magi.memory.subscribers.memory_ingestion_subscriber import MemoryIngestionSubscriber
 from magi.memory.l2.models import ReconciledTraitOutcome
 from magi.memory.l3.models import L3Candidate, StateChangePacket, TaskOutcomePacket
-from magi.timeline.contracts import TimelineContentBlock, TimelineEvent
+from magi.memory.source_event_projection import build_source_memory_event
+from _shared.source_event_payloads import make_source_event_payload
 from _shared.timeline import build_timeline_service
 
 
@@ -386,7 +387,7 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
                 await local_store.initialize()
                 cancelled = asyncio.Event()
 
-                async def stall_call(**kwargs):
+                async def stall_call(*, cancelled=cancelled, **kwargs):
                     try:
                         await asyncio.Event().wait()
                     finally:
@@ -534,73 +535,32 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeline_events_round_trip_through_l1_and_l2(self):
         service = build_timeline_service(self.store)
-        event = TimelineEvent(
-            event_id="timeline-1",
-            source_type="manual_journal",
-            source_item_id="manual-1",
-            occurred_at=time.time() - 5,
-            captured_at=time.time(),
-            title="Evening note",
-            summary="Wrote about the day",
-            retention_mode="retain_raw",
-            raw_payload_ref="/tmp/day-note.md",
-            content_blocks=[TimelineContentBlock(kind="text", value="Today I said I like Asuka.")],
-            processing_status={"stored": True, "embedded": False},
-            provenance={"source_id": "manual_journal"},
+        now = time.time()
+        payload = make_source_event_payload(
+            source_name="activity", source_id="activity", owner_user_id=CANONICAL_LOCAL_USER,
+            occurred_at=now - 5,
+            output_dict={
+                "source_type": "external_activity", "source_item_id": "manual-1",
+                "occurred_at": now - 5, "captured_at": now,
+            },
+            projection_dict={"title": "Evening note", "summary": "Wrote about the day"},
+            relation_candidates=({
+                "subject_id": "user:self", "subject_type": "user", "predicate": "USES",
+                "object_id": "software:sqlite", "object_type": "software", "confidence": 0.85,
+            },),
+            allowed_edge_whitelist=("USES",),
         )
-
-        await self.store.ingest_event(
-            MemoryEvent(
-                event_id="timeline-1",
-                correlation_id="timeline-1",
-                timestamp=event.occurred_at,
-                created_at=event.captured_at,
-                event_type="SOURCE_EVENT",
-                source="manual_journal",
-                source_item_id="manual-1",
-                memory_domain=MemoryDomain.USER_AUTHORED,
-                ingest_target=IngestTarget.L1_ONLY,
-                cognition_eligible=True,
-                tom_depth=TomDepth.DEFENSIVE_PSYCHOLOGY,
-                retention_class=RetentionClass.PERMANENT,
-                session_id=None,
-                turn_id=None,
-                user_id=CANONICAL_LOCAL_USER,
-                task_id=None,
-                content="Wrote about the day",
-                author_type="user",
-                content_type="text",
-                importance_score=0.8,
-                level=EventLevel.INFO.value,
-                media_path="/tmp/day-note.md",
-                metadata_json={
-                    "activity_snapshot": event.to_dict(),
-                    "raw_payload_ref": "/tmp/day-note.md",
-                    "processing_status": {"stored": True, "embedded": False},
-                },
-            )
-        )
-
-        stored_id = await service.upsert_event(
-            event,
-            relation_candidates=[
-                {
-                    "subject_id": "user:u1",
-                    "subject_type": "user",
-                    "predicate": "LIKES",
-                    "object_id": "character:asuka",
-                    "object_type": "person",
-                    "confidence": 0.85,
-                }
-            ],
-            allowed_edge_whitelist=["LIKES"],
-        )
+        event = build_source_memory_event(payload, event_id="timeline-1")
+        event.metadata_json["allow_llm_extraction"] = False
+        await self.store.ingest_event(event)
+        edges = await _wait_for_async_condition(lambda: self.store.l2.find_edges_by_event_ids(["timeline-1"]))
+        self.assertEqual([(edge["predicate"], edge["object_id"]) for edge in edges], [("USES", "software:sqlite")])
 
         fetched = await self.store.l1.get_timeline_event("timeline-1")
-        listed = await self.store.l1.list_timeline_events(limit=10, source_type="manual_journal")
+        listed = await self.store.l1.list_timeline_events(limit=10, source_type="external_activity")
         context = await service.get_context_bundle("timeline-1")
 
-        self.assertEqual(stored_id, "timeline-1")
+        self.assertEqual(await self.store.l1.count_events(), 1)
         self.assertIsNotNone(fetched)
         self.assertEqual(fetched["summary"], "Wrote about the day")
         self.assertEqual(listed[0]["title"], "Evening note")
@@ -1266,7 +1226,7 @@ class TestUnifiedMemoryMaintenance(unittest.IsolatedAsyncioTestCase):
 class TestPublishedChatMemory(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        base = Path(self.temp_dir.name).resolve()
+        base = await asyncio.to_thread(Path(self.temp_dir.name).resolve)
 
         self.memory = build_memory_store(
             l1_db_path=str(base / "l1_events.db"),
