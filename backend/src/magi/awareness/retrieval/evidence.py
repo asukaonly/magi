@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from ...memory.hybrid_retrieval.models import RetrievalPayload
-from ...memory.hybrid_retrieval.recorded_value import observation_timestamp, recorded_value
+from ...memory.hybrid_retrieval.recorded_value import order_observations, recorded_value
 from ...memory.source_read_governance import EvidenceRead
 from ..source_store import source_object_identity
 
@@ -86,34 +86,20 @@ def rank_latest_observations(
     if grounding.get("kept_relationships") or not (grounding.get("applied") or value):
         return False
     events = {event["event_id"]: event for event in payload.l1_events if event.get("event_id")}
-    places: set[str] = set()
-    dated: list[tuple[float, dict[str, Any]]] = []
-    remaining = []
-    undated = False
-    for item in ranked:
-        if item.get("origin") != "memory" or item.get("kind") != "event" or item.get("memory_ref") not in events:
-            remaining.append(item)
-            continue
-        if value:
-            reading = value.reading(str(item.get("statement") or ""))
-            if not reading:
-                remaining.append(item)
-                continue
-            places.add(reading[0])
-        timestamp = observation_timestamp(events[item["memory_ref"]])
-        if timestamp is None:
-            remaining.append(item)
-            undated = True
-        else:
-            dated.append((timestamp, item))
-    if not dated:
+    ordered, ambiguous = order_observations(value, (
+        (item, events[item["memory_ref"]], str(item.get("statement") or ""))
+        for item in ranked if item.get("origin") == "memory" and item.get("kind") == "event"
+        and item.get("memory_ref") in events
+    ))
+    if not ordered:
         return False
-    dated.sort(key=lambda pair: pair[0], reverse=True)
-    ranked[:] = [item for _, item in dated] + remaining
+    comparable = {id(item) for item in ordered}
+    ranked[:] = ordered + [item for item in ranked if id(item) not in comparable]
     anchor = payload.trace.get("observation_anchor_event_id")
-    if payload.trace.get("observation_ambiguous") or (anchor and anchor != ranked[0].get("memory_ref")):
-        return False
-    return not undated and len(places) <= 1 and (len(dated) == 1 or dated[0][0] > dated[1][0])
+    return not (
+        ambiguous or payload.trace.get("observation_ambiguous")
+        or (anchor and anchor != ranked[0].get("memory_ref"))
+    )
 
 
 def structured_reads(events: list[dict[str, Any]]) -> list[EvidenceRead]:

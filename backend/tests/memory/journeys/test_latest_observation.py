@@ -334,6 +334,12 @@ async def test_ordinary_document_search_can_return_a_related_original(tmp_path):
       "The electricity meter reading at South Workshop was 130 units."], "128"),
     ("上次记录的工作室电表读数是多少？",
      ["工作室电表读数是 412。", "工作室电表显示 500。", "办公室电表读数是 550。"], "500"),
+    ("上次记录的工作室电表读数是多少？",
+     ["工作室电表读数是 412。", "Maintenance entry. " * 230 + "工作室电表读数是 766。"], "766"),
+    ("上次记录的工作室电表读数是多少？",
+     ["工作室电表读数是 412。", "工作室电表读数" + " " * 30 + "是 76543。"], "76543"),
+    ("上次记录的工作室电表读数是多少？",
+     ["工作室电表读数是 412。工作室电表读数是 413。", "工作室电表读数是 550。工作室电表读数是 550。"], "550"),
 ])
 async def test_named_numeric_observations_without_an_auxiliary_model(tmp_path, question, records, new_value):
     data = await query_memory(tmp_path, question, records, None)
@@ -344,3 +350,20 @@ async def test_named_numeric_observations_without_an_auxiliary_model(tmp_path, q
     assert new_value in recall["findings"][0]["statement"]
     assert recall["findings"][0]["memory_ref"] == "observation-1"
     assert recall["findings"][1]["memory_ref"] == "observation-0"
+
+
+@pytest.mark.asyncio
+async def test_newest_readings_cannot_fall_back_to_a_confident_older_answer(tmp_path):
+    records = ["工作室电表读数是 412。", "工作室电表读数是 834。工作室电表读数是 835。"]
+    data = await query_memory(tmp_path, "上次记录的工作室电表读数是多少？", records, None)
+    assert data["recall"]["insufficient_evidence"]
+    assert data["recall"]["findings"][0]["memory_ref"] == "observation-1"
+
+
+@pytest.mark.asyncio
+async def test_newest_reading_exceeding_the_answer_window_stays_unresolved(tmp_path):
+    records = ["工作室电表读数是 412。", "风" * 4300 + "。工作室电表读数是 76543。"]
+    data = await query_memory(tmp_path, "上次记录的工作室电表读数是多少？", records, None)
+    assert data["recall"]["coverage"]["reason"] == "answer_anchor_exceeds_window"
+    assert data["recall"]["insufficient_evidence"]
+    assert not data["recall"]["findings"]

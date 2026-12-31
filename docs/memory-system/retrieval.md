@@ -1072,15 +1072,20 @@ whether its final answer was faithful as separate outcomes.
 For a narrow request about a pickup code or electricity meter reading, retain
 the subject and location, supplement L1 with property aliases under the same
 constraints, and reserve the newest comparable record before token trimming.
+Compare the complete visible original. A prefix can lose a later value,
+a conflicting subject or a withdrawal, and can even split a number. If the
+newest eligible record exceeds the answer window, report the overflow
+without certifying an older reading as the latest.
 The final page checks the surviving anchor and subject again. Other properties
 still require grounded comparable observations. Explicit station or physical
 dimension contradictions can veto a model vote. Dropping a newer comparable
 station reading prevents a latest-value claim. The latest retained record
 has no authority to certify the live state of a source.
 
-Order by occurrence, never by import. Tied newest observations, competing
-locations, missing dates and dates based only on a file modification remain
-unresolved. Rolled windows accept digits and simple number words from one
+Use the same ordering for retrieval and for the released page, checking
+the visible text at each stage. Order by occurrence, never by import. Ties,
+different readings within the newest observation, competing locations,
+missing dates and dates based only on a file modification remain unresolved. Rolled windows accept digits and simple number words from one
 to ten. Quoted and negated latest instructions do not select that operation.
 
 A record ID identifies an original. Only an asset kind or media path

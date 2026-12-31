@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,9 +26,9 @@ _UNCERTAIN = re.compile(
     r"|\b(?:maybe|probably|unknown|not|never|incorrect|invalid|wrong|expires?|expired|future|will|expected|estimate)\b", re.I,
 )
 _VALUE = re.compile(
-    r"^(?:(?:的)?(?:读数)?(?:现在|已经|目前|最新)?(?:改为|改成|变为|更新为|改到|显示)|"
+    r"(?:(?:的)?(?:读数)?(?:现在|已经|目前|最新)?(?:改为|改成|变为|更新为|改到|显示)|"
     r"读数|(?:reading\s+)?(?:showed|registered|updated to|changed to)\s+|reading)?"
-    r"(?:现在|已经|目前|最新|为|是|有|变成|的读数|[:：=]|\s|\bis|\bwas){0,12}"
+    r"(?:现在|已经|目前|最新|为|是|有|变成|的读数|[:：=]|\s|\bis|\bwas)*"
     r"(?P<value>[0-9]{1,16}(?:\.[0-9]+)?)(?![0-9年月日号])", re.I,
 )
 _ZH_MODIFIER = re.compile(
@@ -51,30 +52,30 @@ class RecordedValue:
             variant = "power gauge electricity meter" if self.english else "电表 读数"
         return f"{self.place} {variant}".strip()
 
-    def reading(self, text: str) -> tuple[str, str] | None:
+    def readings(self, text: str) -> set[tuple[str, str]]:
         """Require a value and the correct field in the same statement as its place."""
         field = _CODE if self.field == "code" else _METER
         matches: set[tuple[str, str]] = set()
-        for sentence in re.split(r"[。；;\n]|(?<=\.)\s+", text[:4096].casefold()):
+        for sentence in re.split(r"[。；;\n]|(?<=\.)\s+", text.casefold()):
             subject = field.search(sentence)
             if not subject or _UNCERTAIN.search(sentence):
                 continue
             if self.place and ((self.english and not re.search(r"\b" + re.escape(self.place) + r"\b", sentence))
                                or (not self.english and self.place not in sentence)):
                 continue
-            details = sentence[subject.end():].strip()
+            details = sentence[subject.end():]
             if self.english and self.place:
                 details = re.sub(r"\b(?:at|in|for) " + re.escape(self.place) + r"\b", "", details)
-            values = _VALUE.findall(details.strip())
-            if len(values) != 1 or len(field.findall(sentence)) != 1:
+            value = _VALUE.match(details.lstrip())
+            if not value or field.search(sentence, subject.end()):
                 continue
             if self.english:
                 place = _EN_LOCATION.search(sentence)
                 label = place[1].strip() if place else ""
             else:
                 label = _ZH_OBJECT.sub("", _ZH_MODIFIER.sub("", sentence[:subject.start()])).strip()
-            matches.add((self.place or label, values[0]))
-        return next(iter(matches)) if len(matches) == 1 else None
+            matches.add((self.place or label, value["value"]))
+        return matches
 
 
 def recorded_value(query: str) -> RecordedValue | None:
@@ -118,6 +119,35 @@ def observation_timestamp(event: dict[str, Any]) -> float | None:
     return timestamp
 
 
+def order_observations(
+    value: RecordedValue | None,
+    candidates: Iterable[tuple[dict[str, Any], dict[str, Any], str]],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Rank rows using their original timestamps and only the text visible at this stage.
+
+    Each candidate pairs a row with its source event and visible statement.
+    Keep competing readings attached to the event so an ambiguous newest
+    record cannot silently promote an older one.
+    """
+    places: set[str] = set()
+    dated: list[tuple[float, dict[str, Any], bool]] = []
+    undated = False
+    for row, event, text in candidates:
+        readings = value.readings(text) if value else set()
+        if value and not readings:
+            continue
+        places.update(place for place, _ in readings)
+        timestamp = observation_timestamp(event)
+        if timestamp is None:
+            undated = True
+        else:
+            dated.append((timestamp, row, len(readings) > 1))
+    dated.sort(key=lambda item: item[0], reverse=True)
+    tied = len(dated) > 1 and dated[0][0] == dated[1][0]
+    ambiguous = undated or len(places) > 1 or tied or bool(dated and dated[0][2])
+    return [row for _, row, _ in dated], ambiguous
+
+
 def observation_anchor(
     question: str, events: list[dict[str, Any]], trace: dict[str, Any],
 ) -> dict[str, Any] | None:
@@ -127,24 +157,14 @@ def observation_anchor(
     value = recorded_value(question)
     if not value:
         return None
-    labels: set[str] = set()
-    candidates: list[tuple[float, dict[str, Any]]] = []
-    for item in events:
-        reading = value.reading(str(item.get("content") or ""))
-        if not reading:
-            continue
-        labels.add(reading[0])
-        timestamp = observation_timestamp(item)
-        if timestamp is None:
-            trace["observation_ambiguous"] = True
-            continue
-        candidates.append((timestamp, item))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda pair: pair[0], reverse=True)
-    if len(labels) > 1 or (len(candidates) > 1 and candidates[0][0] == candidates[1][0]):
+    ordered, ambiguous = order_observations(
+        value, ((event, event, str(event.get("content") or "")) for event in events),
+    )
+    if ambiguous:
         trace["observation_ambiguous"] = True
-    anchor = candidates[0][1]
+    if not ordered:
+        return None
+    anchor = ordered[0]
     trace["observation_anchor_event_id"] = anchor.get("event_id")
     return anchor
 
@@ -162,7 +182,7 @@ _ZH_STATION = re.compile(r"^([\u3400-\u9fff]{1,12}?)(?:测站|站|观测站)(?:�
 _ZH_RECORDED_SUBJECT = re.compile(
     r"^([\w-]{2,24}?)(?:最后一次|最近一次|上次)(?:记录|测量|测得|观测)的(?:高度|长度|宽度|重量|温度|气温|距离)"
 )
-_MEASURE = re.compile(r"[0-9]|[一二三四五六七八九十百]+(?:度|厘米|毫米|米|公斤)")
+_MEASURE = re.compile(r"[0-9]|[一二三四五六七八九十百](?:度|厘米|毫米|米|公斤)")
 
 
 def check_measurements(
@@ -181,7 +201,7 @@ def check_measurements(
     comparable: list[dict[str, Any]] = []
     excluded: set[int] = set()
     for event in events:
-        text = str(event.get("content") or "")[:4096].casefold()
+        text = str(event.get("content") or "").casefold()
         different_subject = label and label not in text and (
             not station or re.search(r"\b(?:station|observatory)\b|站", text)
         )
