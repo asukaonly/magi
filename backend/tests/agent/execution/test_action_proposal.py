@@ -67,6 +67,7 @@ def test_only_literal_conflicts_constrain_an_independently_authorized_change(req
     ("周五上午十点提醒我给外婆打电话。", False),
     ("明天东京时间上午十点提醒我给外婆打电话。", False),
     ("一会儿提醒我给外婆打电话。", False),
+    ("过一会儿提醒我喝水，时间不明确的话先问我。", False),
     ("明天上午十点提醒我给外婆打电话。", True),
     ("明天上午十一点提醒我给外婆打电话。\n改到十点。", True),
 ])
@@ -136,6 +137,8 @@ def test_each_revision_has_one_view_of_active_goals_and_prohibitions():
 
 @pytest.mark.parametrize(("request_text", "seconds"), [
     ("过5分钟提醒我喝水", 300),
+    ("你能过5分钟提醒我喝水吗", 300),
+    ("请帮我在5分钟后提醒我去拿快递", 300),
     ("已经等了20分钟，5分钟后提醒我出门", 300),
     ("明天要开会，过五分钟提醒我准备材料", 300),
     ("提醒我5分钟后准备明天下午3点的汇报", 300),

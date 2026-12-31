@@ -13,8 +13,9 @@ from .goals import TASK_CREATE, Action, ActionGoal
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
 # must remain speakable, including a verbatim confirmation the user supplied.
+_REQUEST_LEAD = r"(?:请|帮我|给我|麻烦你|能不能|你能|可以|你|我想)"
 _DRAFT = re.compile(
-    r"^(?:请|帮我|给我|麻烦你|能不能|你能|可以|你|我想){0,4}(?:写|润色|翻译|改写|草拟|解释|教我|如何|怎么|假设|模拟|复述|举例)"
+    rf"^{_REQUEST_LEAD}{{0,4}}(?:写|润色|翻译|改写|草拟|解释|教我|如何|怎么|假设|模拟|复述|举例)"
     r"|^(?:please |can you |could you )*(?:write|draft|translate|explain|rewrite|how |quote|pretend)\b",
     re.I,
 )
@@ -42,7 +43,8 @@ _NOT_DISPATCH = re.compile(
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
 _NEGATED_REQUEST = re.compile(
-    rf"(?:但|并|先|(?:and|but|then)\s+)?(?:请你?|please\s+)?(?:{_DECLINE}|do not |don['’]t )", re.I,
+    rf"(?:但|并|先|也|还是|现在|那|(?:and|but|then)\s+)?(?:请你?|please\s+)?"
+    rf"(?:{_DECLINE}|do not |don['’]t |no need to )", re.I,
 )
 _CLAUSE_BREAK = re.compile(
     r"[\n。；;!?！？]|(?<!\.)\.\s+"
@@ -61,7 +63,8 @@ _READ_LIMIT = re.compile(
 )
 _REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
-        r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
+        rf"(?:(?:^|[，,：:]|再)(?:{_REQUEST_LEAD}|记得|在|到|\s)*提醒我"
+        r"|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
         r"|\b(?:remind me|(?:set|add|create|schedule)\b.{0,42}?\b(?:alarm|reminder|calendar|event)\b)", re.I,
     ),
     "send": re.compile(
@@ -146,12 +149,9 @@ def _predicates(masked: str) -> Iterator[_Predicate]:
     if "." in masked:
         masked = _PATH_TOKEN.sub(lambda m: " " * len(m[0]) if _path(m) else m[0], masked)
     for kind, pattern in _REQUESTS.items():
-        if match := pattern.search(masked):
+        subject = without_calendar(masked) if kind == "reminder" and "提醒我" in masked else masked
+        if match := pattern.search(subject):
             yield _Predicate(kind, *match.span())
-        elif kind == "reminder" and "提醒我" in masked:
-            prefix = masked.partition("提醒我")[0]
-            if re.fullmatch(r"(?:请|帮我|给我|麻烦你|记得|在|到|再|[，,\s])*", without_calendar(prefix)):
-                yield _Predicate(kind, len(prefix), len(prefix) + len("提醒我"))
     if verb := _READ.search(masked):
         yield _Predicate("file", *verb.span())
     elif direct := _DIRECT_READ.match(masked):
@@ -205,8 +205,8 @@ def _action_clauses(text: str) -> Iterator[str]:
                 if separator["join"]:
                     before = masked[start:separator.start()]
                     if not before.endswith("\ufffc"):
-                        head = _REQUESTS["reminder"].search(before) or _REQUESTS["task"].search(before)
-                        if not head or not without_calendar(before[head.end():]).strip():
+                        head = next((v for v in _predicates(before) if v.kind in {"reminder", "task"}), None)
+                        if not head or not without_calendar(before[head.end:]).strip():
                             continue
                 yield text[start:separator.start()]
                 start = separator.end()
@@ -231,12 +231,7 @@ def _action_clauses(text: str) -> Iterator[str]:
         yield text[start:match.end()]
 
 
-_WITHDRAW = re.compile(
-    rf"^(?:请|还是|先|现在|那)?{_DECLINE}(?:再)?"
-    r"(?P<zh>读(?:取)?|打开|提醒(?:我)?|发送?|保存|写入)(?:了)?(?=$|[，,。！!；;\s])"
-    r"|^(?:please )?(?:don['’]t|do not|no need to) (?P<en>read|open|remind|send|save|write)\b", re.I,
-)
-_WITHDRAW_KIND: dict[str, Action] = {
+_BARE_ACTION: dict[str, Action] = {
     "读": "file", "读取": "file", "打开": "file", "read": "file", "open": "file",
     "提醒": "reminder", "提醒我": "reminder", "remind": "reminder",
     "发": "send", "发送": "send", "send": "send",
@@ -336,18 +331,18 @@ def _direct_goals(clause: str, index: int) -> Iterator[ActionGoal]:
             yield ActionGoal.parse(kind, part, target, index=index, targets=targets)
 
 
-def _withdrawals(clause: str, index: int) -> Iterator[ActionGoal]:
+def _withdrawals(affirmative: str, index: int) -> Iterator[ActionGoal]:
     """A negated command never contributes a new obligation."""
-    affirmative = _NEGATED_REQUEST.sub("", clause, count=1).strip()
     phrases = tuple(_phrases(affirmative))
     for phrase in phrases:
         for target in phrase.targets or ("",):
             yield ActionGoal(phrase.kind, target, instruction_index=index)
-    if withdraw := _WITHDRAW.match(clause):
-        kind = _WITHDRAW_KIND[(withdraw["zh"] or withdraw["en"]).lower()]
-        if not any(phrase.kind == kind for phrase in phrases):
-            for target in explicit_targets(kind, clause) or ("",):
-                yield ActionGoal(kind, target, instruction_index=index)
+    # An elliptical withdrawal ("don't send") also releases the earlier target.
+    verb = re.split(r"\W", affirmative, maxsplit=1)[0].removeprefix("再").removesuffix("了")
+    kind = _BARE_ACTION.get(verb.lower())
+    if kind and not any(phrase.kind == kind for phrase in phrases):
+        for target in explicit_targets(kind, affirmative) or ("",):
+            yield ActionGoal(kind, target, instruction_index=index)
 
 
 def _amend(goals: list[ActionGoal], correction: str, index: int) -> None:
@@ -414,8 +409,8 @@ def action_requirements(text: str) -> ActionRequirements:
         clause = _current_instruction(part)
         if not clause:
             continue
-        if _NEGATED_REQUEST.match(clause) or _WITHDRAW.match(clause):
-            for withdrawal in _withdrawals(clause, index):
+        if negation := _NEGATED_REQUEST.match(clause):
+            for withdrawal in _withdrawals(clause[negation.end():].strip(), index):
                 forbidden.append(withdrawal)
                 goals = [
                     g for g in goals if g.kind != withdrawal.kind

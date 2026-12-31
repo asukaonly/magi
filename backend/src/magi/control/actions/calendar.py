@@ -37,7 +37,7 @@ _WEEKDAY = re.compile(
 _DAYS_EN = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _OFFSET = re.compile(r"(?<=\d)[+-]\d{2}:\d{2}")
 _VAGUE = re.compile(
-    r"上午|下午|早上|中午|晚上|凌晨|一会儿?|过会儿?|晚一点|稍后|过几天|过一阵|每(?:天|周|月|年)|(?:纽约|巴黎|伦敦|美国|当地)时间"
+    r"上午|下午|早上|中午|晚上|凌晨|(?:过一?|一)会儿?|晚一点|稍后|过几天|过一阵|每(?:天|周|月|年)|(?:纽约|巴黎|伦敦|美国|当地)时间"
     r"|\b(?:soon|later|shortly|every|daily|weekly|monthly|PST|PDT|EST|EDT|CST)\b", re.I,
 )
 
@@ -205,7 +205,7 @@ def starts_with_calendar(text: str) -> bool:
 
 
 def without_calendar(text: str) -> str:
-    """Leave non-calendar words visible when identifying a direct instruction."""
+    """Mask calendar spans without moving verb or object offsets."""
     for pattern in (_ZONE, _OFFSET, _DATE, _WEEKDAY, _DURATION, _CLOCK, _RELATIVE, _VAGUE):
-        text = pattern.sub(" ", text)
+        text = pattern.sub(lambda match: " " * len(match[0]), text)
     return text

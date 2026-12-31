@@ -114,6 +114,7 @@ async def test_failure_never_appends_the_unverified_proposal_as_partial_work():
     ("帮我设个提醒", "我看了下，设置失败了。"),
     ("帮我设个提醒", "已设置失败，请再试一次。"),
     ("帮我设个提醒", "明天几点提醒你？"),
+    ("过一会儿提醒我喝水，时间不明确的话先问我。", "你想让我多久后提醒你？比如 15 分钟后。"),
     ("帮我设个提醒", "明天十点提醒你，还是下午？"),
     ("请帮我发条消息", "我查了一下，找不到收件人。"),
     ("Set a reminder", "I checked my calendar. Which day?"),
@@ -122,6 +123,16 @@ async def test_failure_never_appends_the_unverified_proposal_as_partial_work():
 ])
 def test_other_actions_and_questions_do_not_imply_success(request_text, response):
     assert receipt_gap(request_text, response, []) is None
+
+
+@pytest.mark.parametrize("report", [
+    "我妈昨天提醒我明天考试",
+    "大钟提醒我准备开会。",
+    "同事今天在9点提醒我喝水",
+])
+def test_reported_reminder_creates_no_obligation(report):
+    assert not requested_actions(report)
+    assert receipt_gap(report, "嗯，知道了。", []) is None
 
 
 @pytest.mark.parametrize("request_text,response,domain", [
@@ -1012,6 +1023,17 @@ def test_only_a_shared_object_may_bind_both_read_and_write(text, reads, output):
     goals = requested_actions(text)
     assert [(g.kind, g.target) for g in goals] == [*(("file", path) for path in reads), ("save", output)]
     assert not goals[-1].content_digest
+
+
+@pytest.mark.parametrize("text", [
+    "不要读文件，也不用提醒我喝水。",
+    "请不要打开文件，并别再提醒了。",
+    "Do not read the file, and no need to remind me.",
+])
+def test_independent_prohibitions_remove_both_obligations(text):
+    actions = RunInstructions("打开文件。过5分钟提醒我喝水。").append(text).actions
+    assert not actions.required
+    assert [goal.kind for goal in actions.forbidden] == ["file", "reminder"]
 
 
 @pytest.mark.parametrize("text", [
