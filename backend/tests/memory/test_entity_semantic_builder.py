@@ -2,13 +2,17 @@
 
 from unittest.mock import AsyncMock
 import pytest
-from magi.config.models import AppConfig, MemorySettings
+from magi.config.models import MemorySettings, EntitySemanticEdgeSettings
 from magi.memory.hybrid_retrieval.entity_semantic_builder import (
     EntityScopedSemanticBuilder,
     cosine_similarity,
     _select_cross_entity_pairs,
     _type_from_id,
 )
+
+
+def _enabled_settings():
+    return MemorySettings(entity_semantic_edges=EntitySemanticEdgeSettings(enabled=True))
 
 
 def _mock_l1_store(entity_events=None, event_entities=None, event_vectors=None):
@@ -128,7 +132,7 @@ async def test_similarity_threshold_preserves_exact_edge_provenance(
     eligible_stores, threshold, expected
 ):
     l1, l2 = eligible_stores
-    builder = EntityScopedSemanticBuilder(l1, l2, similarity_threshold=threshold)
+    builder = EntityScopedSemanticBuilder(l1, l2, config_getter=_enabled_settings, similarity_threshold=threshold)
     assert (
         await builder.build_edges_for_event("evt1", ["person:alice"], observed_at=1000.0)
         == expected
@@ -153,29 +157,42 @@ async def test_similarity_threshold_preserves_exact_edge_provenance(
     )
 
 
+def test_standalone_memory_has_no_implicit_semantic_edge_opt_in(tmp_path):
+    from _shared.memory_stores import build_memory_store
+
+    memory = build_memory_store(persist_dir=str(tmp_path), enable_l0=False, enable_l3=False, enable_l4=False)
+    assert memory.l2_pipeline.state.semantic_edge_builder is None
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wrapped", [False, True], ids=["memory-settings", "app-config"])
-@pytest.mark.parametrize("enabled", [None, False, True], ids=["default", "disabled", "enabled"])
-async def test_real_config_enablement_controls_otherwise_eligible_edges(
-    eligible_stores, wrapped, enabled
-):
+async def test_unreadable_config_cannot_enable_semantic_edges(eligible_stores):
+    l1, l2 = eligible_stores
+
+    def unavailable():
+        raise ValueError("Invalid settings")
+
+    builder = EntityScopedSemanticBuilder(l1, l2, config_getter=unavailable, similarity_threshold=0.5)
+    with pytest.raises(ValueError, match="Invalid settings"):
+        await builder.build_edges_for_event("evt1", ["person:alice"], observed_at=1000.0)
+    assert l1.mock_calls == []
+    l2.upsert_knowledge_edge.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_config_enablement_is_read_for_each_event(eligible_stores):
     l1, l2 = eligible_stores
     memory = MemorySettings()
-    if enabled is not None:
-        memory.entity_semantic_edges.enabled = enabled
-    config = AppConfig(agent={"memory": memory}) if wrapped else memory
     builder = EntityScopedSemanticBuilder(
-        l1, l2, config_getter=lambda: config, similarity_threshold=0.5
+        l1, l2, config_getter=lambda: memory, similarity_threshold=0.5,
     )
-    assert await builder.build_edges_for_event("evt1", ["person:alice"], observed_at=1000.0) == int(
-        bool(enabled)
-    )
-    if enabled:
-        l2.upsert_knowledge_edge.assert_awaited_once()
-        assert l2.upsert_knowledge_edge.await_args.kwargs["object_id"] == "concept:java"
-    else:
-        assert l1.mock_calls == []
-        l2.upsert_knowledge_edge.assert_not_awaited()
+    assert await builder.build_edges_for_event("evt1", ["person:alice"], observed_at=1000.0) == 0
+    assert l1.mock_calls == []
+    memory.entity_semantic_edges.enabled = True
+    assert await builder.build_edges_for_event("evt1", ["person:alice"], observed_at=1000.0) == 1
+    memory.entity_semantic_edges.enabled = False
+    assert await builder.build_edges_for_event("evt1", ["person:alice"], observed_at=1000.0) == 0
+    l2.upsert_knowledge_edge.assert_awaited_once()
+    assert l2.upsert_knowledge_edge.await_args.kwargs["object_id"] == "concept:java"
 
 
 @pytest.mark.asyncio
@@ -191,7 +208,7 @@ async def test_missing_prerequisite_stops_at_its_own_boundary(eligible_stores, m
         l1.get_event_vectors.return_value = (
             {"evt2": [3.0, 4.0]} if missing == "new-vector" else {"evt1": [2.0, 0.0]}
         )
-    builder = EntityScopedSemanticBuilder(l1, l2, similarity_threshold=0.5)
+    builder = EntityScopedSemanticBuilder(l1, l2, config_getter=_enabled_settings, similarity_threshold=0.5)
     assert await builder.build_edges_for_event("evt1", entities, observed_at=1000.0) == 0
     l2.upsert_knowledge_edge.assert_not_awaited()
     l1.get_event_entity_ids.assert_not_awaited()
@@ -226,7 +243,7 @@ async def test_scoped_siblings_preserve_exact_connections_and_continue_after_wri
         },
     )
     l2 = _mock_l2_store()
-    builder = EntityScopedSemanticBuilder(l1, l2, similarity_threshold=0.5)
+    builder = EntityScopedSemanticBuilder(l1, l2, config_getter=_enabled_settings, similarity_threshold=0.5)
     expected = [
         ("concept:ai", "place:tokyo", ["evt1", "evt2"]),
         ("person:alice", "concept:robotics", ["evt1", "evt3"]),
@@ -262,6 +279,7 @@ class TestEntityScopedSemanticBuilder:
         builder = EntityScopedSemanticBuilder(
             l1_store=l1,
             l2_store=l2,
+            config_getter=_enabled_settings,
             similarity_threshold=0.5,
             max_edges_per_event=cap,
         )

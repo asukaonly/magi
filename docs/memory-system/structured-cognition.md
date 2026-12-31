@@ -33,7 +33,10 @@ edge. The ranking pass keeps ascending distance across the eligible set. Final
 hydration rechecks the selected edges against lifecycle and evidence changes.
 
 Optional entity-scoped semantic edges connect events that share an entity and
-meet the embedding-similarity threshold. The per-event edge budget bounds
+meet the embedding-similarity threshold. They require the current memory
+settings to explicitly enable the feature. Standalone stores without a
+settings provider omit the builder. The pipeline owns reporting of builder
+errors and propagates projection fencing. The per-event edge budget bounds
 successful entity-pair writes across all selected siblings, not just the
 number of sibling events. Higher-similarity siblings are considered first;
 entity pairs within a sibling use stable identity order.

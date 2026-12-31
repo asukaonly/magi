@@ -235,9 +235,13 @@ class _SemanticL1:
 @pytest.mark.asyncio
 async def test_semantic_edge_write_is_exactly_fenced(l2_store_with_schema) -> None:
     lease = await _running_lease(l2_store_with_schema, "evt-semantic-fence")
+    from magi.config.memory_models import EntitySemanticEdgeSettings, MemorySettings
+
+    settings = MemorySettings(entity_semantic_edges=EntitySemanticEdgeSettings(enabled=True))
     builder = EntityScopedSemanticBuilder(
         _SemanticL1(),
         l2_store_with_schema,
+        config_getter=lambda: settings,
         similarity_threshold=0.5,
     )
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
-from ..config.memory_models import DEFAULT_EDGE_EMBEDDING_DRAIN_INTERVAL_SECONDS
+from ..config.memory_models import DEFAULT_EDGE_EMBEDDING_DRAIN_INTERVAL_SECONDS, MemorySettings
 from .embedding.embedding_service import MemoryEmbeddingService
 from .embedding.ports import VectorIndexFactory
 from .archives.ports import ArchiveRepository
@@ -105,7 +105,7 @@ class _MemoryStoreBuildContext:
     vector_indexes: VectorIndexFactory
     embedding_service: MemoryEmbeddingService | None
     scenario_llm_pool: "ScenarioLLMPool | None"
-    memory_config_getter: Callable[[], Any] | None
+    memory_config_getter: Callable[[], MemorySettings] | None
     temporal_summary_features_builder: Callable[..., dict[str, Any] | Awaitable[dict[str, Any]]] | None
     extraction_profile_provider: ExtractionProfileProvider | None
 
@@ -146,7 +146,7 @@ class UnifiedMemoryStore(
         event_repository: MemoryEventRepository | None = None,
         storage_usage: MemoryStorageUsage | None = None,
         scenario_llm_pool: "ScenarioLLMPool | None" = None,
-        memory_config_getter: Callable[[], Any] | None = None,
+        memory_config_getter: Callable[[], MemorySettings] | None = None,
         archive_dir_path: Optional[str] = None,
         temporal_summary_features_builder: Callable[..., dict[str, Any] | Awaitable[dict[str, Any]]] | None = None,
         extraction_profile_provider: ExtractionProfileProvider | None = None,
@@ -370,9 +370,9 @@ class UnifiedMemoryStore(
 
     def _build_semantic_edge_builder(
         self,
-        memory_config_getter: Callable[[], Any] | None,
+        memory_config_getter: Callable[[], MemorySettings] | None,
     ) -> EntityScopedSemanticBuilder | None:
-        if self.l1 is None or self.l2 is None:
+        if self.l1 is None or self.l2 is None or memory_config_getter is None:
             return None
         return EntityScopedSemanticBuilder(
             l1_store=self.l1,

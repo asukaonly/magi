@@ -15,10 +15,16 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Iterable
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Set, Tuple
+
+from magi.config.memory_models import MemorySettings
 
 from ..l2.models import L2ProjectionLease
 from ..l2.projection.errors import ProjectionAttemptFencedError
+
+if TYPE_CHECKING:
+    from ..l1.event_store import L1EventStore
+    from ..l2.store import L2CognitionStore
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +54,10 @@ class EntityScopedSemanticBuilder:
 
     def __init__(
         self,
-        l1_store: Any,
-        l2_store: Any,
+        l1_store: L1EventStore,
+        l2_store: L2CognitionStore,
         *,
-        config_getter: Optional[Callable[[], Any]] = None,
+        config_getter: Callable[[], MemorySettings],
         similarity_threshold: float = 0.75,
         max_sibling_events: int = 20,
         max_edges_per_event: int = 10,
@@ -62,27 +68,6 @@ class EntityScopedSemanticBuilder:
         self._threshold = similarity_threshold
         self._max_siblings = max_sibling_events
         self._max_edges = max_edges_per_event
-
-    def _resolve_config(self) -> tuple[bool, float, int, int]:
-        """Read live config if available, falling back to constructor defaults."""
-        if self._config_getter is not None:
-            try:
-                cfg = self._config_getter()
-                memory_cfg = getattr(getattr(cfg, "agent", None), "memory", None)
-                if memory_cfg is None and hasattr(cfg, "entity_semantic_edges"):
-                    memory_cfg = cfg
-                es = getattr(memory_cfg, "entity_semantic_edges", None)
-                if es is not None:
-                    return (
-                        bool(getattr(es, "enabled", False)),
-                        float(getattr(es, "similarity_threshold", self._threshold)),
-                        int(getattr(es, "max_sibling_events", self._max_siblings)),
-                        int(getattr(es, "max_edges_per_event", self._max_edges)),
-                    )
-            except Exception:
-                pass
-        # No config_getter or config missing — use constructor defaults
-        return (True, self._threshold, self._max_siblings, self._max_edges)
 
     async def build_edges_for_event(
         self,
@@ -96,48 +81,12 @@ class EntityScopedSemanticBuilder:
 
         Returns the number of edges created/updated.
         """
-        if not entity_ids or self._l1_store is None or self._l2_store is None:
+        if not entity_ids or not self._config_getter().entity_semantic_edges.enabled:
             return 0
-
-        enabled, threshold, max_siblings, max_edges = self._resolve_config()
-        if not enabled:
-            return 0
-
-        lease_items = tuple(projection_leases)
-        try:
-            return await self._build_edges_impl(
-                event_id,
-                entity_ids,
-                observed_at,
-                threshold=threshold,
-                max_siblings=max_siblings,
-                max_edges=max_edges,
-                projection_leases=lease_items,
-            )
-        except ProjectionAttemptFencedError:
-            raise
-        except Exception as exc:
-            logger.warning(
-                "Entity-scoped semantic edge building failed",
-                exc_info=exc,
-            )
-            return 0
-
-    async def _build_edges_impl(
-        self,
-        event_id: str,
-        entity_ids: List[str],
-        observed_at: float,
-        *,
-        threshold: float,
-        max_siblings: int,
-        max_edges: int,
-        projection_leases: tuple[L2ProjectionLease, ...],
-    ) -> int:
+        leases = tuple(projection_leases)
         sibling_ids = await self._find_sibling_event_ids(
             event_id=event_id,
             entity_ids=entity_ids,
-            max_siblings=max_siblings,
         )
         if not sibling_ids:
             return 0
@@ -145,8 +94,6 @@ class EntityScopedSemanticBuilder:
         similar_pairs = await self._find_similar_sibling_pairs(
             event_id=event_id,
             sibling_ids=sibling_ids,
-            threshold=threshold,
-            max_edges=max_edges,
         )
         if not similar_pairs:
             return 0
@@ -161,8 +108,7 @@ class EntityScopedSemanticBuilder:
             observed_at=observed_at,
             similar_pairs=similar_pairs,
             event_entities=event_entities,
-            max_edges=max_edges,
-            projection_leases=projection_leases,
+            projection_leases=leases,
         )
         logger.debug(
             "Entity-scoped semantic edges built",
@@ -181,11 +127,10 @@ class EntityScopedSemanticBuilder:
         *,
         event_id: str,
         entity_ids: List[str],
-        max_siblings: int,
     ) -> Set[str]:
         entity_event_map: Dict[str, List[str]] = await self._l1_store.get_entity_event_ids(
             entity_ids,
-            limit_per_entity=max_siblings,
+            limit_per_entity=self._max_siblings,
         )
         sibling_ids: Set[str] = set()
         for eids in entity_event_map.values():
@@ -198,8 +143,6 @@ class EntityScopedSemanticBuilder:
         *,
         event_id: str,
         sibling_ids: Set[str],
-        threshold: float,
-        max_edges: int,
     ) -> List[Tuple[str, float]]:
         all_event_ids = [event_id] + list(sibling_ids)
         vectors: Dict[str, List[float]] = await self._l1_store.get_event_vectors(all_event_ids)
@@ -214,10 +157,10 @@ class EntityScopedSemanticBuilder:
             if sib_vec is None:
                 continue
             sim = cosine_similarity(new_vec, sib_vec)
-            if sim >= threshold:
+            if sim >= self._threshold:
                 similar_pairs.append((sib_id, sim))
         similar_pairs.sort(key=lambda x: x[1], reverse=True)
-        return similar_pairs[:max_edges]
+        return similar_pairs[:self._max_edges]
 
     async def _event_entities_for_semantic_pairs(
         self,
@@ -236,7 +179,6 @@ class EntityScopedSemanticBuilder:
         observed_at: float,
         similar_pairs: List[Tuple[str, float]],
         event_entities: Dict[str, List[str]],
-        max_edges: int,
         projection_leases: tuple[L2ProjectionLease, ...],
     ) -> int:
         new_entities = set(event_entities.get(event_id, entity_ids))
@@ -247,7 +189,7 @@ class EntityScopedSemanticBuilder:
                 sibling_entities=set(event_entities.get(sib_id, [])),
             )
             for pair in sorted(pairs):
-                if edge_count >= max_edges:
+                if edge_count >= self._max_edges:
                     return edge_count
                 if await self._upsert_semantic_context_edge(
                     event_id=event_id,
