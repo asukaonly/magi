@@ -38,11 +38,14 @@ class FallbackHostProtocol(Protocol):
         decision: ModelDecision | None = None,
     ) -> dict[str, Any]: ...
 
-    def _classify_final_failure(
-        self,
-        tool_failures: list[dict[str, Any]],
-        all_tools_failed: bool,
-    ) -> str: ...
+
+def _empty_answer_reason(failures: list[dict[str, Any]]) -> str:
+    codes = {item.get("error_code") for item in failures}
+    if codes == {"ACCESS_DENIED"}:
+        return "ACCESS_DENIED"
+    if codes == {"INVALID_PARAMETERS"}:
+        return "INVALID_TOOL_CALL"
+    return "EMPTY_FINAL_RESPONSE"
 
 
 def _event(request: AgentRunRequest, stage: str, **fields: Any) -> dict[str, Any]:
@@ -161,5 +164,5 @@ async def execute_fallback_response(
             step.status = "completed"
             step.content = content
         else:
-            step.failure_reason = host._classify_final_failure(state.tool_failures, state.all_tools_failed)
+            step.failure_reason = _empty_answer_reason(state.tool_failures)
     return terminal_step_outcome(state, step)

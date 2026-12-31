@@ -43,7 +43,6 @@ class AgentRunCheckpoint:
     message_payload: dict[str, Any] = field(default_factory=dict)
     tool_expansion_count: int = 0
     tool_progress: ToolProgress = field(default_factory=ToolProgress)
-    all_tools_failed: bool = False
     blocked_attempts: dict[str, str | None] = field(default_factory=dict)
     suppressed_tool_names: set[str] = field(default_factory=set)
     reason: str = "checkpoint"
@@ -91,7 +90,6 @@ class AgentRunCheckpoint:
             "message_payload": deepcopy(self.message_payload),
             "tool_expansion_count": self.tool_expansion_count,
             "tool_progress": self.tool_progress.to_dict(),
-            "all_tools_failed": self.all_tools_failed,
             "blocked_attempts": dict(self.blocked_attempts),
             "suppressed_tool_names": sorted(self.suppressed_tool_names),
             "reason": self.reason,
@@ -130,7 +128,6 @@ class AgentRunCheckpoint:
             message_payload=deepcopy(value["message_payload"]),
             tool_expansion_count=int(value["tool_expansion_count"]),
             tool_progress=ToolProgress.from_dict(value["tool_progress"]),
-            all_tools_failed=bool(value["all_tools_failed"]),
             blocked_attempts=dict(value["blocked_attempts"]),
             suppressed_tool_names=set(value["suppressed_tool_names"]),
             reason=str(value["reason"]),

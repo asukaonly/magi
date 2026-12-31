@@ -147,34 +147,7 @@ def blocked_outcome_message(
 class FunctionCallingResponseMixin:
     """Build final-answer prompts and aggregate tool result presentation data."""
 
-    _NON_REPLAN_ERROR_CODES: set[str]
-    _TERMINAL_TOOL_ERROR_CODES: set[str]
     postprocessor: FunctionCallingPostprocessor
-
-    def _should_allow_replan_after_failed_iteration(
-        self,
-        tool_results: list[ToolCallResult],
-        *,
-        available_tools: list[dict[str, Any]] | None = None,
-    ) -> bool:
-        error_codes = {
-            str(result.error_code or "").strip()
-            for result in tool_results
-            if str(result.error_code or "").strip()
-        }
-        if not error_codes:
-            return True
-        if any(code in self._TERMINAL_TOOL_ERROR_CODES for code in error_codes):
-            return False
-        has_non_replan_error = any(code in self._NON_REPLAN_ERROR_CODES for code in error_codes)
-        if not has_non_replan_error:
-            return True
-        if available_tools:
-            failed_names = {str(result.tool_name) for result in tool_results}
-            all_names = {str(tool.get("function", {}).get("name", "")) for tool in available_tools}
-            if all_names - failed_names:
-                return True
-        return False
 
     def _extract_chat_attachments_from_tool_results(
         self,
@@ -359,20 +332,3 @@ class FunctionCallingResponseMixin:
                 continue
             merged[key] = value
         return merged
-
-    def _classify_final_failure(
-        self,
-        tool_failures: list[dict[str, Any]],
-        all_tools_failed: bool,
-    ) -> str:
-        if tool_failures and all(
-            item.get("error_code") == "ACCESS_DENIED" for item in tool_failures
-        ):
-            return "ACCESS_DENIED"
-        if tool_failures and all(
-            item.get("error_code") == "INVALID_PARAMETERS" for item in tool_failures
-        ):
-            return "INVALID_TOOL_CALL"
-        if all_tools_failed and tool_failures:
-            return "ALL_TOOLS_FAILED"
-        return "EMPTY_FINAL_RESPONSE"

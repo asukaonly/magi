@@ -26,6 +26,27 @@ from .types import ToolCallResult
 
 logger = get_logger(__name__)
 
+_SUPPRESS_TOOL = {
+    "NO_PROVIDERS_CONFIGURED", "PROVIDER_CHALLENGE", "PROVIDER_NOT_CONFIGURED", "TOOL_EFFECT_UNCERTAIN",
+}
+_AUTHORITY_DENIED = {"AUTH_REQUIRED", "PERMISSION_DENIED", "POLICY_BLOCKED", "ROLE_NOT_ALLOWED"}
+_TERMINAL_EFFECT = {
+    "TOOL_EFFECT_ALREADY_COMPLETED", "TOOL_EFFECT_IDENTITY_REQUIRED",
+    "TOOL_EFFECT_LEDGER_UNAVAILABLE", "TOOL_EFFECT_UNCERTAIN",
+}
+
+
+def _can_replan(state: FunctionCallingStepState, failures: list[ToolCallResult]) -> bool:
+    """Only authority or availability failures need another offered capability."""
+    denied = set()
+    for result in failures:
+        code = (result.error_code or "").strip().upper()
+        if code in _TERMINAL_EFFECT:
+            return False
+        if code in _AUTHORITY_DENIED or code in _SUPPRESS_TOOL:
+            denied.add(result.tool_name)
+    return not denied or any(tool["function"]["name"] not in denied for tool in state.tools)
+
 
 class FunctionCallingToolBatchExecutor:
     """Execute and record tool calls requested by one LLM step."""
@@ -89,42 +110,28 @@ class FunctionCallingToolBatchExecutor:
         iteration: int,
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
-        if all(not result.success for result in tool_results):
-            return await self._handle_all_tools_failed(
-                state=state,
-                tool_results=tool_results,
-                ctx=ctx,
-                iteration=iteration,
-                iteration_started_at_ms=iteration_started_at_ms,
+        can_continue = any(result.success for result in tool_results)
+        if can_continue:
+            summary = f"Executed {len(tool_results)} tool call(s)"
+        else:
+            summary = "All requested tools failed"
+            can_continue = _can_replan(state, tool_results)
+            await self._emit_all_tools_failed_event(
+                state=state, tool_results=tool_results, ctx=ctx, iteration=iteration, replan_allowed=can_continue,
             )
-
-        return await self._complete_successful_tool_batch(
-            state=state,
-            tool_count=len(tool_results),
-            ctx=ctx,
-            iteration=iteration,
-            iteration_started_at_ms=iteration_started_at_ms,
-        )
-
-    async def _complete_successful_tool_batch(
-        self,
-        *,
-        state: FunctionCallingStepState,
-        tool_count: int,
-        ctx: StepExecutionContext,
-        iteration: int,
-        iteration_started_at_ms: int | None,
-    ) -> FunctionCallingStepOutcome:
         await self._driver._complete_iteration_trace(
             run_id=ctx.run_id,
             turn_id=ctx.turn_id,
             iteration=iteration,
             execution_agent_id=ctx.execution_agent_id,
             started_at_ms=iteration_started_at_ms,
-            status="completed",
-            result_preview=f"Executed {tool_count} tool call(s)",
+            status="completed" if can_continue else "failed",
+            result_preview=summary if can_continue else None,
+            error_text=None if can_continue else summary,
         )
-        return FunctionCallingStepOutcome(status="continue", iteration=iteration)
+        if can_continue:
+            return FunctionCallingStepOutcome(status="continue", iteration=iteration)
+        return FunctionCallingStepOutcome(status="failed", iteration=iteration, failure_reason="ALL_TOOLS_FAILED")
 
     async def _execute_tool_batch(
         self,
@@ -563,48 +570,14 @@ class FunctionCallingToolBatchExecutor:
             }
         )
 
-    async def _handle_all_tools_failed(
-        self,
-        *,
-        state: FunctionCallingStepState,
-        tool_results: list[ToolCallResult],
-        ctx: StepExecutionContext,
-        iteration: int,
-        iteration_started_at_ms: int | None,
-    ) -> FunctionCallingStepOutcome:
-        replan_allowed = self._driver._should_allow_replan_after_failed_iteration(
-            tool_results,
-            available_tools=state.tools,
-        )
-        await self._emit_all_tools_failed_event(
-            state=state,
-            tool_results=tool_results,
-            replan_allowed=replan_allowed,
-            ctx=ctx,
-            iteration=iteration,
-        )
-        if replan_allowed:
-            return await self._continue_after_all_tools_failed(
-                ctx=ctx,
-                iteration=iteration,
-                iteration_started_at_ms=iteration_started_at_ms,
-            )
-
-        return await self._fail_after_all_tools_failed(
-            state=state,
-            ctx=ctx,
-            iteration=iteration,
-            iteration_started_at_ms=iteration_started_at_ms,
-        )
-
     async def _emit_all_tools_failed_event(
         self,
         *,
         state: FunctionCallingStepState,
         tool_results: list[ToolCallResult],
-        replan_allowed: bool,
         ctx: StepExecutionContext,
         iteration: int,
+        replan_allowed: bool,
     ) -> None:
         await self._driver._emit_loop_event(
             {
@@ -619,48 +592,6 @@ class FunctionCallingToolBatchExecutor:
                 "execution_preset": ctx.execution_preset,
                 "execution_agent_id": ctx.execution_agent_id,
             }
-        )
-
-    async def _continue_after_all_tools_failed(
-        self,
-        *,
-        ctx: StepExecutionContext,
-        iteration: int,
-        iteration_started_at_ms: int | None,
-    ) -> FunctionCallingStepOutcome:
-        await self._driver._complete_iteration_trace(
-            run_id=ctx.run_id,
-            turn_id=ctx.turn_id,
-            iteration=iteration,
-            execution_agent_id=ctx.execution_agent_id,
-            started_at_ms=iteration_started_at_ms,
-            status="completed",
-            result_preview="All requested tools failed",
-        )
-        return FunctionCallingStepOutcome(status="continue", iteration=iteration)
-
-    async def _fail_after_all_tools_failed(
-        self,
-        *,
-        state: FunctionCallingStepState,
-        ctx: StepExecutionContext,
-        iteration: int,
-        iteration_started_at_ms: int | None,
-    ) -> FunctionCallingStepOutcome:
-        state.all_tools_failed = True
-        await self._driver._complete_iteration_trace(
-            run_id=ctx.run_id,
-            turn_id=ctx.turn_id,
-            iteration=iteration,
-            execution_agent_id=ctx.execution_agent_id,
-            started_at_ms=iteration_started_at_ms,
-            status="failed",
-            error_text="All requested tools failed",
-        )
-        return FunctionCallingStepOutcome(
-            status="failed",
-            iteration=iteration,
-            failure_reason=self._driver._classify_final_failure(state.tool_failures, state.all_tools_failed),
         )
 
     async def _cancel_tool_batch(
@@ -696,5 +627,5 @@ class FunctionCallingToolBatchExecutor:
         if not can_revisit_read(record.result):
             state.blocked_attempts.setdefault(record.fingerprint, failure_prerequisite(record.result))
         state.tool_failures.append(build_tool_failure_summary(record.result))
-        if error_code in self._driver._SUPPRESS_TOOL_AFTER_ERROR_CODES:
+        if error_code in _SUPPRESS_TOOL:
             state.suppressed_tool_names.add(record.result.tool_name)

@@ -996,7 +996,8 @@ async def test_execute_with_tools_blocks_unchanged_failed_tool_retry() -> None:
 
 
 @pytest.mark.asyncio
-async def test_execute_with_tools_repairs_parameters_after_failed_batch() -> None:
+@pytest.mark.parametrize("repeat", [False, True])
+async def test_execute_with_tools_repairs_parameters_after_failed_batch(repeat: bool) -> None:
     invalid = ToolResult(
         success=False,
         error="Invalid date range. Use YYYY-MM-DD for the search dates.",
@@ -1037,6 +1038,8 @@ async def test_execute_with_tools_repairs_parameters_after_failed_batch() -> Non
         ],
         [],
     ]
+    if repeat:
+        calls.insert(1, [ToolCall("duplicate", "web-search", dict(calls[0][0].arguments))])
     llm_requests: list[dict[str, Any]] = []
 
     async def call_llm(**kwargs: Any) -> dict[str, Any]:
@@ -1062,7 +1065,7 @@ async def test_execute_with_tools_repairs_parameters_after_failed_batch() -> Non
     assert any(tool["function"]["name"] == "web-search" for tool in llm_requests[1]["tools"])
     assert [failure["error_code"] for failure in result.tool_failures] == [
         "INVALID_PARAMETERS", "INVALID_PARAMETERS",
-    ]
+    ] + (["REPEATED_FAILED_TOOL_CALL"] if repeat else [])
     repaired = next(
         message for message in llm_requests[-1]["messages"]
         if message.get("tool_call_id") == "corrected"

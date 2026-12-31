@@ -91,32 +91,6 @@ class FunctionCallingOrchestrator:
     """
 
     _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
-    _NON_REPLAN_ERROR_CODES = {
-        "AUTH_REQUIRED",
-        "NO_PROVIDERS_CONFIGURED",
-        "PERMISSION_DENIED",
-        "POLICY_BLOCKED",
-        "PROVIDER_CHALLENGE",
-        "PROVIDER_NOT_CONFIGURED",
-        "REPEATED_FAILED_TOOL_CALL",
-        "ROLE_NOT_ALLOWED",
-        "TOOL_EFFECT_ALREADY_COMPLETED",
-        "TOOL_EFFECT_IDENTITY_REQUIRED",
-        "TOOL_EFFECT_LEDGER_UNAVAILABLE",
-        "TOOL_EFFECT_UNCERTAIN",
-    }
-    _TERMINAL_TOOL_ERROR_CODES = {
-        "TOOL_EFFECT_ALREADY_COMPLETED",
-        "TOOL_EFFECT_IDENTITY_REQUIRED",
-        "TOOL_EFFECT_LEDGER_UNAVAILABLE",
-        "TOOL_EFFECT_UNCERTAIN",
-    }
-    _SUPPRESS_TOOL_AFTER_ERROR_CODES = {
-        "NO_PROVIDERS_CONFIGURED",
-        "PROVIDER_CHALLENGE",
-        "PROVIDER_NOT_CONFIGURED",
-        "TOOL_EFFECT_UNCERTAIN",
-    }
     _SLOW_SCAN_WARNING_SECONDS = 5.0
 
     def __init__(
@@ -697,7 +671,6 @@ class FunctionCallingOrchestrator:
             tool_expansion_count=state.tool_expansion_count,
             step_limit=state.step_limit,
             tool_progress=state.tool_progress.snapshot(),
-            all_tools_failed=state.all_tools_failed,
             blocked_attempts=dict(state.blocked_attempts),
             suppressed_tool_names=set(state.suppressed_tool_names),
             reason=reason,

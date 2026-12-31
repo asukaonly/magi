@@ -202,7 +202,7 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "pending"
         elif outcome.status == "completed" and action_coverage(state.instructions.text, state.tool_evidence).missing:
             outcome.delivery_status = "partial" if any(item.success for item in state.tool_evidence) else "none"
-        elif outcome.status == "completed" and not state.stop_reason and not state.all_tools_failed:
+        elif outcome.status == "completed" and not state.stop_reason:
             outcome.delivery_status = "completed"
         elif outcome.delivery_status != "none" and (
             any(item.success for item in state.tool_evidence) or (outcome.status == "completed" and outcome.content.strip())

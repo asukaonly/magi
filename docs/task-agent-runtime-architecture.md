@@ -1253,6 +1253,13 @@ A new write decision rechecks permission, the ledger,
 the inspected bytes and the live version. Other failures, unknown effects and
 unrelated reads never reopen the attempt.
 
+A blocked repeat rejects only that attempt. The model can select another
+target or explain the failure even when only one tool is offered. The batch
+owner removes unavailable providers before deciding whether any alternative
+remains after an authority denial. An all-failed batch with a terminal effect
+ledger error cannot replan. Repeated invalid proposals count towards the
+same progress check as other batches.
+
 Count complete tool batches
 without new observations. After two static repeats or five unchanged batches
 with a temporary failure or ineligible polling batch, give the next decision one chance

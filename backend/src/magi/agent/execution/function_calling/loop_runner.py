@@ -312,7 +312,6 @@ class FunctionCallingLoopRunner:
             state.message_payload = dict(checkpoint.message_payload)
             state.tool_expansion_count = checkpoint.tool_expansion_count
             state.tool_progress = checkpoint.tool_progress.snapshot()
-            state.all_tools_failed = checkpoint.all_tools_failed
             state.blocked_attempts = dict(checkpoint.blocked_attempts)
             state.suppressed_tool_names = set(checkpoint.suppressed_tool_names)
         if not run_input.allow_memory_lookup:

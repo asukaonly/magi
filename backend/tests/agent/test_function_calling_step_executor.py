@@ -1424,64 +1424,45 @@ async def test_step_executor_returns_control_after_one_step_until_called_again(m
     assert step_state.iteration == 2
 
 
-@pytest.mark.parametrize("error_code", [
-    "NO_PROVIDERS_CONFIGURED", "PROVIDER_CHALLENGE", "PROVIDER_NOT_CONFIGURED",
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_code,without_alternative,with_alternative", [
+    ("NO_PROVIDERS_CONFIGURED", "failed", "continue"),
+    ("PROVIDER_CHALLENGE", "failed", "continue"),
+    ("PROVIDER_NOT_CONFIGURED", "failed", "continue"),
+    ("PERMISSION_DENIED", "failed", "continue"),
+    ("ROLE_NOT_ALLOWED", "failed", "continue"),
+    ("AUTH_REQUIRED", "failed", "continue"),
+    ("POLICY_BLOCKED", "failed", "continue"),
+    ("ACCESS_DENIED", "continue", "continue"),
+    ("TOOL_EFFECT_ALREADY_COMPLETED", "failed", "failed"),
+    ("TOOL_EFFECT_IDENTITY_REQUIRED", "failed", "failed"),
+    ("TOOL_EFFECT_LEDGER_UNAVAILABLE", "failed", "failed"),
+    ("TOOL_EFFECT_UNCERTAIN", "failed", "failed"),
 ])
-@pytest.mark.parametrize("alternative_available", [False, True])
-def test_provider_failure_replans_when_another_tool_is_available(
-    error_code: str, alternative_available: bool,
+@pytest.mark.parametrize("alternative", [False, True])
+async def test_failed_batch_recovery_boundary(
+    monkeypatch, error_code, without_alternative, with_alternative, alternative,
 ) -> None:
-    orchestrator = _build_orchestrator()
+    from unittest.mock import AsyncMock
 
-    results = [
-        ToolCallResult(
-            tool_call_id="call_1",
-            tool_name="weather",
-            success=False,
-            error="API key not configured",
-            error_code=error_code,
-            execution_time=0.01,
-        )
-    ]
-    available_tools = [
-        {"type": "function", "function": {"name": "weather"}},
-    ]
-    if alternative_available:
-        available_tools.append({"type": "function", "function": {"name": "web-search"}})
-
-    allowed = orchestrator._should_allow_replan_after_failed_iteration(
-        results,
-        available_tools=available_tools,
+    host = _build_orchestrator()
+    names = ["weather", "web-search"] if alternative else ["weather"]
+    state = host.build_step_state(
+        turn=UserTurnInput(text="Check weather"), system_prompt="system",
+        selected_tools=names, conversation_history=[],
     )
-    assert allowed is alternative_available
-
-
-@pytest.mark.parametrize("untried_available", [False, True])
-def test_target_denial_still_allows_a_different_target(untried_available) -> None:
-    orchestrator = _build_orchestrator()
-
-    results = [
-        ToolCallResult(
-            tool_call_id="call_1",
-            tool_name="weather",
-            success=False,
-            error="Access denied for this target",
-            error_code="ACCESS_DENIED",
-            execution_time=0.01,
-        )
-    ]
-    available_tools = [
-        {"type": "function", "function": {"name": "weather"}},
-    ]
-
-    if untried_available:
-        available_tools.append({"type": "function", "function": {"name": "web-search"}})
-
-    allowed = orchestrator._should_allow_replan_after_failed_iteration(
-        results,
-        available_tools=available_tools,
+    monkeypatch.setattr(host, "_call_llm_with_tools", AsyncMock(return_value={
+        "tool_calls": [ToolCall("call", "weather", {})],
+    }))
+    monkeypatch.setattr(host, "_execute_tool_call", AsyncMock(return_value=ToolCallResult(
+        "call", "weather", False, error_code=error_code,
+    )))
+    outcome = await host.step_executor.execute_step(
+        state=state, user_id="user", session_id="session", run_id="run",
+        turn_id="turn", execution_preset="chat", execution_agent_id="chat",
     )
-    assert allowed is True
+    assert outcome.status == (with_alternative if alternative else without_alternative)
+    assert outcome.failure_reason == ("ALL_TOOLS_FAILED" if outcome.status == "failed" else None)
 
 
 @pytest.mark.asyncio
