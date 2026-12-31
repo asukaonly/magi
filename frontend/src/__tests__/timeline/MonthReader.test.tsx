@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { APP_EVENTS } from '@/constants/events';
+import { recentAlbumWindow } from '@/domain/timeline/calendarWindow';
 import { checkAlbumCoverage, requestAlbum, type AlbumItem, type AlbumView } from '@/api/modules/timelineAlbum';
 import { MonthReader } from '@/components/timeline/album/MonthReader';
 import { ImportAlbumButton } from '@/components/history-imports/ImportAlbumButton';
@@ -36,6 +37,27 @@ function setup(blind=false,importJobId?:string) {
   const view = render(<MemoryRouter><MonthReader {...props}/></MemoryRouter>);
   return {props,...view};
 }
+
+it('binds a rolling read to 30 local dates and refuses mixed import or baseline scopes', async () => {
+  const acrossYears = recentAlbumWindow(new Date(2026, 0, 3, 11));
+  expect(acrossYears).toEqual({
+    through:'2026-01-03', start:new Date(2025,11,5).getTime()/1000, end:new Date(2026,0,4).getTime()/1000,
+  });
+  const recent = recentAlbumWindow();
+  const request = {
+    recent_through:recent.through, timezone:scope.timezone, photos:[],
+    include_chat:false, include_web:false, compare_history:false,
+  };
+  const signal = new AbortController().signal;
+  transport.post.mockResolvedValueOnce({...result,start:recent.start,end:recent.end,items:[]});
+  await requestAlbum(request,{intent:'read'},recent.start,recent.end,signal);
+  expect(transport.post.mock.calls[0][1]).toEqual({...request,intent:'read'});
+  for (const update of [{import_job_id:'test'}, {compare_history:true}, {recent_through:'2023-01-01'}]) {
+    await expect(requestAlbum({...request,...update},{intent:'read'},recent.start,recent.end,signal)).rejects.toThrow();
+  }
+  expect(transport.post).toHaveBeenCalledOnce();
+});
+
 it('lets the owner add a separate note from a monthly excerpt without copying it', async () => {
   setup();
   await screen.findByText(note.text);

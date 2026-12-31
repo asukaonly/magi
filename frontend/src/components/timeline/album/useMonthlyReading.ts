@@ -66,8 +66,9 @@ export function useMonthlyReading({start,end,timezone,blind,trials,importJobId}:
     try {
       const view = await requestAlbum(scope,action,start,end,controller.signal);
       if (!current() || controller.signal.aborted) return;
-      const order = action.intent === 'compare' ? startTrial(trials,scope.month) : undefined;
-      if (!trials.has(scope.month)) trials.set(scope.month,'seen');
+      const trialKey = scope.month ?? scope.recent_through;
+      const order = action.intent === 'compare' ? startTrial(trials,trialKey) : undefined;
+      if (!trials.has(trialKey)) trials.set(trialKey,'seen');
       setAccounts(view.photo_accounts);
       setReading({view,kind:action.intent,order,key:deviceScope});
     } catch {

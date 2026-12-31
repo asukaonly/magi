@@ -18,11 +18,13 @@ async def check_coverage(
     history: PersonalHistory, scope: Scope, references: set[str]
 ) -> dict[str, int | bool]:
     """Replay ordinary discovery, then compare the owner's independent reference set."""
-    month = scope.month
+    month = scope.period
     memory = history.memory
     async with memory.memory_operation_guard():
         revision = await governance_revision(memory)
         now = time.time()
+        if not month.current(now):
+            raise HistoryChanged
         # Do not inject keeps, requested IDs or search matches into the candidate pool.
         pool = await build_pool(
             history,

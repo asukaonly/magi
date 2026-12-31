@@ -45,6 +45,7 @@ def test_pair_votes_are_grounded_and_duplicate_subjects_collapse():
     first = ballot([group, two], ZONE, reverse=False)
     last = ballot([group, two], ZONE, reverse=True)
     assert json.loads(first.payload)[0]["frequency"] == "higher"
+    assert json.loads(first.payload)[0]["first"]["at"] == "07-01 10:00"
     assert rounds([one]) == rounds([group, two]) == 2
     a, b, c = first.refs["R1"], first.refs["R1b"], last.refs["R2"]
     assert a.cue.links[0].relation == "return" and b.cue.links[0].relation == "span"

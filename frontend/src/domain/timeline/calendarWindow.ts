@@ -38,6 +38,15 @@ export const shiftPeriodStart = (scale: TimelineScale, start: number, amount: nu
 export const clampToCurrentPeriod = (scale: TimelineScale, start: number): number =>
   Math.min(start, getCurrentPeriodStart(scale));
 
+export function recentAlbumWindow(now = new Date()) {
+  const today = getCurrentPeriodStart('day', now);
+  return {
+    start: shiftPeriodStart('day', today, -29),
+    end: shiftPeriodStart('day', today, 1),
+    through: isoDateForTimestamp(today),
+  };
+}
+
 export function formatWindowLabel(scale: TimelineScale, start: number, end: number, locale: string): string {
   const s = new Date(start * 1000);
   if (scale === "month")

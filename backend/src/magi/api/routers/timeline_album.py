@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import date
+import time
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ...timeline.album.candidates import Month
+from ...memory.period_originals import ReviewPeriod
 from ...timeline.album.coverage import check_coverage
 from ...timeline.album.imports import import_months
 from ...timeline.album.observations import Section
@@ -112,28 +113,46 @@ class PhotoAccount(BaseModel):
     connection_id: str = Field(min_length=1, max_length=512)
 
 
-class AlbumSettings(BaseModel):
+class AlbumWindow(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str | None = Field(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    recent_through: str | None = Field(None, pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     timezone: str = Field(min_length=1, max_length=100)
+
+    def interval(self) -> ReviewPeriod:
+        zone = ZoneInfo(self.timezone)
+        if self.recent_through:
+            return ReviewPeriod.recent(date.fromisoformat(self.recent_through), zone)
+        return ReviewPeriod.month(date.fromisoformat(f"{self.month}-01"), zone)
+
+    @model_validator(mode="after")
+    def valid_calendar(self) -> AlbumWindow:
+        if bool(self.month) == bool(self.recent_through):
+            raise ValueError("Choose a calendar month or the current rolling window")
+        try:
+            if not self.interval().current(time.time()):
+                raise ValueError("The local day has changed")
+        except (ValueError, OverflowError, OSError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Invalid review interval or timezone") from exc
+        return self
+
+
+class AlbumSettings(AlbumWindow):
     include_chat: bool = False
     include_web: bool = False
     compare_history: bool = False
     photos: list[PhotoAccount] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
-    def valid_calendar(self) -> AlbumSettings:
-        try:
-            self.scope()
-        except (ValueError, OverflowError, ZoneInfoNotFoundError) as exc:
-            raise ValueError("Invalid calendar month or timezone") from exc
+    def valid_history(self) -> AlbumSettings:
+        if self.recent_through and self.compare_history:
+            raise ValueError("Baseline comparison requires a calendar month")
         return self
 
     def scope(self, import_job_id: str | None = None) -> Scope:
-        month = Month.at(date.fromisoformat(self.month + "-01"), ZoneInfo(self.timezone))
         return Scope(
-            month,
+            self.interval(),
             self.include_chat,
             import_job_id,
             tuple(sorted({(row.source, row.connection_id) for row in self.photos})),
@@ -152,7 +171,11 @@ class AlbumRequest(AlbumSettings):
         if (self.intent in {"select", "compare"}) != bool(self.token):
             raise ValueError("Model selection requires an explicit preview")
         if self.import_job_id and (
-            not self.include_chat or self.photos or self.include_web or self.compare_history
+            not self.include_chat
+            or self.photos
+            or self.include_web
+            or self.compare_history
+            or self.recent_through
         ):
             raise ValueError("Imported originals require a selection")
         return self

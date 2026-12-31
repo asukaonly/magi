@@ -1,5 +1,22 @@
 # Timeline Domain Architecture
 
+## Album periods and originals
+
+The album accepts exactly one natural month or a rolling window ending on
+today's local date. The latter starts 29 local midnights earlier. The
+exclusive end is tomorrow's midnight in the requested IANA zone, even over
+a daylight saving change. Original reads stop at the earlier of that end
+and the current instant. A stale local day requires a fresh read. Import
+batches and comparisons with prior calendar months stay month-scoped.
+
+The period reader under memory reads each selected source independently
+through PersonalHistory, including retained archives, with an optional
+connection filter and a bounded page budget. The consumer receives authorized
+originals before any calendar preview quotas or highlight selection. A
+remaining cursor or incomplete provider scan marks coverage partial. The
+caller owns the governance fence across sources and rechecks it before
+publishing.
+
 ## Monthly album selection
 
 Passive groups ignore merged browser bursts, subframes, reloads and redirect
@@ -81,7 +98,7 @@ selection rounds. Before making that offer the service limits the
 eligible set to 80 subjects and 7,200 UTF-8 bytes of complete serialized
 cards. It allocates room to both owner expressions and activities.
 Comparison uses that exact set for both selectors. Activity cards include
-at most three verified pairs of day/time, checked label and page category.
+at most three verified pairs of local month/day/time, checked label and page category.
 Only an approved frequency band can describe earlier months. A temporary
 reference selects one focus. The client renders the resulting evidence
 with localized templates. No generated narrative, raw URL, profile,

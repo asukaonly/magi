@@ -9,13 +9,14 @@ from ...memory.history_governance import governance_revision
 from ...memory.history_imports.album import imported_words
 from ...memory.l2.experiences.curation import unavailable
 from ...memory.l2.experiences.organization import OrganizationStore
+from ...memory.period_originals import ReviewPeriod
 from ...memory.personal_history import HistoryChanged, PersonalHistory
-from .candidates import Month, Pool
+from .candidates import Pool
 from .selection import candidate
 
 
 async def import_pool(
-    history: PersonalHistory, job_id: str, zone: ZoneInfo, month: Month | None = None
+    history: PersonalHistory, job_id: str, zone: ZoneInfo, month: ReviewPeriod | None = None
 ) -> Pool:
     """Resolve only current authorized originals, using occurrence rather than ingestion time."""
     revision = await governance_revision(history.memory)

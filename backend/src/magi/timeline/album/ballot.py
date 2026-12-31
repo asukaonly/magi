@@ -30,7 +30,7 @@ def rounds(choices: list[Pick]) -> int:
 
 
 def _point(point: Point, zone: ZoneInfo) -> dict[str, str]:
-    value = {"at": datetime.fromtimestamp(point.timestamp, zone).strftime("%d %H:%M")}
+    value = {"at": datetime.fromtimestamp(point.timestamp, zone).strftime("%m-%d %H:%M")}
     if point.label:
         value["label"] = point.label
     if point.section:
@@ -62,7 +62,7 @@ def _card(
     }
     if not cue:
         refs[ref] = row
-        card["day"] = row.day.day
+        card["day"] = row.day.strftime("%m-%d")
         return card
     card.update(records=cue.count, days=cue.days)
     if cue.kind in ("music", "genre"):

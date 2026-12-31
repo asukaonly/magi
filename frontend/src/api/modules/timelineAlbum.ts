@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recentAlbumWindow } from '@/domain/timeline/calendarWindow';
 import { api, unwrapGatewayPayload } from '../client';
 import { experienceImageSchema } from './timelineExperiences';
 
@@ -34,8 +35,9 @@ const view = z.object({
 export type AlbumView = z.infer<typeof view>;
 export type AlbumItem = z.infer<typeof item>;
 export type PhotoAccount = z.infer<typeof account>;
-export type AlbumScope = {
-  month:string; timezone:string; include_chat:boolean; include_web:boolean; compare_history:boolean; import_job_id?:string; photos:PhotoAccount[];
+export type AlbumDates = {month:string; recent_through?:never} | {month?:never; recent_through:string};
+export type AlbumScope = AlbumDates & {
+  timezone:string; include_chat:boolean; include_web:boolean; compare_history:boolean; import_job_id?:string; photos:PhotoAccount[];
 };
 export type AlbumAction = {intent:'read'|'prepare'} | {intent:'select'|'compare'; token:string};
 
@@ -71,6 +73,13 @@ function validCue(row: AlbumItem, scope: AlbumScope, end: number): boolean {
 export async function requestAlbum(
   scope: AlbumScope, action: AlbumAction, start: number, end: number, signal: AbortSignal,
 ): Promise<AlbumView> {
+  if (scope.recent_through) {
+    const recent = recentAlbumWindow();
+    if (scope.compare_history || scope.import_job_id || recent.through !== scope.recent_through ||
+        recent.start !== start || recent.end !== end) {
+      throw new Error('Invalid rolling review scope');
+    }
+  }
   const response = await api.post('/timeline/album', {...scope,...action}, {signal, timeout:60_000});
   const result = view.parse(unwrapGatewayPayload(response));
   if (result.start !== start || result.end !== end || end <= start ||

@@ -29,7 +29,7 @@ an idea in the owner's words, or a revealing intermediate step of an experience.
 complaints about others, sensitive disclosures, quoted dialogue or boilerplate. In a work-only
 month prefer concrete project changes. Plans do not prove attendance. An empty list is valid.
 Records can also be groups. For each group, choose at most ONE ref: the main pair or one
-of its alternatives. Each pair links two records (at = local day HH:MM). Prefer a return to
+of its alternatives. Each pair links two records (at = local MM-DD HH:MM). Prefer a return to
 the same track on different days, a cluster of different songs by one artist, or a specific
 version change over a generic page visit. Counts are observations, not proof of choice,
 listening or authorship. Radio is weak. Do not fill a quota. Compare the entire list first.

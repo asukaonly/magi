@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
 
 from ...memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ...memory.history_governance import governance_revision
@@ -12,6 +10,7 @@ from ...memory.l1.overview_contracts import EventOverview, EventOverviewQuery
 from ...memory.l2.experiences.organization import OrganizationStore
 from ...memory.l2.experiences.period import period_experiences
 from ...memory.manual_entries.evidence import current_model_projections
+from ...memory.period_originals import ReviewPeriod, read_source_period
 from ...memory.personal_history import Event, HistoryChanged, PersonalHistory
 from ..passive import WEB_SOURCES, is_browser
 from ..period_moments import personal_record
@@ -25,19 +24,6 @@ from .selection import EXPRESSION_SOURCES, Pick, candidate
 _SOURCE_PAGES = 12
 _EXPERIENCES = 24
 _MEMBERS = 600
-
-
-@dataclass(frozen=True, slots=True)
-class Month:
-    start: float
-    end: float
-    zone: ZoneInfo
-
-    @classmethod
-    def at(cls, day: date, zone: ZoneInfo) -> Month:
-        start = datetime(day.year, day.month, 1, tzinfo=zone)
-        end = datetime(day.year + (day.month == 12), day.month % 12 + 1, 1, tzinfo=zone)
-        return cls(start.timestamp(), end.timestamp(), zone)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +43,7 @@ class Pool:
         }
 
 
-async def samples(history: PersonalHistory, month: Month, cutoff: float) -> EventOverview:
+async def samples(history: PersonalHistory, month: ReviewPeriod, cutoff: float) -> EventOverview:
     spec = EventOverviewQuery(
         boundaries=tuple(calendar_boundaries(month.start, month.end, str(month.zone))),
         retrieval_scopes=tuple(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
@@ -85,7 +71,7 @@ async def _members(
 
 async def build_pool(
     history: PersonalHistory,
-    month: Month,
+    month: ReviewPeriod,
     *,
     now: float,
     include_chat: bool = False,
@@ -142,22 +128,10 @@ async def build_pool(
     for source in EXPRESSION_SOURCES:
         if not include_chat and source in {"chat", "history_import"}:
             continue
-        cursor = None
-        for _ in range(_SOURCE_PAGES):
-            rows, cursor, incomplete = await history.page(
-                start=month.start,
-                end=cutoff,
-                source_type=source,
-                limit=100,
-                cursor=cursor,
-                include_archived=True,
-            )
-            partial |= incomplete
-            for row in rows:
-                add(row)
-            if not cursor:
-                break
-        partial |= bool(cursor)
+        coverage = await read_source_period(
+            history, month, source=source, cutoff=cutoff, pages=_SOURCE_PAGES, consume=add
+        )
+        partial |= coverage.partial
     groups, incomplete = await activity_groups(
         history,
         store,

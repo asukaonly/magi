@@ -12,10 +12,11 @@ from magi.demo.content import load_edition
 from magi.demo.experiences import DemoExperiences
 from magi.demo.history import open_history
 from magi.memory.l2.experiences.organization import OrganizationStore
+from magi.memory.period_originals import ReviewPeriod
 from magi.memory.personal_history import HistoryChanged, PersonalHistory
 from magi.memory.seal_store import SealStore
 from magi.timeline.album import candidates
-from magi.timeline.album.candidates import Month, build_pool
+from magi.timeline.album.candidates import build_pool
 from magi.timeline.album.coverage import check_coverage
 from magi.timeline.album.reading import Scope
 from magi.timeline.album.selection import candidate, for_model, ranked
@@ -63,13 +64,25 @@ def test_lookup_is_not_a_memory_unless_deliberately_kept(question):
 
 
 def test_private_snapshot_is_not_a_candidate_even_when_saved():
-    assert _pick("a trip", saved=True, metadata_json={
-        "activity_snapshot": {"provenance": {"privacy_level": "private"}},
-    }) is None
+    assert (
+        _pick(
+            "a trip",
+            saved=True,
+            metadata_json={
+                "activity_snapshot": {"provenance": {"privacy_level": "private"}},
+            },
+        )
+        is None
+    )
     assert _pick("a trip", source="browser") is None
-    assert _pick("a trip", source="custom", metadata_json={
-        "source_facets": [{"name": "browser.title", "text": "a trip"}]
-    }) is None
+    assert (
+        _pick(
+            "a trip",
+            source="custom",
+            metadata_json={"source_facets": [{"name": "browser.title", "text": "a trip"}]},
+        )
+        is None
+    )
 
 
 def test_authorship_is_independent_from_permission_and_marks():
@@ -105,7 +118,7 @@ async def test_missing_originals_are_recovered_without_changing_calendar_limits(
     edition = load_edition()
     async with open_history(tmp_path, edition.records) as history:
         for number, ref in [(9, "0925-2129"), (12, "1203-1320")]:
-            month = Month.at(date(2025, number, 1), ZONE)
+            month = ReviewPeriod.month(date(2025, number, 1), ZONE)
             result = await build_pool(history, month, now=month.end, include_chat=True)
             assert not result.partial
             assert result.coverage({ref})["sampled_matches"] == 0
@@ -136,7 +149,7 @@ async def test_missing_originals_are_recovered_without_changing_calendar_limits(
 async def test_source_budget_does_not_sacrifice_first_utterance_or_leak_partial(
     tmp_path, monkeypatch
 ):
-    month = Month.at(date(2025, 12, 1), ZONE)
+    month = ReviewPeriod.month(date(2025, 12, 1), ZONE)
     records = [
         dict(
             id=f"row-{i}",

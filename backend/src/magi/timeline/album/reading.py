@@ -10,9 +10,10 @@ from ...memory.history_governance import governance_revision
 from ...memory.l2.experiences.curation import digest
 from ...memory.l2.experiences.keeps import KeepStore
 from ...memory.l2.experiences.reading_images import member_images
+from ...memory.period_originals import ReviewPeriod
 from ...memory.personal_history import HistoryChanged, PersonalHistory
 from .ballot import shortlist
-from .candidates import Month, Pool, build_pool
+from .candidates import Pool, build_pool
 from .curator import Curator
 from .imports import import_pool
 from .selection import LIMIT, Pick, ranked
@@ -22,7 +23,7 @@ Intent = Literal["read", "prepare", "select", "compare"]
 
 @dataclass(frozen=True)
 class Scope:
-    month: Month
+    period: ReviewPeriod
     include_chat: bool
     import_job_id: str | None
     photos: tuple[tuple[str, str], ...]
@@ -31,15 +32,17 @@ class Scope:
 
 
 async def _collect(history: PersonalHistory, scope: Scope) -> Pool:
+    if not scope.period.current(time.time()):
+        raise HistoryChanged
     if scope.import_job_id:
-        return await import_pool(history, scope.import_job_id, scope.month.zone, scope.month)
+        return await import_pool(history, scope.import_job_id, scope.period.zone, scope.period)
     keep_limit = 600
     kept = await KeepStore(history.memory.memory_db_path, history.user_id).window(
-        scope.month.start, scope.month.end, limit=keep_limit + 1
+        scope.period.start, scope.period.end, limit=keep_limit + 1
     )
     pool = await build_pool(
         history,
-        scope.month,
+        scope.period,
         saved=frozenset(kept[:keep_limit]),
         now=time.time(),
         include_chat=scope.include_chat,
@@ -96,7 +99,7 @@ def _inputs(pool: Pool, scope: Scope) -> list[Pick]:
     # An explicit keep affects local presentation only, never model eligibility.
     return shortlist(
         [p for p in pool.items if scope.include_chat or p.source not in {"chat", "history_import"}],
-        scope.month.zone,
+        scope.period.zone,
     )
 
 
@@ -125,8 +128,8 @@ async def read_album(
             "comparison": None,
             "offer": None,
             "partial": pool.partial,
-            "start": scope.month.start,
-            "end": scope.month.end,
+            "start": scope.period.start,
+            "end": scope.period.end,
         }
         if intent == "read":
             visible = [
@@ -170,7 +173,7 @@ async def read_album(
         binding=binding,
         token=token or "",
         choices=choices,
-        zone=scope.month.zone,
+        zone=scope.period.zone,
         check=before_send,
     )
     async with memory.memory_operation_guard():

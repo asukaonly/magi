@@ -6,7 +6,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ...memory.l2.experiences.organization import OrganizationStore
-from ...memory.personal_history import PersonalHistory
+from ...memory.period_originals import ReviewPeriod, read_source_period
+from ...memory.personal_history import Event, PersonalHistory
 from .baseline import comparable, compare_groups, history_start
 from .groups import Group, group_observations
 from .observations import Observation, observation
@@ -28,26 +29,21 @@ async def collect_observations(
 ) -> tuple[list[Observation], bool]:
     """Do not infer frequencies from the calendar sample or collapse repeat IDs by title."""
     entries: dict[str, Observation] = {}
-    cursor = None
-    partial = False
-    for _ in range(_PAGES_PER_SOURCE):
-        rows, cursor, incomplete = await history.page(
-            start=start,
-            end=end,
-            source_type=source,
-            limit=100,
-            cursor=cursor,
-            include_archived=True,
-        )
-        partial |= incomplete
-        for row in rows:
-            if row["source"] == source and start <= row["timestamp"] < end:
-                if item := observation(row, zone, web=web):
-                    entries[item.event_id] = item
-        if not cursor:
-            break
+
+    def project(row: Event) -> None:
+        if item := observation(row, zone, web=web):
+            entries[item.event_id] = item
+
+    coverage = await read_source_period(
+        history,
+        ReviewPeriod(start, end, zone),
+        source=source,
+        cutoff=end,
+        pages=_PAGES_PER_SOURCE,
+        consume=project,
+    )
     omitted = await store.omitted_previews(list(entries))
-    return [item for key, item in entries.items() if key not in omitted], partial or bool(cursor)
+    return [item for key, item in entries.items() if key not in omitted], coverage.partial
 
 
 def as_pick(group: Group, zone: ZoneInfo) -> Pick:
