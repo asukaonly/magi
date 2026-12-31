@@ -38,7 +38,6 @@ class L2ExtractionPlan:
 
     decisions: list[L2ExtractionEventDecision]
     eligible_decisions: list[L2ExtractionEventDecision]
-    primary: L2ExtractionEventDecision | None
     batch_event_ids: list[str]
     skip_result: dict[str, Any] | None
 

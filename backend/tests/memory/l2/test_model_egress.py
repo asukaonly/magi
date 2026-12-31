@@ -197,7 +197,7 @@ async def test_pipeline_checks_original_rows_before_pinning_truncation_and_catal
         plan = build_l2_extraction_plan(rows)
         job = SimpleNamespace(attempt_key="attempt", bucket_key="batch", projection_leases=[])
         with bind_recipient(service):
-            batch = await host.extraction._prepare_extraction_batch(plan, plan.primary, job=job)
+            batch = await host.extraction._prepare_extraction_batch(plan, job=job)
             await service.extract_phase1(
                 event_window=batch.event_window, focal_subject=batch.focal_subject,
                 context_messages=batch.context_messages, existing_entities=batch.existing_entities,

@@ -188,18 +188,6 @@ def _prepared_extraction_batch(
 
 def build_l2_extraction_plan(stored_events: list[MemoryEvent]) -> L2ExtractionPlan:
     """Classify a batch and select the write-eligible L2 extraction workset."""
-    if not stored_events:
-        return L2ExtractionPlan(
-            decisions=[],
-            eligible_decisions=[],
-            primary=None,
-            batch_event_ids=[],
-            skip_result=_l2_extraction_skip_result(
-                skip_reason="empty_batch",
-                evidence_class=None,
-            ),
-        )
-
     decisions = [
         L2ExtractionEventDecision(
             event=event,
@@ -209,27 +197,18 @@ def build_l2_extraction_plan(stored_events: list[MemoryEvent]) -> L2ExtractionPl
         for event in stored_events
     ]
     eligible_decisions = [decision for decision in decisions if decision.is_extraction_eligible]
+    skip_result = None
     if not eligible_decisions:
-        last_decision = decisions[-1]
-        return L2ExtractionPlan(
-            decisions=decisions,
-            eligible_decisions=[],
-            primary=None,
-            batch_event_ids=[],
-            skip_result=_l2_extraction_skip_result(
-                skip_reason=last_decision.policy.skip_reason or "no_eligible_events",
-                evidence_class=last_decision.classification.evidence_class,
-            ),
+        last = decisions[-1] if decisions else None
+        skip_result = _l2_extraction_skip_result(
+            skip_reason=(last.policy.skip_reason or "no_eligible_events") if last else "empty_batch",
+            evidence_class=last.classification.evidence_class if last else None,
         )
-
     return L2ExtractionPlan(
         decisions=decisions,
         eligible_decisions=eligible_decisions,
-        primary=eligible_decisions[-1],
-        batch_event_ids=normalize_event_ids(
-            [decision.event.event_id for decision in eligible_decisions]
-        ),
-        skip_result=None,
+        batch_event_ids=normalize_event_ids(decision.event.event_id for decision in eligible_decisions),
+        skip_result=skip_result,
     )
 
 
@@ -265,7 +244,8 @@ class BatchExtractor:
             return await self._extract_for_recipient(job)
 
     async def _extract_for_recipient(self, job: L2BatchJob) -> dict[str, Any]:
-        if self.state.cognition_store is None:
+        store = self.state.cognition_store
+        if store is None:
             return {
                 "relation_count": 0,
                 "assertion_count": 0,
@@ -280,30 +260,12 @@ class BatchExtractor:
         self._record_extraction_decisions(extraction_plan)
 
         if extraction_plan.skip_result is not None:
-            skip_reason = str(extraction_plan.skip_result.get("skip_reason") or "")
-            if skip_reason:
-                self.values.increment_bucket(self.state.stats.skip_by_reason, skip_reason)
+            self.values.increment_bucket(self.state.stats.skip_by_reason, extraction_plan.skip_result["skip_reason"])
             await self.links.replace_event_entity_links_with_empty(job.projection_leases)
             return extraction_plan.skip_result
 
-        primary_decision = extraction_plan.primary
-        if primary_decision is None:  # pragma: no cover - defensive guard
-            await self.links.replace_event_entity_links_with_empty(job.projection_leases)
-            return _l2_extraction_skip_result(
-                skip_reason="no_eligible_events",
-                evidence_class=None,
-            )
-        policy_skip = self._policy_skip_result(primary_decision)
-        if policy_skip is not None:
-            await self.links.replace_event_entity_links_with_empty(job.projection_leases)
-            return policy_skip
-
         with entity_query_preparation():
-            batch = await self._prepare_extraction_batch(
-                extraction_plan,
-                primary_decision,
-                job=job,
-            )
+            batch = await self._prepare_extraction_batch(extraction_plan, job=job)
         structured_only_result = await self._maybe_structured_only(batch)
         if structured_only_result is not None:
             await self.links.replace_event_entity_links_with_empty(batch.projection_leases)
@@ -313,12 +275,12 @@ class BatchExtractor:
         await self.claims.assert_current_projection_attempt(batch)
         await self._persist_phase1_outputs(batch, phase1_flow)
         requests = phase1_flow.phase1_result.remember_event_ids
-        if requests and self.state.cognition_store is not None:
-            await self.state.cognition_store.chat_changes.record_requests(requests, leases=batch.projection_leases)
+        if requests:
+            await store.chat_changes.record_requests(requests, leases=batch.projection_leases)
         if not phase1_flow.phase1_result.has_content:
             return await self._empty_phase1_result(batch, phase1_flow)
 
-        return await self.materializer.run_projection_flow(batch, phase1_flow)
+        return await self.materializer.run_projection_flow(batch, phase1_flow, store=store)
 
     def _record_extraction_decisions(self, extraction_plan: L2ExtractionPlan) -> None:
         self.state.stats.events_evaluated += len(extraction_plan.decisions)
@@ -354,28 +316,12 @@ class BatchExtractor:
                 skip_reason=policy.skip_reason,
             )
 
-    def _policy_skip_result(
-        self,
-        primary_decision: L2ExtractionEventDecision,
-    ) -> dict[str, Any] | None:
-        policy = primary_decision.policy
-        if primary_decision.is_extraction_eligible:
-            return None
-        if policy.skip_reason:
-            self.values.increment_bucket(self.state.stats.skip_by_reason, policy.skip_reason)
-        return _l2_extraction_skip_result(
-            skip_reason=policy.skip_reason,
-            evidence_class=primary_decision.classification.evidence_class,
-        )
-
     async def _prepare_extraction_batch(
         self,
         extraction_plan: L2ExtractionPlan,
-        primary_decision: L2ExtractionEventDecision,
         *,
         job: L2BatchJob,
     ) -> _PreparedExtractionBatch:
-        event, policy = primary_decision.event, primary_decision.policy
         eligible_events = self._eligible_event_tuples(extraction_plan)
         batch_event_ids = extraction_plan.batch_event_ids
         egress = extraction_policy()
@@ -400,7 +346,7 @@ class BatchExtractor:
                 event, policy, admitted_events, batch_event_ids,
             )
         else:
-            classification = primary_decision.classification
+            event, classification, policy = eligible_events[-1]
             context_messages, history_contexts = [], []
         extraction_profile = self._resolve_batch_extraction_profile(event)
         self_entity_id = self.entity_evidence.resolve_self_entity_id(event)

@@ -9,7 +9,6 @@ import json
 import math
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -17,7 +16,6 @@ from _shared.memory_schema import apply_memory_shared_schema
 from magi.memory.l1.event_store import L1EventStore
 from magi.memory.l2.models import L2BatchJob, L2ProjectionLease
 from magi.memory.l2.pipeline import L2Pipeline
-from magi.memory.l2.pipeline import extraction as extraction_module
 from magi.memory.l2.projection.entity_links import (
     begin_event_entity_link_projection_clear,
 )
@@ -816,39 +814,36 @@ async def test_unified_clear_l1_failure_restart_and_retry_converges(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("branch", ["policy_skip", "structured_only"])
+@pytest.mark.parametrize("branch", ["empty_batch", "assistant_freeform", "structured_only"])
 async def test_successful_early_return_stages_empty_but_waits_for_completion(
-    branch,
-    l2_store_with_schema,
-    tmp_path,
-    monkeypatch,
+    branch, l2_store_with_schema, tmp_path,
 ) -> None:
+    from _shared.memory_events import projected_event
+    from magi.memory.l2.entities.catalog import L2EntityCatalog
+    from magi.memory.l2.llm_service import L2LLMService
+
     event_id = f"evt-{branch}"
     l1 = build_l1_store(db_path=str(tmp_path / "l1.db"), vector_enabled=False)
     await l1.initialize(start_workers=False)
-    pipeline = _pipeline(l2_store_with_schema, l1)
-    replay = await _published_projection_and_replay(
-        l2_store_with_schema,
-        pipeline,
-        event_id,
+    pipeline = L2Pipeline(
+        l2_store_with_schema, l1_store=l1, llm_service=L2LLMService(None),
+        entity_catalog=L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False),
     )
-
-    plan = SimpleNamespace(
-        skip_result=None, primary=SimpleNamespace(), decisions=[], eligible_decisions=[]
-    )
-    monkeypatch.setattr(extraction_module, "build_l2_extraction_plan", lambda _events: plan)
-    pipeline.context.load_batch_events = AsyncMock(return_value=[])  # type: ignore[method-assign]
-    result = {"skipped": True, "skip_reason": branch}
-    if branch == "policy_skip":
-        pipeline.extraction._policy_skip_result = lambda _decision: result  # type: ignore[method-assign]
+    if branch != "empty_batch":
+        assistant = branch == "assistant_freeform"
+        await l1.store(projected_event(
+            event_id=event_id, event_type="AssistantResponse" if assistant else "UserMessage",
+            source="chat", author_type="assistant" if assistant else "user", content="Coffee.",
+            user_id="local", session_id="session",
+            metadata_json={} if assistant else {"promotion_override": "force_structured_only"},
+        ))
+    replay = await _published_projection_and_replay(l2_store_with_schema, pipeline, event_id)
+    result = await pipeline.extraction.extract_and_persist(_job(replay))
+    if branch == "structured_only":
+        assert result["structured_only"] and not result["skipped"]
     else:
-        pipeline.extraction._policy_skip_result = lambda _decision: None  # type: ignore[method-assign]
-        pipeline.extraction._prepare_extraction_batch = AsyncMock(  # type: ignore[method-assign]
-            return_value=SimpleNamespace(projection_leases=[replay])
-        )
-        pipeline.extraction._maybe_structured_only = AsyncMock(return_value=result)  # type: ignore[method-assign]
-
-    assert await pipeline.extraction.extract_and_persist(_job(replay)) == result
+        assert result["skipped"] and result["skip_reason"] == branch
+        assert pipeline.state.stats.skip_by_reason[branch] == 1
     assert (await l1.get_event_entity_ids([event_id]))[event_id] == ["entity:old"]
     assert await l2_store_with_schema.complete_projection_jobs([replay]) == 1
     assert await pipeline.links.drain_event_entity_link_outbox(raise_on_error=True) == 1

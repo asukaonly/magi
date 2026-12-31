@@ -36,7 +36,7 @@ async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_pat
     from unittest.mock import AsyncMock, Mock
     from magi.memory.l2.pipeline import L2Pipeline
     from magi.memory.l2.pipeline.state import L2PipelineStats
-    from magi.memory.l2.pipeline.extraction_contracts import L2ExtractionEventDecision, L2ExtractionPlan
+    from magi.memory.l2.pipeline.extraction import build_l2_extraction_plan
     from magi.memory.l2.promotion_counter import L2PromotionCounter
 
     host = L2Pipeline(None)
@@ -49,7 +49,7 @@ async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_pat
     host.extraction._load_batch_existing_entities = AsyncMock(return_value=[])
     host.entity_evidence.build_catalog_name_index = AsyncMock(return_value={})
     host.extraction._prepare_direct_graph_writes = AsyncMock(return_value=([], 0))
-    decisions = []
+    events = []
     for event_id, key, override in [
         ("a1", "a", ""), ("b1", "b", ""), ("a2", "a", ""),
         ("a3", "a", ""), ("forced", "a", "force_structured_only"),
@@ -61,10 +61,10 @@ async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_pat
         event.metadata_json = {
             "promotion_key": key, "promotion_threshold": 3, "promotion_override": override,
         }
-        decisions.append(L2ExtractionEventDecision(event, SimpleNamespace(evidence_class="external_observation"), SimpleNamespace(allow_graph_write=True)))
-    plan = L2ExtractionPlan(decisions, decisions, decisions[-1], [item.event.event_id for item in decisions], None)
+        events.append(event)
+    plan = build_l2_extraction_plan(events)
     job = SimpleNamespace(attempt_key="attempt:one", bucket_key="batch:one", projection_leases=[])
-    batch = await host.extraction._prepare_extraction_batch(plan, decisions[-1], job=job)
+    batch = await host.extraction._prepare_extraction_batch(plan, job=job)
     assert batch.event_window.event_ids == ["a3"]
     host.extraction._fetch_pinned_payloads.assert_awaited_once_with(["a3"])
     assert host.state.stats.events_model_admitted == 1

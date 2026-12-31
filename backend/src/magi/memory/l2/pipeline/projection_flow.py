@@ -11,7 +11,7 @@ from magi.memory.l2.pipeline.claim_persistence import ClaimWriter
 from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
 from magi.memory.l2.pipeline.entities.side_effects import EntityLinks
 from magi.memory.l2.pipeline.persistence import ProjectionWriter
-from magi.memory.l2.pipeline.state import PipelineState
+from magi.memory.l2.store import L2CognitionStore
 from magi.memory.l2.pipeline.validation.phase1_graph import ClaimGraphProjector
 
 from ....core.logger import get_logger
@@ -150,12 +150,13 @@ class ClaimMaterializer:
     entity_evidence: EntityEvidence
     links: EntityLinks
     persistence: ProjectionWriter
-    state: PipelineState
 
     async def run_projection_flow(
         self,
         batch: _PreparedExtractionBatch,
         phase1_flow: _Phase1ExtractionFlow,
+        *,
+        store: L2CognitionStore,
     ) -> dict[str, Any]:
         graph_candidates, graph_rejections = self.claim_graph.project_phase1_graph_candidates(
             phase1_result=phase1_flow.phase1_result,
@@ -172,10 +173,10 @@ class ClaimMaterializer:
         await self.links.emit_active_entities(event=batch.stored_event, focal_entities=focal_entities)
 
         groups = _claim_groups(phase1_flow)
-        occurrence_stats = await self._load_materialization_occurrence_stats(groups)
+        occurrence_stats = await self._load_materialization_occurrence_stats(store.db_path, groups)
         claim_texts = {}
         if groups:
-            async with sqlite_connection_async(self.state.cognition_store.db_path) as db:
+            async with sqlite_connection_async(store.db_path) as db:
                 claim_texts = await load_claim_texts(
                     db, [claim.claim_id for _route, claims in groups.values() for claim in claims]
                 )
@@ -230,6 +231,7 @@ class ClaimMaterializer:
                 )
 
         return await self._persist_materialization_result(
+            store=store,
             batch=batch,
             phase1_flow=phase1_flow,
             graph_candidates=graph_candidates,
@@ -239,8 +241,9 @@ class ClaimMaterializer:
             rejected_graph_count=len(graph_rejections),
         )
 
+    @staticmethod
     async def _load_materialization_occurrence_stats(
-        self,
+        db_path: str,
         groups: dict[
             ClaimRouteValueKey,
             tuple[SemanticRouteDecision, tuple[L2Phase1FactClaim, ...]],
@@ -248,10 +251,8 @@ class ClaimMaterializer:
     ) -> dict[ClaimRouteValueKey, ClaimOccurrenceStats]:
         if not groups:
             return {}
-        if self.state.cognition_store is None:
-            raise RuntimeError("L2 cognition store is unavailable for occurrence statistics")
         stats: dict[ClaimRouteValueKey, ClaimOccurrenceStats] = await load_routed_claim_occurrence_stats(
-            self.state.cognition_store.db_path,
+            db_path,
             keys=set(groups),
             local_timezone=datetime.now().astimezone().tzinfo,
         )
@@ -266,6 +267,7 @@ class ClaimMaterializer:
     async def _persist_materialization_result(
         self,
         *,
+        store: L2CognitionStore,
         batch: _PreparedExtractionBatch,
         phase1_flow: _Phase1ExtractionFlow,
         graph_candidates: list[dict[str, Any]],
@@ -292,22 +294,19 @@ class ClaimMaterializer:
             if str(claim_id or "").strip()
         }
         review_count = 0
-        if pending_review_proposals:
-            if self.state.cognition_store is None:
-                raise RuntimeError("L2 cognition store is unavailable for pending reviews")
-            for proposal in pending_review_proposals:
-                result = await self.state.cognition_store.upsert_pending_review_with_receipt(
-                    proposal,
-                    claim_outcome_context=ClaimTargetOutcomeContext(
-                        claim_ids=proposal.claim_ids,
-                        attempt_key=batch.attempt_key,
-                        route_contract_version=ROUTE_CONTRACT_VERSION,
-                    ),
-                    projection_leases=batch.projection_leases,
-                )
-                atomic_claim_ids.update(result.atomically_completed_claim_ids)
-                if result.status == "pending":
-                    review_count += 1
+        for proposal in pending_review_proposals:
+            result = await store.upsert_pending_review_with_receipt(
+                proposal,
+                claim_outcome_context=ClaimTargetOutcomeContext(
+                    claim_ids=proposal.claim_ids,
+                    attempt_key=batch.attempt_key,
+                    route_contract_version=ROUTE_CONTRACT_VERSION,
+                ),
+                projection_leases=batch.projection_leases,
+            )
+            atomic_claim_ids.update(result.atomically_completed_claim_ids)
+            if result.status == "pending":
+                review_count += 1
         _ensure_terminal_assertion_outcomes(
             phase1_flow,
             atomically_completed_claim_ids=atomic_claim_ids,
@@ -315,7 +314,7 @@ class ClaimMaterializer:
         await self.claims.persist_claim_projection_outcomes(batch, phase1_flow.claim_outcomes)
 
         exclusion_subjects = await reconcile_preference_exclusions(
-            self.state.cognition_store.db_path,
+            store.db_path,
             subject_ids=[claim.subject_ref for claim in phase1_flow.phase1_result.fact_claims],
             projection_leases=batch.projection_leases,
         )

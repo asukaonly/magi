@@ -117,7 +117,6 @@ class L2Pipeline:
             entity_evidence=self.entity_evidence,
             links=self.links,
             persistence=self.persistence,
-            state=self.state,
         )
         self.extraction = BatchExtractor(
             claims=self.claims,

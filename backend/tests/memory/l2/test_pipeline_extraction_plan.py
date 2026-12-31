@@ -70,8 +70,6 @@ def test_build_l2_extraction_plan_admits_user_prose_without_event_write_authorit
         "evt-question",
         "evt-external",
     ]
-    assert plan.primary is not None
-    assert plan.primary.event.event_id == "evt-external"
     assert plan.batch_event_ids == ["evt-self", "evt-question", "evt-external"]
     question = plan.eligible_decisions[1]
     assert not question.policy.allow_graph_write
@@ -85,7 +83,7 @@ def test_build_l2_extraction_plan_describes_skip_result() -> None:
         [_event("evt-assistant", author_type="assistant", content="Sounds good.")]
     )
 
-    assert plan.primary is None
+    assert plan.eligible_decisions == []
     assert plan.batch_event_ids == []
     assert plan.skip_result == {
         "relation_count": 0,
