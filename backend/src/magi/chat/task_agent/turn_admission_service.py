@@ -15,7 +15,7 @@ from magi.core.incident_policy import reports_incident
 from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
-from .record_lookup import asks_own_reply, asks_personal_fact, record_command, refuses_read, requires_prior_statement
+from .record_lookup import initial_record_read, refuses_read
 
 
 class ChatTurnAdmissionService:
@@ -63,11 +63,7 @@ class ChatTurnAdmissionService:
                     if payload.source == "api" and payload.turn_id:
                         initial_read = InitialRead(payload.content)
                 else:
-                    initial_read = record_command(payload)
-                    if initial_read is None and (
-                        asks_personal_fact(payload) or asks_own_reply(payload) or requires_prior_statement(payload)
-                    ):
-                        initial_read = InitialRead(payload.content)
+                    initial_read = initial_record_read(payload)
         skill = payload.skill_invocation
         return TurnAdmissionDecision(
             run_kind="unified_agent_run",

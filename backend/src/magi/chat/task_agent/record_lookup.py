@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from magi.agent.execution.initial_read import InitialRead
+from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.events.literals import mask_quoted, quoted_literal
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, question_text, restricts_to_chat
@@ -67,7 +68,8 @@ def accepts_plain_input(payload: UserMessagePayload, *, scoped_run: bool) -> boo
 
 def _standalone_owner(payload: UserMessagePayload) -> bool:
     return not (
-        payload.source not in {"api", "magi-chat", "chat_sse"}
+        payload.source not in MAGI_NATIVE_SOURCES or payload.run_disposition != "message"
+        or _PRIVATE_CREDENTIAL.search(payload.content)
         or payload.personal_task_id
         or payload.first_context
         or payload.reply_to_message_id
@@ -97,34 +99,21 @@ _OUT_OF_SCOPE = re.compile(
 )
 
 
-def _command_text(payload: UserMessagePayload) -> str:
-    text = payload.content.strip()
-    if (not _standalone_owner(payload) or payload.run_disposition != "message" or refuses_read(payload)
-            or _OUT_OF_SCOPE.search(mask_quoted(text)) or _PRIVATE_CREDENTIAL.search(text)):
-        return ""
-    return text
-
-
 def _owner_search(text: str) -> re.Match[str] | None:
     """Only an owner command can request the query-only external scope."""
     match = _COMMAND.match(text)
-    if match and match.groupdict().get("past") and "我" not in match.group():
+    if match and match["past"] and "我" not in match.group():
         return None
     return match
 
 
-def _operand(text: str, match: re.Match[str]) -> str | None:
-    operand = text[match.end():].lstrip(_TRIM)
-    if _BOUNDARY.match(operand) or re.match(r"(?:and|then)\b", operand, re.I):
-        return None
-    return operand
-
-
 def requests_record_access(payload: UserMessagePayload) -> bool:
-    """A factual question or a reference to prior dialogue never expands the source set."""
-    text = _command_text(payload)
-    match = _owner_search(text)
-    return bool(match and _operand(text, match) and not restricts_to_chat(text))
+    """Only an explicit command with an actual search operand can open query-only sources."""
+    if not _standalone_owner(payload) or refuses_read(payload) or restricts_to_chat(payload.content):
+        return False
+    text = payload.content.strip()
+    read = _command_read(text, _owner_search(text))
+    return bool(read and read.query)
 
 
 def _standalone(operand: str, *, nominal: bool) -> bool:
@@ -148,25 +137,22 @@ def _standalone(operand: str, *, nominal: bool) -> bool:
     return all(_INTERROGATIVE.fullmatch(part) for part in parts)
 
 
-def record_command(payload: UserMessagePayload) -> InitialRead | None:
-    """Resolve an admitted search operand independently of follow-on work."""
-    text = _command_text(payload)
-    match = _owner_search(text) or _PRIOR.match(text)
-    if not match:
+def _command_read(text: str, match: re.Match[str] | None) -> InitialRead | None:
+    """Derive one operand for both retrieval and the owner scope decision."""
+    if not match or _OUT_OF_SCOPE.search(mask_quoted(text)):
         return None
-    operand = _operand(text, match)
-    if operand is None:
-        return None
-    if not operand:
-        return InitialRead("", render_record_answer)
-    literal = operand.rstrip(_TRIM)
-    if quoted_literal(literal):
-        return InitialRead(literal, render_record_answer)
-
-    # Slice the original text, never the placeholder used to find boundaries.
+    operand = text[match.end():].lstrip(_TRIM)
     masked = mask_quoted(operand)
     boundary = _BOUNDARY.search(masked)
     end = boundary.start() if boundary else len(operand)
+    first = operand[:end].rstrip(_TRIM)
+    if not first or (quoted_literal(first) and not first[1:-1].strip()):
+        return None if operand[end:].strip(_TRIM) else InitialRead("", render_record_answer)
+    if _COMPOUND.match(masked) or re.match(r"(?:and|then)\b", masked, re.I):
+        return None
+    literal = operand.rstrip(_TRIM)
+    if quoted_literal(literal):
+        return InitialRead(literal, render_record_answer)
     if adjunct := _ADJUNCT.search(masked, 0, end):
         if _INTERROGATIVE.fullmatch(masked[:adjunct.start()]):
             return InitialRead(operand[:adjunct.start()].strip())
@@ -222,25 +208,6 @@ _EXISTING_PLAN = re.compile(
 )
 
 
-def _standalone_question(payload: UserMessagePayload, text: str) -> bool:
-    return bool(
-        _standalone_owner(payload)
-        and payload.run_disposition == "message"
-        and not refuses_read(payload)
-        and not _OUT_OF_SCOPE.search(text) and not _COMPOUND.search(text)
-        and not _EXCLUDE.search(text) and not _PRIVATE_CREDENTIAL.search(payload.content)
-    )
-
-
-def asks_personal_fact(payload: UserMessagePayload) -> bool:
-    """Require a first read only for a standalone owner question about a recorded detail."""
-    text = question_text(payload.content)
-    return _standalone_question(payload, text) and bool(
-        (_DETAIL.search(text) and _PERSONAL.search(text))
-        or _EXISTING_PLAN.fullmatch(text.rstrip(_TRIM))
-    )
-
-
 # A requested input from an earlier exchange can be needed for a task even
 # when the message contains no question. This never grants external access.
 _PRIOR_STATEMENT = re.compile(
@@ -254,14 +221,25 @@ _PRIOR_STATEMENT = re.compile(
 
 def requires_prior_statement(payload: UserMessagePayload) -> bool:
     """Read an explicit dependency on the speaker's prior words within native chat."""
+    return _standalone_owner(payload) and bool(_PRIOR_STATEMENT.match(payload.content.strip()))
+
+
+def initial_record_read(payload: UserMessagePayload) -> InitialRead | None:
+    """Resolve the first read after admission has checked identity and refusals."""
+    if not _standalone_owner(payload):
+        return None
     text = payload.content.strip()
-    return bool(
-        _standalone_owner(payload) and payload.run_disposition == "message"
-        and _PRIOR_STATEMENT.match(text) and not _PRIVATE_CREDENTIAL.search(text)
-    )
-
-
-def asks_own_reply(payload: UserMessagePayload) -> bool:
-    """An anchored reply question can start a native read without authorizing external sources."""
-    text = question_text(payload.content)
-    return _standalone_question(payload, text) and requests_prior_reply(text, personal_anchor=True)
+    if read := _command_read(text, _owner_search(text) or _PRIOR.match(text)):
+        return read
+    if _PRIOR_STATEMENT.match(text):
+        return InitialRead(payload.content)
+    question = question_text(text)
+    if _OUT_OF_SCOPE.search(question) or _COMPOUND.search(question) or _EXCLUDE.search(question):
+        return None
+    if (
+        (_DETAIL.search(question) and _PERSONAL.search(question))
+        or _EXISTING_PLAN.fullmatch(question.rstrip(_TRIM))
+        or requests_prior_reply(question, personal_anchor=True)
+    ):
+        return InitialRead(payload.content)
+    return None

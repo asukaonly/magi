@@ -691,9 +691,10 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   completion checks. Quoted labels keep their original punctuation and
   cannot add command boundaries. Coordinated fields in one question may
   share an answer. A second sentence, a follow-on task or an ambiguous
-  modifier preserves the model turn. A command with no search operand does
-  not grant query-only source access. A later supplement invalidates the
-  standalone answer.
+  modifier preserves the model turn. Retrieval and query-only source access
+  use the same search operand. An empty quoted term or a follow-on command
+  alone supplies no operand and cannot open external sources. A later
+  supplement invalidates the standalone answer.
   The run executes the registered read-only
   `memory_query` with `memory_only`, the current principal and normal tool
   permissions. A model without function calling can still use this operation

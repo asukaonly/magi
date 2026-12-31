@@ -1040,6 +1040,12 @@ async def test_need_for_evidence_is_independent_of_source_authority(monkeypatch,
     ("请查我的记录，我上次提交的金额是多少？", True, True),
     ("Check my notes for the trip and make a table.", True, True),
     ("Check my records and write an email.", False, False),
+    ("Check my records, draft a message.", False, False),
+    ("查我的记录，帮我写一段话。", False, False),
+    ("查我的记录，起草一封信。", False, False),
+    ("查我的记录，“起草一封信”。", True, True),
+    ('Search my notes for "draft a message".', True, True),
+    ('Search my records for "", then draft a message.', False, False),
     ("请查我的记录，然后帮我写一段话。", False, False),
     ("帮我回忆我上次看了什么电影", True, False),
     ("翻译“我上次提交的金额是多少？”", False, False),
@@ -1063,6 +1069,23 @@ async def test_query_only_requires_the_owners_actual_scope(monkeypatch, question
                 assert check.allows_external is external
         else:
             assert not use.permits_private("owner")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    "查我的记录，“”。", 'Search my notes for ""', "查我的记录，「   」", "查我的记录，` `",
+])
+async def test_empty_literal_has_no_query_or_external_scope(runtime, text):
+    from magi.chat.task_agent.memory_access import turn_memory_use
+
+    context, decision = admit(text)
+    assert decision.initial_read.query == ""
+    use = await turn_memory_use(context, None)
+    assert not use.explicit_lookup
+    host, retrieve = runtime
+    await run(runtime, text)
+    retrieve.assert_not_awaited()
+    host.permission_gateway.gate.assert_not_awaited()
 
 
 @pytest.mark.parametrize(("text", "term"), [
