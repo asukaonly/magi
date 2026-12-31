@@ -7,8 +7,7 @@ from functools import cached_property
 from typing import Any
 
 from magi.control.actions.assertions import requires_claim_review
-from magi.control.actions.goals import ActionGoal
-from magi.control.actions.requirements import ActionRequirements, action_conditions, action_requirements, requested_actions
+from magi.control.actions.requirements import ActionRequirements, action_requirements
 
 
 @dataclass(frozen=True)
@@ -41,7 +40,7 @@ class RunInstructions:
 
     @property
     def current(self) -> str:
-        """Only a complete, current message can identify a property for exact reuse."""
+        """Keep the latest owner message separate from history and model narration."""
         return self.follow_ups[-1] if self.follow_ups else self.initial
 
     @property
@@ -54,17 +53,8 @@ class RunInstructions:
         return action_requirements(self.text)
 
     @cached_property
-    def conditions(self) -> str:
-        return action_conditions(self.text)
-
-    @cached_property
     def hold_answer(self) -> bool:
         return requires_claim_review(self.text, self.actions.required)
-
-    @cached_property
-    def current_goals(self) -> tuple[ActionGoal, ...]:
-        """Only the current message may independently supply a verbatim payload."""
-        return requested_actions(self.current) if self.follow_ups else self.actions.required
 
     @cached_property
     def action_goal_ids(self) -> tuple[str, ...]:

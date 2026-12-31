@@ -9,6 +9,8 @@ from typing import Any, Coroutine
 from ....core.logger import get_logger
 from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
+from ..memory_proposal import requires_source
+from ..tool_metadata import resolve_tool_capability_metadata
 from ..tool_progress import can_revisit_read, failure_prerequisite, observe_read, tool_attempt_fingerprint
 from magi.runtime_trace.run_events import AgentRunEventType
 from .responses import blocked_lookup, committed_failure_message
@@ -144,6 +146,17 @@ class FunctionCallingToolBatchExecutor:
         cancel_token: CancelToken,
     ) -> tuple[list[ToolExecutionRecord], FunctionCallingStepOutcome | None]:
         records: list[ToolExecutionRecord] = []
+        if len(tool_calls) > 1:
+            registry = self._driver.tool_registry
+            names = [registry.resolve_tool_name(call.name) for call in tool_calls]
+            if "memory_query" in names:
+                # A proposal cannot cite a result from the same decision.
+                for call, name in zip(tool_calls, names):
+                    if name == "memory_query":
+                        continue
+                    capability = resolve_tool_capability_metadata(registry, name, arguments=call.arguments)
+                    if requires_source(name, capability.effect_class):
+                        return records, blocked_lookup(iteration, "unverified_input")
         for tool_call in tool_calls:
             if await cancel_token.is_cancelled():
                 return records, await self._cancel_tool_batch(

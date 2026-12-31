@@ -2347,42 +2347,24 @@ speculative final answer. The retained retrieval owner can [repeat an early
 read timeout](memory-system/retrieval.md#incomplete-searches) within the
 original time bound. The loop never replays the whole lookup.
 
-An explicit condition to verify a stored value applies even to a preview.
-High-consequence calls drawing from memory and verbatim file writes
-likewise require a [verified input](memory-system/retrieval.md#verified-action-inputs).
-Separate the value-bearing argument from control parameters. A note
-alongside structured content does not prove any nested field. Tool discovery
-and a prerequisite read of the named destination do not propose values.
-Formatting a local report does not require a literal match unless the
-request conditions the operation on verification. An unrelated lookup
-cannot supply or change a fully user-specified recipient and quoted message.
-The normal approval and receipt checks still apply to that delivery.
+The model declares the provenance of an action parameter through
+`input_source` on the model-facing schema. The registered tool, hooks,
+ledger and provider receive only operation arguments. The host binds an
+exact [memory citation](memory-system/retrieval.md#verified-action-inputs)
+to the final message text, file contents or replacement, or a standalone
+new personal task title. A citation cannot authorize extra fields, a
+schedule prompt, or a different operation. A decision that requests a
+memory lookup cannot use that unseen result in a concurrent effect.
 
-A failed or empty memory lookup alone introduces no stored input into an
-independent reminder. An explicit condition to verify or reuse a stored value
-still requires evidence. Distinguish referring to earlier work in a new
-task from asking to copy a value from that work. The same distinction applies
-to preparatory reads, including a search for existing tasks. A field assignment
-or separate instruction to verify a value remains a current condition.
-Once records are exposed,
-a literal personal task title supplied in the current instruction can stand
-on its own only for a new item without additional content or links. It
-cannot establish a background prompt for a schedule or authorize a change
-to another item.
-
-The immutable instruction revision owns its parsed action constraints and
-goal fingerprints. Proposal checks, evidence capture and memory input checks
-share that snapshot. A follow-up or restored checkpoint derives a new snapshot
-from owner text. Only the latest message can independently supply a payload.
-
-The execution owner checks the final arguments after hook edits, before
-approval, then binds the exact payload and instruction revision through
-registry validation. The source owner rechecks correction and withdrawal
-state. A changed, missing or ambiguous input stops the proposal and replaces
-speculative output with a clarification. A supported mutation uses a fresh
-one-time decision. Its private preview identifies the property, literal,
-source version and offset range. Channel fanout gets no additional source
-details. A literal cannot grant permission or establish a delivery receipt.
+An empty or failed lookup supplies no input to an independent reminder.
+A cited value always needs proof. After disclosure, `owner` identifies a
+literal from the current owner message and `composed` identifies new
+workspace writing. Neither proves a memory claim. Unsupported consequential
+payloads cannot reuse a disclosure. A fresh approval binds the actual
+arguments, the source and the current revision through registry validation
+and dispatch. The private preview identifies a verified original by its
+property, literal, version and range. Channel fanout receives no source
+details. No provenance declaration grants permission or proves execution.
 
 Detach transfers eligible foreground work into the background runtime through a
 typed control/tool path. The background task receives the trigger, remaining

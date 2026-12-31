@@ -9,6 +9,7 @@ from typing import Any
 from magi.llm.window_budget import estimate_context_tokens
 from magi.tools.system_tools import ToolExposure, resolve_tool_exposure
 
+from ..memory_proposal import INPUT_SOURCE, INPUT_TOOLS, input_sources
 from ..model_capabilities import ModelCapabilityProfile
 from .step_models import FunctionCallingStepState
 
@@ -44,6 +45,26 @@ def _priority(name: str, state: FunctionCallingStepState) -> int:
     return 1
 
 
+def _with_sources(tool: dict[str, Any], sources: list[str]) -> dict[str, Any]:
+    function = tool["function"]
+    name = function["name"]
+    if name not in INPUT_TOOLS:
+        return tool
+    parameters = function["parameters"]
+    choices = [*sources, "composed"] if name in {"file_write", "file_edit"} else sources
+    source = {
+        "type": "string", "enum": choices,
+        "description": "For an exact copy select its memory_ref. Use owner for a current user literal or "
+                       "composed for a new workspace document.",
+    }
+    parameters = {
+        **parameters,
+        "properties": {**parameters.get("properties", {}), INPUT_SOURCE: source},
+        "required": sorted(set(parameters.get("required", ())) | {INPUT_SOURCE}),
+    }
+    return {**tool, "function": {**function, "parameters": parameters}}
+
+
 def fit_tool_surface(
     host: Any,
     state: FunctionCallingStepState,
@@ -68,7 +89,10 @@ def fit_tool_surface(
         (name for name in names if name not in required),
         key=lambda name: _priority(name, state), reverse=True,
     )
+    sources = input_sources(state.tool_evidence, state.instructions.version)
     while True:
+        if sources:
+            tools = [_with_sources(tool, sources) for tool in tools]
         if len(tools) != len(names):
             return ToolSurface(names, tools, "required_tool_unavailable")
         issue = profile.validate_run(

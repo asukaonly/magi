@@ -180,7 +180,7 @@ class _RegisteredToolExecutor:
                     self._host.tool_registry, request.tool_name, arguments=guarded,
                 ).effect_class,
                 instructions=request.instructions,
-                evidence=request.evidence,
+                evidence=request.evidence, source=request.input_source,
             )
 
         basis = assess()

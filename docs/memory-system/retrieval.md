@@ -298,42 +298,31 @@ Literal targets keep their own meaning.
 
 ### Verified action inputs
 
-Track lookup attempts separately from disclosure. A failed or empty
-lookup cannot establish a value and does not make an independent action
-memory-derived. A partial result, excerpt, entity, asset or structured
-result can disclose information even when it cannot establish a usable
-literal. The [execution owner](../task-agent-runtime-architecture.md)
-checks whether the instruction explicitly depends on records and whether
-the proposed payload could carry disclosed content.
+The model selects the relevant record and its intended use. The host
+checks provenance, freshness and the actual arguments. It does not infer
+a property or a verification condition from the phrasing of a command.
 
-An original can support discussion without proving a current parameter.
-For exact reuse, the memory owner requires a complete released L1 self-report
-from the current instruction, a matching subject and property, and one
-unambiguous literal. The action request owner in `control/actions/` selects
-the field named by the question or command. The memory owner checks that
-selection against intact originals. Two distinct properties that happen to
-produce the same literal still require clarification.
-The proof identifies its release, source version and
-range. Do not promote an assistant guess, an archive lead, a conditional
-statement, a disagreement, a superseded value or a page with unseen
-continuation. If factual review ran, its delivered details must agree.
-An unreviewed original can establish a direct, literal assignment when
-the whole original is a standalone affirmative declaration. A matching
-sentence inside a quotation, an example or a qualified report is not
-sufficient. An unresolved owner statement about that value or property
-requires clarification, including a withdrawal on another page. A clear
-assignment to another subject cannot silently replace this one. Ranking
-or a reviewer label alone cannot establish a value. Unresolved phrasing, multiple
-inputs and transformations require clarification. Explicit new owner input
-can provide its own value only when the latest complete follow-up is an
-explicit replacement matching the proposed value. Never infer a replacement
-from a final line in a multi-line prompt, model output or repair message.
-For a memory-derived proposal, the latest complete message must identify
-one property. After a revision, a fresh read can establish the revised
-subject but cannot silently reselect the original subject. Ask to resolve
-ambiguous follow-ups before reusing a stored value for action. This check
-does not apply to ordinary discussion. Retained evidence never waives live
-authorization.
+The model-facing `input_source` is separate from tool arguments. For
+verbatim reuse, supply the `memory_ref` of a released original. A reference
+identifies an original, never permission to use it. The memory owner
+requires the complete current L1 owner statement, a single direct
+assignment, a matching version and the exact value. Related conflicting
+assignments, corrections, qualifications, an unresolved withdrawal,
+undelivered pages or disagreement with a delivered factual review prevent
+use. A neighboring record cannot supply the value of the cited one.
+Unreviewed statements are eligible only within the existing standalone
+declaration format. These checks establish what the record says. The
+meaning of the request and the choice of record stay with the model.
+
+A failed or empty lookup discloses nothing. Excerpts and structured
+results can disclose data without proving an exact value. After disclosure
+a current user literal (`owner`) or new workspace writing (`composed`)
+must be distinguished from a record citation. Neither is presented as a
+verified stored value. Supported writes require a fresh single-use decision.
+A revision requires fresh evidence for stored input. Reads and ordinary
+discussion remain available. The
+[execution boundary](../task-agent-runtime-architecture.md) owns capability
+eligibility and dispatch.
 
 The mode registry owns the exact tokens for both internal search and the
 public search and preview routes. Omit `query_mode` for automatic routing.

@@ -6,7 +6,7 @@ helps explain an answer need not prove the value of an action parameter.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import re
 from typing import Any
@@ -117,11 +117,10 @@ def _current_owner_record(row: Mapping[str, Any]) -> bool:
     )
 
 
-def verify_literal(
-    pages: Iterable[ReleasedPage], *, matches_property: Callable[[str, str], bool],
-) -> VerifiedLiteral | None:
-    """Check one requested property across pages before comparing any proposed value."""
-    claims: dict[tuple[_Property, str], VerifiedLiteral] = {}
+def verify_literal(pages: Iterable[ReleasedPage], *, memory_ref: str) -> VerifiedLiteral | None:
+    """Resolve the cited release and check its property for conflicts across pages."""
+    selected: VerifiedLiteral | None = None
+    claims: dict[_Property, set[str]] = {}
     unresolved: set[str] = set()
     versions: dict[str, str] = {}
     for page in pages:
@@ -150,7 +149,8 @@ def verify_literal(
                 unresolved.add(statement)
                 continue
             key = assignment.key
-            if not matches_property(key.subject, key.attribute):
+            claims.setdefault(key, set()).add(assignment.value)
+            if ref != memory_ref:
                 continue
             if not _current_owner_record(row) or version not in page.versions:
                 return None
@@ -160,13 +160,12 @@ def verify_literal(
                 and fact.get("value") == value for fact in review.facts
             ):
                 return None
-            claims[key, value] = VerifiedLiteral(
+            selected = VerifiedLiteral(
                 page.evidence_id, ref, version, key.subject, key.attribute,
                 assignment.offset, assignment.offset + len(value), value,
             )
-    if len(claims) != 1:
+    if selected is None or len(claims[_Property(selected.subject, selected.attribute)]) != 1:
         return None
-    result = next(iter(claims.values()))
-    if any(_unresolved_reference(text, result) for text in unresolved):
+    if any(_unresolved_reference(text, selected) for text in unresolved):
         return None
-    return result
+    return selected

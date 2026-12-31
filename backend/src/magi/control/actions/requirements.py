@@ -435,11 +435,6 @@ def action_requirements(text: str) -> ActionRequirements:
     return ActionRequirements(tuple(_read_requirements(goals, limits)), tuple(forbidden))
 
 
-def action_conditions(text: str) -> str:
-    """Exclude quoted and future work from prerequisites for every tool in this revision."""
-    return "".join(_current_scope(part) for part in re.split(r"([，,。；;！？!?\n.])", instruction_text(text)))
-
-
 def requested_actions(text: str) -> tuple[ActionGoal, ...]:
     """Return the current obligations for the journal, plan or evidence check."""
     return action_requirements(text).required

@@ -26,9 +26,9 @@ _SEND = {"recipient": "小王", "text": "甲", "channel_id": "c", "delivery_id":
 def test_admission_and_evidence_share_only_the_current_revision():
     initial = RunInstructions("发给小王“甲”。")
     original_ids = initial.action_goal_ids
-    assert initial.current_goals is initial.actions.required
+    assert initial.current == "发给小王“甲”。"
     cancelled = initial.append("不要发给小王。")
-    assert not cancelled.action_goal_ids and not cancelled.current_goals
+    assert not cancelled.action_goal_ids and cancelled.current == "不要发给小王。"
     assert initial.action_goal_ids == original_ids
     assert set(initial.to_dict()) == {"initial", "base_revision", "follow_ups"}
     for snapshot, allowed in [(initial, True), (cancelled, False), (RunInstructions.from_dict(cancelled.to_dict()), False)]:

@@ -12,6 +12,7 @@ import time
 from typing import Any, cast
 
 from ..instructions import RunInstructions
+from ..memory_proposal import INPUT_SOURCE, INPUT_TOOLS
 from ..evidence import ToolExecutionEvidence
 from ..plan_evidence import PlanEvidence
 from magi.control.cancel import CancelToken, null_cancel_token
@@ -140,10 +141,12 @@ def _prepare_registered_tool_execution_request(
     start_time = time.time()
     token = cancel_token if cancel_token is not None else null_cancel_token()
     tool_name = host.tool_registry.resolve_tool_name(tool_call.name)
-    arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
+    arguments = dict(tool_call.arguments) if isinstance(tool_call.arguments, dict) else {}
+    source = arguments.pop(INPUT_SOURCE, None) if tool_name in INPUT_TOOLS else None
     return _RegisteredToolExecutionRequest(
         discovery_exclusions=discovery_exclusions,
         allow_memory_lookup=allow_memory_lookup,
+        input_source=source,
         evidence=evidence,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         recall_dialogue=_recall_dialogue(recent_messages) if tool_name == "memory_query" else (),

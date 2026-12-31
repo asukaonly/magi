@@ -93,6 +93,7 @@ class _RegisteredToolExecutionRequest:
     token: CancelToken
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
+    input_source: object = None
     evidence: tuple[ToolExecutionEvidence, ...] = ()
     recall_dialogue: tuple[ConversationTurn, ...] = ()
     parent_dialogue: str = ""
