@@ -142,11 +142,10 @@ def test_builtin_personalities_load_validate_and_render_required_registers():
             plan = PersonaTurnPlanner().build_plan(
                 config=config, user_message=message, scenario=scenario, task_category="chat"
             )
-            # Some presets prefer their optional casual register for ordinary chat.
             selected = "casual" if register == "chat" and "casual" in config.registers else register
-            assert plan.register == selected, (path.name, register)
-            assert plan.register_behavior == config.registers[selected].behavior
+            assert selected in [c.register for c in plan.register_candidates], (path.name, register)
+            assert plan.register_behavior == config.registers[plan.register].behavior
             rendered = "\n".join(PromptContextRenderer()._render_persona_turn_steer(plan))
-            assert plan.register_behavior in rendered, (path.name, register)
+            assert config.registers[selected].behavior in rendered, (path.name, register)
             if register == "crisis":
-                assert plan.register_is_hard_clamp and plan.persona_intensity == 0
+                assert plan.hard_clamp and plan.persona_intensity == 0

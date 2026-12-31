@@ -206,7 +206,7 @@ async def test_qihao_prompt_keeps_ordinary_chat_low_intensity() -> None:
     assert "# 角色：七号" in layers.system_prompt
     assert "## 常驻语感参考" not in layers.system_prompt
     assert "# 本轮指引" in layers.working_context
-    assert "- 当前模式（chat）：" in layers.working_context
+    assert "- chat：" in layers.working_context
     assert "有自己懒得接的茬" in layers.working_context
     assert "Situation Strength" not in prompt
     assert "Persona Intensity" not in prompt
@@ -243,37 +243,27 @@ async def test_qihao_prompt_uses_analysis_register_without_play_trigger_for_arch
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "message,fatigue", [("今天心情好差，什么都不想干", False), ("我靠咖啡续命啊", True)]
+    "message", [
+        "今天心情好差，什么都不想干", "我靠咖啡续命啊", "这个问题有点困难，随便聊聊",
+        "我心情好到想在路上蹦起来。", "那只小猫没能等到我回来。",
+    ],
 )
-async def test_emotional_context_selects_quiet_persona_behavior(message, fatigue) -> None:
+async def test_ordinary_chat_keeps_both_authored_registers_without_a_mood_label(message) -> None:
     layers = await _render_qihao_layers(user_message=message)
-    prompt = f"{layers.system_prompt}\n{layers.working_context}"
-
+    assert "- chat：" in layers.working_context
     assert "- emotional：" in layers.working_context
-    assert "## 条件收敛提示" in layers.working_context
     assert "## 收敛要求" not in layers.working_context
-    assert "- emotional_support" in layers.working_context
-    assert "sarcasm=none_to_light" in layers.working_context
-    assert "区分玩笑式抱怨与真正难受" in layers.working_context
-
-    if fatigue:
-        assert "第几杯了" not in layers.working_context
-    assert "你喜欢吃什么" not in prompt
-
-
-@pytest.mark.asyncio
-async def test_qihao_prompt_does_not_treat_generic_difficulty_as_fatigue() -> None:
-    layers = await _render_qihao_layers(user_message="这个问题有点困难，随便聊聊")
-
-    assert "- 当前模式（chat）：" in layers.working_context
-    assert "emotional：" not in layers.working_context
+    assert "emotional_support" not in layers.working_context
+    assert "第几杯了" not in layers.working_context
+    assert "你喜欢吃什么" not in layers.system_prompt + layers.working_context
 
 
 @pytest.mark.asyncio
 async def test_explicit_seriousness_renders_a_clamp_separately_from_candidates() -> None:
     layers = await _render_qihao_layers(user_message="别开玩笑，我今天心情好差。")
 
-    assert "- 必须遵循模式（emotional）：" in layers.working_context
+    assert "- chat：" in layers.working_context and "- emotional：" in layers.working_context
+    assert "必须遵循模式" not in layers.working_context
     hard_clamps = layers.working_context.split("## 收敛要求", 1)[1].split("## 条件收敛提示", 1)[0]
     assert "- user_requested_seriousness" in hard_clamps
     assert "jokes=none" in hard_clamps
@@ -314,10 +304,10 @@ async def test_preset_prompt_includes_style_policy_without_stock_tails(
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
     if language == "zh":
         assert f"# 角色：{name}" in layers.system_prompt
-        assert "- 当前模式（chat）：" in layers.working_context
+        assert "- chat：" in layers.working_context
     else:
         assert f"# Persona: {name}" in layers.system_prompt
-        assert "* Register (chat):" in layers.working_context
+        assert "- chat:" in layers.working_context
     assert policy in prompt
     for phrase in forbidden:
         assert phrase not in prompt

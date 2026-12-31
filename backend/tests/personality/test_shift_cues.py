@@ -38,7 +38,7 @@ def test_attention_can_support_one_word_and_otherwise_two_are_needed(
 ) -> None:
     plan = PersonaTurnPlanner().build_plan(config=_config(condition, attention), user_message=message, scenario="chat", task_category="chat")
     assert [s.when for s in plan.active_shifts] == [condition]
-    assert not plan.register_is_hard_clamp
+    assert not plan.hard_clamp
 
 
 @pytest.mark.parametrize("scenario", ["task", "analysis"])

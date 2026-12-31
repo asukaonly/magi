@@ -14,42 +14,6 @@ from .loader import PersonalityConfig, Register
 from .register_examples import parse_register_example
 from .session_state import SESSION_STATE_TAGS
 
-_FATIGUE_CUE = re.compile(
-    r"(?:^|[。！？…，、,.!?~\s]|我|好|真|太|很|挺|有点|特别|非常|感觉)"
-    r"累(?=[了得死坏啊呀透到。！？…，、,.!?~\s]|$)"
-)
-
-_EMOTIONAL_TERMS = (
-    "sad",
-    "tired",
-    "anxious",
-    "overwhelmed",
-    "upset",
-    "难受",
-    "崩溃",
-    "焦虑",
-    "疲惫",
-    "心情",
-    "撑不住",
-    "硬撑",
-    "撑着",
-    "续命",
-    "咖啡续命",
-    "好困",
-    "困死",
-    "困了",
-    "犯困",
-    "熬夜",
-    "没睡",
-    "睡不够",
-    "气死",
-    "烦死",
-    "委屈",
-    "亏麻",
-    "心累",
-    "难过",
-    "emo",
-)
 _SHIFT_CRISIS_HINTS = (
     "crisis",
     "danger",
@@ -110,7 +74,7 @@ class PersonaTurnPlan:
     register_description: str = ""
     register_behavior: str = ""
     register_candidates: list[PersonaRegisterCandidate] = field(default_factory=list)
-    register_is_hard_clamp: bool = False
+    hard_clamp: bool = False
     situation_strength: str = "ordinary"
     quiet_hours: list[dict[str, Any]] = field(default_factory=list)
     persona_intensity: int = 1
@@ -130,6 +94,7 @@ class _TurnPlanningContext:
     config: PersonalityConfig
     user_message: str
     reported_incident: bool
+    serious: bool
     tools: list[str]
     relationship: dict[str, Any]
     milestones: list[dict[str, Any]]
@@ -137,7 +102,7 @@ class _TurnPlanningContext:
 
 @dataclass(slots=True, frozen=True)
 class _TurnPlanState:
-    register_name: str
+    registers: tuple[str, ...]
     register: Register
     situation_strength: str
     quiet_hours: list[dict[str, Any]]
@@ -235,18 +200,6 @@ def _built_in_quiet_hours(*, register: str, tools: list[str]) -> list[dict[str, 
                 },
             )
         )
-    if register == "emotional":
-        quiet_hours.append(
-            _quiet_hour_record(
-                "emotional_support",
-                {
-                    "persona_intensity_max": 1,
-                    "sarcasm": "none_to_light",
-                    "answer_utility": "highest",
-                },
-                conditional=True,
-            )
-        )
     if register == "crisis":
         quiet_hours.append(
             _quiet_hour_record(
@@ -259,6 +212,11 @@ def _built_in_quiet_hours(*, register: str, tools: list[str]) -> list[dict[str, 
             )
         )
     return quiet_hours
+
+
+def register_examples(config: PersonalityConfig, names: tuple[str, ...]) -> list[str]:
+    """Use the same example pool for selection and prompt diagnostics."""
+    return [example for name in names if name in config.registers for example in config.registers[name].examples]
 
 
 class PersonaTurnPlanner:
@@ -292,15 +250,15 @@ class PersonaTurnPlanner:
             source = conversation_language.project(source)
         turn = _TurnPlanningContext(
             config=source,
-            user_message=str(user_message or ""),
-            reported_incident=reports_incident(str(user_message or "")),
+            user_message=user_message,
+            reported_incident=reports_incident(user_message),
+            serious=bool(_SERIOUS_REQUEST.search(user_message)),
             tools=_normalized_tools(tools),
             relationship=relationship or {},
             milestones=milestones or [],
         )
-        register_name = self._select_register(
+        registers = self._select_registers(
             config=turn.config,
-            user_message=turn.user_message,
             reported_incident=turn.reported_incident,
             scenario=scenario,
             task_category=task_category,
@@ -308,7 +266,7 @@ class PersonaTurnPlanner:
         )
         state = self._select_turn_plan_state(
             turn=turn,
-            register_name=register_name,
+            registers=registers,
             session_state=session_state,
             shared_norms=shared_norms,
         )
@@ -322,10 +280,11 @@ class PersonaTurnPlanner:
         self,
         *,
         turn: _TurnPlanningContext,
-        register_name: str,
+        registers: tuple[str, ...],
         session_state: Any | None,
         shared_norms: list[dict[str, Any]] | None,
     ) -> _TurnPlanState:
+        register_name = registers[0]
         register = turn.config.registers.get(register_name) or Register()
         closeness_stage, closeness_guidance = self._select_closeness(
             config=turn.config,
@@ -340,11 +299,12 @@ class PersonaTurnPlanner:
         active_shifts, shift_clamps = self._select_situational_shifts(
             config=turn.config,
             user_message=turn.user_message,
+            serious=turn.serious,
             register=register_name,
             tools=turn.tools,
         )
         quiet_hours = _built_in_quiet_hours(register=register_name, tools=turn.tools)
-        if _SERIOUS_REQUEST.search(turn.user_message):
+        if turn.serious:
             quiet_hours.append(
                 _quiet_hour_record(
                     "user_requested_seriousness",
@@ -358,7 +318,7 @@ class PersonaTurnPlanner:
         )
         situation_strength = "crisis" if turn.reported_incident else "ordinary"
         return _TurnPlanState(
-            register_name=register_name,
+            registers=registers,
             register=register,
             situation_strength=situation_strength,
             quiet_hours=quiet_hours,
@@ -376,16 +336,11 @@ class PersonaTurnPlanner:
         turn: _TurnPlanningContext,
         state: _TurnPlanState,
     ) -> PersonaTurnPlan:
-        register_names, register_is_hard_clamp = self._select_register_candidates(
-            config=turn.config,
-            user_message=turn.user_message,
-            reported_incident=turn.reported_incident,
-            fallback_register=state.register_name,
-        )
+        hard_clamp = turn.reported_incident or turn.serious
         effective_carryover = self._resolve_effective_carryover(
             carryover=state.session_carryover,
-            register_name=state.register_name,
-            register_is_hard_clamp=register_is_hard_clamp,
+            register_name=state.registers[0],
+            hard_clamp=hard_clamp,
             has_custom_serious_clamp=state.has_custom_serious_clamp,
             tools=turn.tools,
         )
@@ -393,7 +348,7 @@ class PersonaTurnPlanner:
             persona_name=turn.config.name,
             identity_core=turn.config.identity_core.to_dict(),
             idiolect=asdict(turn.config.idiolect),
-            register=state.register_name,
+            register=state.registers[0],
             register_description=state.register.description,
             register_behavior=state.register.behavior,
             register_candidates=[
@@ -401,15 +356,11 @@ class PersonaTurnPlanner:
                     register=name,
                     description=(turn.config.registers.get(name) or Register()).description,
                     behavior=(turn.config.registers.get(name) or Register()).behavior,
-                    reason=(
-                        "required safety or explicit seriousness clamp"
-                        if register_is_hard_clamp
-                        else "retrieved expression candidate"
-                    ),
+                    reason="runtime context" if name == state.registers[0] else "optional expression",
                 )
-                for name in register_names
+                for name in state.registers
             ],
-            register_is_hard_clamp=register_is_hard_clamp,
+            hard_clamp=hard_clamp,
             situation_strength=state.situation_strength,
             quiet_hours=state.quiet_hours,
             persona_intensity=state.persona_intensity,
@@ -419,49 +370,26 @@ class PersonaTurnPlanner:
             session_carryover=effective_carryover,
             shared_norms=state.shared_norms,
             selected_examples=self._select_examples(
-                register=state.register,
+                examples=register_examples(turn.config, state.registers),
                 user_message=turn.user_message,
             ),
         )
 
-    def _select_register_candidates(
+    def _select_registers(
         self,
         *,
         config: PersonalityConfig,
-        user_message: str,
-        reported_incident: bool,
-        fallback_register: str,
-    ) -> tuple[list[str], bool]:
-        if reported_incident:
-            return [fallback_register], True
-        if _SERIOUS_REQUEST.search(user_message):
-            return [fallback_register], True
-
-        # A possible emotional cue is ambiguous. Leave ordinary chat available
-        # without adding analysis or task instructions from topic keywords.
-        candidates = [fallback_register]
-        if fallback_register == "emotional":
-            ordinary = next((name for name in ("casual", "chat") if name in config.registers), None)
-            if ordinary:
-                candidates.append(ordinary)
-        return candidates, False
-
-    def _select_register(
-        self,
-        *,
-        config: PersonalityConfig,
-        user_message: str,
         reported_incident: bool,
         scenario: str,
         task_category: str,
         tools: list[str],
-    ) -> str:
+    ) -> tuple[str, ...]:
         if reported_incident:
-            return self._first_available(config, ("crisis", "task", "analysis", "chat", "casual"))
+            return (self._first_available(config, ("crisis", "task", "analysis", "chat", "casual")),)
         normalized_scenario = str(scenario or "").lower()
         normalized_task_category = str(task_category or "").lower()
-        if normalized_scenario in {"analysis"} or "analysis" in normalized_task_category:
-            return self._first_available(config, ("analysis", "task", "chat", "casual"))
+        if normalized_scenario == "analysis" or "analysis" in normalized_task_category:
+            return (self._first_available(config, ("analysis", "task", "chat", "casual")),)
         if (
             tools
             or normalized_scenario in {"task", "code", "debug"}
@@ -469,18 +397,18 @@ class PersonaTurnPlanner:
                 term in normalized_task_category for term in ("code", "debug", "execution", "task")
             )
         ):
-            return self._first_available(config, ("task", "analysis", "chat", "casual"))
-        if _FATIGUE_CUE.search(user_message) or self._contains_any(user_message, _EMOTIONAL_TERMS):
-            return self._first_available(config, ("emotional", "chat", "casual"))
-        if _SERIOUS_REQUEST.search(user_message):
-            return self._first_available(config, ("analysis", "task", "chat", "casual"))
-        return self._first_available(config, ("casual", "chat", "task", "analysis"))
+            return (self._first_available(config, ("task", "analysis", "chat", "casual")),)
+        ordinary = self._first_available(config, ("casual", "chat", "task", "analysis"))
+        if ordinary in {"chat", "casual"} and "emotional" in config.registers:
+            return ordinary, "emotional"
+        return (ordinary,)
 
     def _select_situational_shifts(
         self,
         *,
         config: PersonalityConfig,
         user_message: str,
+        serious: bool,
         register: str,
         tools: list[str],
     ) -> tuple[list[ActiveSituationalShift], list[dict[str, Any]]]:
@@ -488,7 +416,7 @@ class PersonaTurnPlanner:
         shift_clamps: list[dict[str, Any]] = []
         eligible = (
             not tools and register not in {"task", "analysis", "crisis"}
-            and not _SERIOUS_REQUEST.search(user_message)
+            and not serious
         )
         cues = ShiftCues(user_message, config.identity_core.attention_biases)
         compact = _compact_condition_text(user_message)
@@ -526,14 +454,14 @@ class PersonaTurnPlanner:
         return active_shifts, shift_clamps
 
     @staticmethod
-    def _select_examples(*, register: Register, user_message: str, limit: int = 2) -> list[str]:
+    def _select_examples(*, examples: list[str], user_message: str, limit: int = 2) -> list[str]:
         """Select similar user cues, leaving unrelated examples out of the prompt."""
         message = re.sub(r"[^\w]+", "", user_message.casefold())
         if not message or limit <= 0:
             return []
         message_terms = set(_tokenize_for_overlap(user_message))
         scored: list[tuple[float, int, str]] = []
-        for index, example in enumerate(register.examples):
+        for index, example in enumerate(examples):
             pair = parse_register_example(example)
             if pair is None:
                 continue
@@ -625,20 +553,18 @@ class PersonaTurnPlanner:
         *,
         carryover: dict[str, Any] | None,
         register_name: str,
-        register_is_hard_clamp: bool,
+        hard_clamp: bool,
         has_custom_serious_clamp: bool,
         tools: list[str],
     ) -> dict[str, Any] | None:
         if carryover is None:
             return None
-        if register_is_hard_clamp or has_custom_serious_clamp or register_name == "crisis":
+        if hard_clamp or has_custom_serious_clamp or register_name == "crisis":
             return None
         tag = str(carryover.get("state_tag") or "").strip().lower()
         if tools or register_name in {"task", "analysis"}:
             if tag == "focused":
                 return {"state_tag": tag, "ttl_turns": carryover["ttl_turns"]}
-            return None
-        if tag == "playful" and register_name == "emotional":
             return None
         return carryover
 

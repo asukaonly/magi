@@ -76,4 +76,17 @@ def test_skips_examples_without_a_complete_user_reply_block(example):
 @pytest.mark.parametrize("limit", [0, -1])
 def test_nonpositive_limit_selects_nothing(limit):
     register = Register(examples=[_example("hi")])
-    assert PersonaTurnPlanner._select_examples(register=register, user_message="hi", limit=limit) == []
+    assert PersonaTurnPlanner._select_examples(examples=register.examples, user_message="hi", limit=limit) == []
+
+
+def test_chat_and_support_examples_share_one_relevance_budget() -> None:
+    conversation = _example("weekly planning", "Start with one thing.")
+    support = _example("weekly planning went badly", "That sounds rough.")
+    config = PersonalityConfig(name="Seven", registers={
+        "chat": Register(examples=[conversation, _example("planning went")]),
+        "emotional": Register(examples=[support]),
+    })
+    plan = PersonaTurnPlanner().build_plan(
+        config=config, user_message="weekly planning went badly", scenario="chat", task_category="chat",
+    )
+    assert plan.selected_examples == [support, conversation]

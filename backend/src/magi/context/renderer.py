@@ -278,7 +278,7 @@ class PromptContextRenderer:
 
         lines = ["# 本轮指引" if cjk else "# Persona Turn Steer"]
 
-        if plan.register_is_hard_clamp and plan.identity_core.get("prompt_mode") != "freeform":
+        if plan.hard_clamp and len(plan.register_candidates) == 1 and plan.identity_core.get("prompt_mode") != "freeform":
             if cjk:
                 lines.append(f"- 必须遵循模式（{plan.register}）：{plan.register_behavior or plan.register_description}")
             else:
@@ -383,12 +383,12 @@ class PromptContextRenderer:
                 if cjk:
                     label = _CARRYOVER_TAG_LABELS_ZH.get(state_tag, state_tag)
                     lines.append(
-                        f"- 当前余温（{label}）：{reason}（除非用户切换话题，可自然延续这股状态）"
+                        f"- 当前余温（{label}）：{reason}（只在此刻仍然合适时延续）"
                     )
                 else:
                     label = _CARRYOVER_TAG_LABELS_EN.get(state_tag, state_tag)
                     lines.append(
-                        f"* Recent Carryover ({label}): {reason} (carry lightly unless the topic shifts)"
+                        f"* Recent Carryover ({label}): {reason} (carry lightly only if it still fits this turn)"
                     )
 
         if plan.shared_norms:

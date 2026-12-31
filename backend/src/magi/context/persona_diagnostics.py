@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..personality.loader import PersonalityConfig
 from ..personality.register_examples import parse_register_example
-from ..personality.turn_planner import PersonaTurnPlan
+from ..personality.turn_planner import PersonaTurnPlan, register_examples
 from .contracts import PromptPackage
 from .renderer import PromptContextRenderer, is_cjk_persona_plan
 
@@ -38,8 +38,7 @@ def inspect_persona_prompt(
         return None
     if plan.conversation_language:
         config = plan.conversation_language.project(config)
-    register = config.registers.get(plan.register)
-    examples = register.examples if register else []
+    examples = register_examples(config, tuple(c.register for c in plan.register_candidates))
     renderer = PromptContextRenderer()
     cjk = is_cjk_persona_plan(plan)
     identity = "\n".join(renderer._render_persona_identity(plan, cjk=cjk)).strip()
@@ -48,7 +47,7 @@ def inspect_persona_prompt(
     return PersonaPromptDiagnostics(
         identity_rendered=bool(identity) and identity in package.system_prompt,
         steer_rendered=bool(steer) and steer in working,
-        hard_clamp=plan.register_is_hard_clamp,
+        hard_clamp=plan.hard_clamp,
         available_examples=len(examples),
         usable_examples=sum(parse_register_example(item) is not None for item in examples),
         selected_examples=len(plan.selected_examples),

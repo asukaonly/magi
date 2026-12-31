@@ -189,7 +189,7 @@ def test_planner_forces_crisis_register_and_zero_intensity() -> None:
     [
         ("今天晚饭吃什么比较省事？", "chat", "chat", [], "chat", None),
         ("帮我改一下这段代码的错误处理", "task", "code", ["edit_file"], "task", "focused_work"),
-        ("今天心情好差，什么都不想干", "chat", "chat", [], "emotional", "emotional_support"),
+        ("今天心情好差，什么都不想干", "chat", "chat", [], "chat", None),
     ],
 )
 def test_qihao_preset_turn_policy(message, scenario, category, tools, register, quiet_condition):
@@ -203,8 +203,7 @@ def test_qihao_preset_turn_policy(message, scenario, category, tools, register, 
     assert plan.persona_name == "七号"
     assert plan.register == register
     assert plan.persona_intensity == 1
-    if register != "emotional":
-        assert plan.active_shifts == []
+    assert plan.active_shifts == []
     if quiet_condition:
         assert any(item["condition"] == quiet_condition for item in plan.quiet_hours)
 
@@ -256,35 +255,29 @@ def test_seriousness_words_do_not_force_a_register(message: str) -> None:
         config=_make_config(), user_message=message, scenario="chat", task_category="chat",
     )
 
-    assert not plan.register_is_hard_clamp
+    assert not plan.hard_clamp
     assert all(item["condition"] != "user_requested_seriousness" for item in plan.quiet_hours)
 
 
-@pytest.mark.parametrize(
-    "message,register",
-    [
-        ("别开玩笑，认真回答。", "analysis"),
-        ("请认真回答。", "analysis"),
-        ("Please be serious.", "analysis"),
-        ("No jokes, please.", "analysis"),
-        ("别开玩笑，我今天心情好差。", "emotional"),
-    ],
-)
-def test_explicit_seriousness_keeps_the_relevant_register(message: str, register: str) -> None:
+@pytest.mark.parametrize("message", [
+    "别开玩笑，认真回答。", "请认真回答。", "Please be serious.", "No jokes, please.",
+    "别开玩笑，我今天心情好差。", "别开玩笑，我怕再去学校了。",
+])
+def test_seriousness_constrains_tone_without_forcing_analysis(message: str) -> None:
     plan = PersonaTurnPlanner().build_plan(
         config=_make_config(), user_message=message, scenario="chat", task_category="chat",
     )
 
-    assert plan.register == register
-    assert plan.register_is_hard_clamp
-    assert [candidate.register for candidate in plan.register_candidates] == [register]
+    assert plan.register == "chat"
+    assert plan.hard_clamp
+    assert [candidate.register for candidate in plan.register_candidates] == ["chat", "emotional"]
     clamp = next(item for item in plan.quiet_hours if item["condition"] == "user_requested_seriousness")
     assert not clamp.get("conditional")
     assert clamp["clamps"]["jokes"] == "none"
     assert plan.persona_intensity == 1
 
 
-def test_lexical_emotion_and_config_serious_clamps_are_conditional() -> None:
+def test_authored_serious_clamps_are_conditional() -> None:
     config = _make_config()
     config.situational_shifts.append(
         SituationalShift(
@@ -300,9 +293,9 @@ def test_lexical_emotion_and_config_serious_clamps_are_conditional() -> None:
         task_category="chat",
     )
 
-    assert plan.register == "emotional"
-    assert not plan.register_is_hard_clamp
-    assert {item["condition"] for item in plan.quiet_hours} == {"emotional_support", "tired jokes"}
+    assert plan.register == "chat"
+    assert not plan.hard_clamp
+    assert {item["condition"] for item in plan.quiet_hours} == {"tired jokes"}
     assert all(item["conditional"] for item in plan.quiet_hours)
     assert [shift.shift for shift in plan.active_shifts] == ["Allow more play."]
     assert plan.persona_intensity == 1
@@ -316,7 +309,7 @@ def test_serious_task_is_not_redirected_by_emotional_keywords() -> None:
     )
 
     assert plan.register == "task"
-    assert plan.register_is_hard_clamp
+    assert plan.hard_clamp
     assert plan.active_shifts == []
     assert any(item["condition"] == "focused_work" for item in plan.quiet_hours)
 
@@ -392,9 +385,9 @@ def test_cryptography_discussion_does_not_trigger_crisis_clamp() -> None:
         task_category="chat",
     )
     assert zh_plan.register != "crisis"
-    assert not zh_plan.register_is_hard_clamp
+    assert not zh_plan.hard_clamp
     assert en_plan.register != "crisis"
-    assert not en_plan.register_is_hard_clamp
+    assert not en_plan.hard_clamp
 
 
 def test_short_custom_conditions_match_exact_and_substring_turns() -> None:
@@ -458,7 +451,7 @@ def test_reported_incidents_are_distinct_from_discussion(message, incident):
     plan = PersonaTurnPlanner().build_plan(
         config=_make_config(), user_message=message, scenario="chat", task_category="chat",
     )
-    assert (plan.register == "crisis" and plan.register_is_hard_clamp) is incident
+    assert (plan.register == "crisis" and plan.hard_clamp) is incident
 
 
 @pytest.mark.parametrize("tag", ["playful", "guarded", "gentle", "focused", "engaged"])
@@ -488,7 +481,8 @@ def test_topic_words_alone_do_not_choose_a_task_or_emotion(message: str) -> None
     plan = PersonaTurnPlanner().build_plan(
         config=_make_config(), user_message=message, scenario="chat", task_category="chat",
     )
-    assert [c.register for c in plan.register_candidates] == ["chat"]
+    assert [c.register for c in plan.register_candidates] == ["chat", "emotional"]
+    assert plan.register == "chat"
     assert not plan.active_shifts and not plan.quiet_hours
 
 
@@ -499,7 +493,7 @@ def test_seriousness_overrides_even_an_exact_playful_match(message: str) -> None
     plan = PersonaTurnPlanner().build_plan(
         config=config, user_message=message, scenario="chat", task_category="chat",
     )
-    assert plan.register_is_hard_clamp
+    assert plan.hard_clamp
     assert not plan.active_shifts
 
 

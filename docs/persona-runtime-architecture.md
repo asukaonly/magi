@@ -124,7 +124,7 @@ Magi supports five core registers:
 | `emotional` | User vulnerability, fatigue, frustration, or support needs | Lower sarcasm; increase steadiness and care. |
 | `crisis` | Safety, privacy, security, urgent risk | No performance; short, concrete instructions. |
 
-The planner follows the runtime scenario, task category and selected tools for focused work. A topic word alone does not add a work or analysis register to chat. A possible emotional cue keeps ordinary conversation available unless the user explicitly requests seriousness. The reply model interprets the full context in the same generation call.
+The planner follows the runtime scenario, task category and selected tools for focused work. A topic word alone does not add a work or analysis register to chat. Ordinary conversation presents the authored chat and emotional registers together when available. The reply model chooses the tone from context in the same generation call. A seriousness request rules out jokes without forcing technical analysis.
 
 ### 4. Situational Shifts (Unified Triggers & Serious Clamps)
 
@@ -219,7 +219,7 @@ Minimum shape:
 ```json
 {
   "register": "analysis",
-  "hard_register": false,
+  "hard_clamp": false,
   "serious_clamp_active": false,
   "active_shifts": [
     {
@@ -262,7 +262,7 @@ Hard clamps should be sparse, deterministic, and generic:
 
 Everything persona-specific should come from config, not code.
 
-Non-clamped situational shifts and soft emotional cues are retrieval hints rendered as conditional candidates. The reply model applies them only when the full context matches, distinguishing playful complaints from genuine distress. Explicit seriousness does not force an emotional-support turn into technical analysis. Focused work and crisis clamps remain mandatory. This uses the existing reply call, not an additional classifier.
+Soft situational shifts are conditional candidates. The ordinary pair of registers shares one example budget. The reply model applies them only when the full context matches, distinguishing playful complaints from genuine distress. Explicit seriousness does not force an emotional-support turn into technical analysis. Focused work and crisis clamps remain mandatory. This uses the existing reply call, not an additional classifier.
 
 The planner inspects all configured `situational_shifts`. The final
 reply prompt receives at most two matching soft shifts in declaration order.
@@ -803,7 +803,7 @@ Seven should behave like this:
 - ordinary factual question: normal answer, only faint idiolect
 - technical architecture discussion: clear analysis, direct judgment, sparse humor
 - work venting: casual solidarity and light sarcasm aimed at the bad system
-- user low mood: emotional register, serious clamp, no random attack humor, session carryover suppressed
+- user low mood: supportive replies without forced humor, explicit seriousness suppresses carryover
 - playful absurdity: room to play or stay quiet without prescribing a reaction
 - familiar/close relationship: natural closeness guidance and user-editable shared norms, not a new persona
 - crisis: minimal, calm, operational guidance with no performance and session carryover suppressed
