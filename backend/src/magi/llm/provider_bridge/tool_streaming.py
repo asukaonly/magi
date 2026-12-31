@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol, cast
 
 from ..streaming_events import LLMStreamEvent, emit_stream_event
-from .tool_protocol import anthropic_tool_options, require_tool_channel, tool_arguments
+from .tool_protocol import anthropic_tool_options, require_tool_channel
 from .models import ProviderResponse, ProviderToolCall, ToolStreamResult
 from .billing import begin_dispatch
 from .logging import RawProviderResponseLogger
@@ -402,8 +402,9 @@ class ProviderBridgeToolStreamingMixin:
         tool_calls = []
         for block in state.assistant_blocks:
             if block["type"] == "tool_use":
-                block["input"] = tool_arguments(block["input"])
-                tool_calls.append(ProviderToolCall(id=block["id"], name=block["name"], arguments=block["input"]))
+                call = ProviderToolCall.from_provider(block["id"], block["name"], block["input"], usage)
+                block["input"] = call.arguments
+                tool_calls.append(call)
         if usage is not None:
             await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage.stream_counts()))
 
@@ -678,14 +679,7 @@ class ProviderBridgeToolStreamingMixin:
         for idx in sorted(state.tool_calls_by_index.keys()):
             entry = state.tool_calls_by_index[idx]
             raw_args = "".join(entry["arguments_parts"])
-            arguments = tool_arguments(raw_args)
-            tool_calls.append(
-                ProviderToolCall(
-                    id=entry["id"],
-                    name=entry["name"],
-                    arguments=arguments,
-                )
-            )
+            tool_calls.append(ProviderToolCall.from_provider(entry["id"], entry["name"], raw_args, usage))
             raw_tool_calls.append(
                 {
                     **({"extra_content": entry["extra_content"]} if "extra_content" in entry else {}),

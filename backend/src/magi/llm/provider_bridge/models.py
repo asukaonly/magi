@@ -7,6 +7,7 @@ from typing import Any
 
 from ...core.chat_expression import is_memory_call_text
 from ..parsers import sanitize_llm_text
+from .tool_protocol import UnexpectedToolCallError, tool_arguments
 
 
 @dataclass
@@ -16,6 +17,16 @@ class ProviderToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+
+    @classmethod
+    def from_provider(
+        cls, call_id: str, name: str, arguments: str | dict[str, Any], usage: ProviderUsage | None,
+    ) -> ProviderToolCall:
+        """Reject the entire batch before publishing calls, keeping only its usage."""
+        try:
+            return cls(call_id, name, tool_arguments(arguments))
+        except (ValueError, TypeError) as exc:
+            raise UnexpectedToolCallError(usage) from exc
 
     def __post_init__(self) -> None:
         if not all(isinstance(field, str) and field.strip() for field in (self.id, self.name)):
@@ -97,7 +108,7 @@ class ProviderResponse:
 
     def __post_init__(self) -> None:
         if len({call.id for call in self.tool_calls}) != len(self.tool_calls):
-            raise ValueError("Duplicate tool call ID in provider response")
+            raise UnexpectedToolCallError(self.usage)
         if is_memory_call_text(self.content):
             self.metadata = {**self.metadata, "printed_memory_lookup": True}
             self.content = ""

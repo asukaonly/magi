@@ -457,6 +457,15 @@ class _FakeServerError(Exception):
         self.status_code = 503
 
 
+@pytest.mark.parametrize(("locale", "fragment"), [("zh-CN", "这一批操作没有执行"), ("en", "No operations in this batch")])
+def test_invalid_call_notice_is_scoped_to_the_rejected_batch(locale, fragment):
+    from magi.i18n import language_context
+    from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
+
+    with language_context(locale):
+        assert fragment in failure_notice(execution_failure_code(UnexpectedToolCallError(None)))
+
+
 def test_budget_notice_is_independent_of_exception_text() -> None:
     from magi.agent.execution.task_budget import TaskBudgetExceeded
 

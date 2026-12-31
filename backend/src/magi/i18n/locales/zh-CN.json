@@ -86,6 +86,7 @@
       "image_unsupported": "当前模型无法查看图片。请切换到支持图片的模型，或改用文字描述。",
       "image_failed": "我没能读取图片内容。请检查附件和模型配置。",
       "tool_unsupported": "当前模型无法使用完成这项任务所需的工具组合，请更换支持这些工具的模型。",
+      "tool_protocol_error": "模型返回的工具调用格式有误，这一批操作没有执行。",
       "tool_unavailable": "任务所需的工具或核验能力不可用。请检查工具配置和权限。",
       "authorization_changed": "授权发生了变化，我已停止处理。请先检查当前权限。",
       "instruction_changed": "收到的指令已更新，之前的答复未提交。",

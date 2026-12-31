@@ -18,6 +18,7 @@ _NOTICE_KEYS = {
     "attachments_unsupported": "image_unsupported",
     "attachment_observation_failed": "image_failed",
     "tool_calls_unsupported": "tool_unsupported",
+    "UNEXPECTED_TOOL_CALL": "tool_protocol_error",
     "tool_schema_limit_exceeded": "tool_unsupported",
     "tool_schema_token_limit_exceeded": "tool_unsupported",
     "required_tool_unavailable": "tool_unavailable",

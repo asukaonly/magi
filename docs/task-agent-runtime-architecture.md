@@ -2651,7 +2651,10 @@ Transport recovery stays within the same decision and shared budget.
 
 Only native structured provider calls or explicitly governed host operations can
 enter the dispatcher. A batch needs unique, nonempty IDs, named calls and
-complete object arguments before any call is announced as complete. Truncation
+complete object arguments before any call is announced as complete. Repeated
+keys, invalid arguments or duplicate call IDs reject the entire batch as a
+tool protocol error. Known usage is retained, provisional text is reset,
+and no argument repair, dispatch or automatic retry occurs. Truncation
 and refusal take precedence over executing partial arguments. Printed XML and
 JSON calls have no execution authority. The normalized provider response owns
 display text separately from native assistant messages and tool arguments.

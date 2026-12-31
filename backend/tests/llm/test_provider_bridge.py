@@ -1030,6 +1030,7 @@ async def test_tool_signature_survives_followup_request(stream):
     ("b", "tool", '{"size":NaN}'),
 ])
 async def test_malformed_tool_batch_does_not_publish_any_completed_call(monkeypatch, call_id, name, arguments):
+    from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
     from magi.llm.provider_bridge.tool_streaming import _OpenAIToolStreamState
 
     emitted = []
@@ -1045,13 +1046,16 @@ async def test_malformed_tool_batch_does_not_publish_any_completed_call(monkeypa
         calls.append(SimpleNamespace(id=identifier, function=SimpleNamespace(name=tool_name, arguments=raw)))
         state.tool_calls_by_index[index] = {"id": identifier, "name": tool_name, "arguments_parts": [raw]}
     state.has_tool_calls = True
-    response = SimpleNamespace(choices=[
+    state.usage_data = SimpleNamespace(prompt_tokens=12, completion_tokens=4, total_tokens=16)
+    response = SimpleNamespace(usage=state.usage_data, choices=[
         SimpleNamespace(message=SimpleNamespace(content="", tool_calls=calls), finish_reason="tool_calls"),
     ])
-    with pytest.raises(ValueError):
+    with pytest.raises(UnexpectedToolCallError) as plain:
         bridge._operations._parse_openai_response(response, allow_calls=True)
-    with pytest.raises(ValueError):
+    with pytest.raises(UnexpectedToolCallError) as streamed:
         await bridge._operations._build_openai_tool_stream_result(bridge._operations, state)
+    assert plain.value.usage == streamed.value.usage
+    assert plain.value.usage.total_tokens == 16
     assert not any(event.kind == "tool_call_end" for event in emitted)
 
 

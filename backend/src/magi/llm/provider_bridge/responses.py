@@ -16,7 +16,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from ...utils.diagnostic_logging import usage_only_request_kind
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
-from .tool_protocol import assistant_content, message_groups, openai_assistant_message, require_tool_channel, tool_arguments
+from .tool_protocol import assistant_content, message_groups, openai_assistant_message, require_tool_channel
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 
 logger = logging.getLogger(__name__)
@@ -290,13 +290,14 @@ class ProviderBridgeResponseMixin:
             elif block.type == "tool_use":
                 if not isinstance(block.input, dict):
                     raise ValueError("Expected object input for tool_use")
-                tool_calls.append(ProviderToolCall(id=block.id, name=block.name, arguments=tool_arguments(block.input)))
+                call = ProviderToolCall.from_provider(block.id, block.name, block.input, usage)
+                tool_calls.append(call)
                 assistant_blocks.append(
                     {
                         "type": "tool_use",
                         "id": block.id,
                         "name": block.name,
-                        "input": block.input,
+                        "input": call.arguments,
                     }
                 )
 
@@ -325,14 +326,9 @@ class ProviderBridgeResponseMixin:
             if getattr(message, "refusal", None) or getattr(choice, "finish_reason", None) == "content_filter":
                 raise ValueError("Refused response contains tool calls")
             for tool_call in message.tool_calls:
-                arguments = tool_arguments(tool_call.function.arguments)
-                tool_calls.append(
-                    ProviderToolCall(
-                        id=tool_call.id,
-                        name=tool_call.function.name,
-                        arguments=arguments,
-                    )
-                )
+                tool_calls.append(ProviderToolCall.from_provider(
+                    tool_call.id, tool_call.function.name, tool_call.function.arguments, usage,
+                ))
                 raw_tool_calls.append(
                     {
                         **google_tool_signature(tool_call),

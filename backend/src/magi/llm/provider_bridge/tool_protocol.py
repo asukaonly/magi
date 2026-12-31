@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 
-from .models import ProviderUsage
+if TYPE_CHECKING:
+    from .models import ProviderUsage
 
 
 class ToolTransportUnavailable(ValueError):

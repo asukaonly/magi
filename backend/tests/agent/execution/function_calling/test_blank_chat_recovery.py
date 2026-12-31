@@ -141,13 +141,17 @@ async def test_workers_do_not_retry_blank_stops():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
-async def test_incomplete_native_arguments_are_neither_executed_nor_retried(streaming):
+@pytest.mark.parametrize("arguments", ["{", '{"schedule":{"title":"Water"},"schedule":"null"}'])
+async def test_invalid_native_arguments_are_rejected_without_retry(streaming, arguments):
+    from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
+
     attempts = []
-    with pytest.raises(ValueError):
+    with pytest.raises(UnexpectedToolCallError):
         await _chat(streaming, {"content": None, "tool_calls": [{
-            "index": 0, "id": "call", "type": "function", "function": {"name": "lookup", "arguments": "{"},
+            "index": 0, "id": "call", "type": "function", "function": {"name": "lookup", "arguments": arguments},
         }]}, on_call=lambda: attempts.append(True))
     assert attempts == [True]
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
