@@ -123,10 +123,11 @@ identity keys. Counterpart turns remain non-cognitive L1 context, while confirme
 user turns follow the ordinary L2 assertion/graph/portrait pipeline. When a
 confirmed `history_import.chat` batch runs L2 extraction, the pipeline hydrates
 explicit earlier `parent_message_key` antecedents and bounded immediately
-preceding same-session turns per batch event—preserving causal ordering and
-model-egress filtering without granting user authority—and annotates resolved
-reply links in the Phase 1 prompt. Historical
-chat questions and requests retain conversational evidence scope. They can
+preceding same-session turns per batch event. The selected L1 repository reads
+active imported turns for the same owner and session. The pipeline applies
+model-egress policy, prioritizes direct parents, then orders the selected context
+chronologically. Only resolved earlier targets can receive reply labels in the
+Phase 1 prompt. No label confers user authority. Historical chat questions and requests retain conversational evidence scope. They can
 prove what was asked, without establishing the answer as a personal fact.
 Document authorship is independent of punctuation in the title or body, and
 counterpart turns may provide bounded conversation context without receiving user

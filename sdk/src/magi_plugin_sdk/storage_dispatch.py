@@ -38,7 +38,7 @@ EVENT_RETENTION_CONTRACTS = {"event_retention": EventRetentionOperations}
 EVENT_RETENTION_METHODS = {"event_retention": ("retire_events", "reclaim_retired_space")}
 EVENT_SEARCH_CONTRACTS = {"event_search": EventSearchOperations}
 EVENT_SEARCH_METHODS = {
-    "event_search": ("bm25_in_scope", "search_chunk_parents", "scan_event_history", "scan_source_facets"),
+    "event_search": ("bm25_in_scope", "search_chunk_parents", "scan_event_history", "scan_source_facets", "query_import_context"),
 }
 CHAT_REPOSITORY_CONTRACTS = {"chat": ChatRepository, "reads": ChatStorageReads}
 CHAT_REPOSITORY_METHODS = {

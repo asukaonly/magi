@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from _shared.memory_stores import build_l1_store
+from dataclasses import replace
 
 import pytest
 
+from _shared.memory_stores import build_l1_store
+from memory.l1.test_provider_search import storage as storage
+
+from magi.db.storage_proxy import EventRepositoryProxy
 from magi.memory.event_contracts import (
     ContentType,
     IngestTarget,
@@ -275,3 +279,86 @@ def test_render_phase1_prompt_links_in_batch_reply_target() -> None:
         focal_subject={"entity_ref": "user:u1", "entity_type": "user"},
     )
     assert "(replying to #E1)" in prompt
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+@pytest.mark.parametrize("explicit_parent", [True, False])
+async def test_import_context_through_selected_storage_session(storage, scoped, explicit_parent):
+    provider, opened, store = storage
+    if not scoped:
+        store.event_repository = EventRepositoryProxy(provider, opened.model_copy(update={"capabilities": frozenset()}))
+    session = "history_import:chat:one"
+    child = _chat_event(
+        event_id="reply", session_id=session, seq=51, timestamp=500, author_type="user",
+        message_key="child", content="Yes", parent_message_key="parent" if explicit_parent else None,
+    )
+    parent = _chat_event(
+        event_id="parent", session_id=session, seq=1, timestamp=100, author_type="external",
+        message_key="parent", content="Earlier question",
+    )
+    previous = _chat_event(
+        event_id="previous", session_id=session, seq=50, timestamp=499, author_type="external",
+        message_key="previous", content="Related context",
+    )
+    for event in (
+        parent, previous, child,
+        replace(parent, event_id="other-session", session_id="another", idempotency_key="session"),
+        replace(parent, event_id="other-owner", user_id="another", idempotency_key="owner"),
+    ):
+        await store.store(event)
+
+    context = L2Pipeline(None, l1_store=store).context
+    provider.calls.clear()
+    rows = await context.load_history_import_batch_context_messages([child])
+    assert [(call.repository, call.operation) for call in provider.calls] == [
+        ("event_search", "query_import_context") if scoped else ("events", "query_events")
+    ]
+    expected = ["parent", "previous"] if explicit_parent else ["previous"]
+    assert [row["event_id"] for row in rows] == expected
+    assert [row["event_id"] for row in await context.load_history_import_batch_context_messages(
+        [child], max_context_messages=1,
+    )] == expected[:1]
+    assert not await context.load_history_import_batch_context_messages([child], max_context_messages=0)
+
+
+async def test_closed_import_session_cannot_silently_use_another_reader(storage):
+    provider, opened, store = storage
+    await provider.close(opened.session_id)
+    provider.calls.clear()
+    with pytest.raises(ValueError, match="Storage operation was rejected"):
+        await store.query_import_context(session_id="chat", user_id="me", session_seqs={1}, message_keys=set())
+    assert [call.operation for call in provider.calls] == ["query_import_context"]
+
+
+def test_reply_label_never_points_forward_or_across_sessions():
+    def turn(session: str, key: str, parent: str | None = None) -> L2BatchEvent:
+        return L2BatchEvent(
+            event_id=key, session_id=session, content=key,
+            metadata_json={"history_import": {"message_key": key, "parent_message_key": parent}},
+        )
+
+    window = L2EventWindow(
+        event_ids=["a", "b", "c"],
+        events=[turn("s", "a", "b"), turn("s", "b"), turn("t", "c", "b")],
+        summary=L2EventWindowSummary(event_count=3),
+    )
+    prompt = render_phase1_extract_prompt(
+        event_window=window, focal_subject={"entity_ref": "user:local_user", "entity_type": "user"},
+    )
+    assert "(replying to #" not in prompt
+
+
+async def test_base_session_resolves_exact_key_on_next_import_page(storage):
+    provider, opened, store = storage
+    store.event_repository = EventRepositoryProxy(provider, opened.model_copy(update={"capabilities": frozenset()}))
+    for seq in range(101):
+        await store.store(_chat_event(
+            event_id=f"m{seq}", session_id="chat", seq=seq, timestamp=1000 + seq, author_type="external",
+            message_key="Key/甲" if seq == 0 else f"key/甲{seq}", content="Imported message",
+        ))
+    provider.calls.clear()
+    found = await store.query_import_context(
+        user_id="local_user", session_id="chat", session_seqs={100}, message_keys={"Key/甲"},
+    )
+    assert {row["event_id"] for row in found} == {"m0", "m100"}
+    assert [call.arguments["query"]["offset"] for call in provider.calls] == [0, 100]

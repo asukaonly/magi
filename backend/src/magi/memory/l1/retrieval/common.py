@@ -99,25 +99,5 @@ class L1EventQueryHostProtocol(Protocol):
         include_embedding_fields: bool = True,
     ) -> List[Dict[str, Any]]: ...
 
-    async def query_session_events_by_seqs(
-        self,
-        *,
-        session_id: str,
-        session_seqs: List[int],
-        user_id: Optional[str] = None,
-        include_metadata_json: bool = True,
-        include_embedding_fields: bool = True,
-    ) -> List[Dict[str, Any]]: ...
-
-    async def query_session_events_by_history_message_keys(
-        self,
-        *,
-        session_id: str,
-        message_keys: List[str],
-        user_id: Optional[str] = None,
-        include_metadata_json: bool = True,
-        include_embedding_fields: bool = True,
-    ) -> List[Dict[str, Any]]: ...
-
 
 __all__ = ["L1EventQueryHostProtocol"]

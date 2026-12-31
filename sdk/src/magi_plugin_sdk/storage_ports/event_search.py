@@ -3,6 +3,7 @@
 from typing import Protocol, runtime_checkable
 
 from ..storage_models.event_history import EventHistoryQuery
+from ..storage_models.event_records import MemoryEventRecord
 from ..storage_models.event_search import (
     EventChunkPage,
     EventChunkQuery,
@@ -55,6 +56,12 @@ class EventSearchOperations(Protocol):
 
     async def scan_source_facets(self, query: EventFacetQuery) -> EventFacetPage:
         """Return matching active originals, strictly advancing until the position is absent."""
+        ...
+
+    async def query_import_context(
+        self, *, session_id: str, user_id: str, session_seqs: list[int], message_keys: list[str],
+    ) -> list[MemoryEventRecord]:
+        """Read active imported chat turns for this owner and session matching either selector."""
         ...
 
     async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:

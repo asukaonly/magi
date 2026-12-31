@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Literal, Optional, cast
 
 from ...event_contracts import MemoryDomain, MemoryEvent
 from ...event_retrieval import EventSearchScope
+from ...history_imports.import_contracts import HISTORY_IMPORT_SOURCE, import_message_key
 from ..ports import (
     HISTORY_SCAN_SIZE, EventHistoryQuery, EventQuery, EventEvidenceReference,
     EventSourceIdentity, LocalHistoryReader, event_search_port, local_history_port,
@@ -383,50 +384,42 @@ class L1EventQueryMixin(
             active_embedding_profile_id=active_profile,
         ) for record in records]
 
-    async def query_session_events_by_seqs(
-        self,
-        *,
-        session_id: str,
-        session_seqs: List[int],
-        user_id: Optional[str] = None,
-        include_metadata_json: bool = True,
-        include_embedding_fields: bool = True,
-    ) -> List[Dict[str, Any]]:
-        """Read active session events matching exact session_seq values."""
+    async def query_import_context(
+        self, *, session_id: str, user_id: str, session_seqs: set[int], message_keys: set[str],
+    ) -> list[dict[str, Any]]:
+        """Find imported chat context through the selected event session."""
+        if not session_id or not user_id or not (session_seqs or message_keys):
+            return []
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
-        records = await host.event_repository.query_session_events_by_seqs(
-            session_id=session_id,
-            session_seqs=session_seqs,
-            user_id=user_id,
-            include_metadata_json=include_metadata_json,
-        )
-        active_profile = (await host._resolve_active_embedding_profile_id())[0] if include_embedding_fields else None
-        return [host._record_to_dict(
-            record, include_embedding_fields=include_embedding_fields,
-            active_embedding_profile_id=active_profile,
-        ) for record in records]
+        search = event_search_port(host.event_repository)
+        if search is not None:
+            records = await search.query_import_context(
+                session_id=session_id, user_id=user_id,
+                session_seqs=sorted(session_seqs), message_keys=sorted(message_keys),
+            )
+            return [host._record_to_dict(record, include_embedding_fields=False) for record in records]
 
-    async def query_session_events_by_history_message_keys(
-        self,
-        *,
-        session_id: str,
-        message_keys: List[str],
-        user_id: Optional[str] = None,
-        include_metadata_json: bool = True,
-        include_embedding_fields: bool = True,
-    ) -> List[Dict[str, Any]]:
-        """Read active session events matching history_import.message_key values."""
-        host = cast(L1EventQueryHostProtocol, self)
-        await host.initialize()
-        records = await host.event_repository.query_session_events_by_history_message_keys(
-            session_id=session_id,
-            message_keys=message_keys,
-            user_id=user_id,
-            include_metadata_json=include_metadata_json,
-        )
-        active_profile = (await host._resolve_active_embedding_profile_id())[0] if include_embedding_fields else None
-        return [host._record_to_dict(
-            record, include_embedding_fields=include_embedding_fields,
-            active_embedding_profile_id=active_profile,
-        ) for record in records]
+        # Base sessions only offer scoped pages. Stop when all requested identities are accounted for.
+        sequences, keys = session_seqs.copy(), message_keys.copy()
+        matches = []
+        offset = 0
+        while sequences or keys:
+            query = EventQuery(
+                user_id=user_id, session_id=session_id, source_filters=[HISTORY_IMPORT_SOURCE],
+                event_type="history_import.chat", offset=offset,
+            )
+            page = await host.event_repository.query_events(query)
+            for record in page:
+                seq = record.event.session_seq
+                key = import_message_key(record.event.metadata_json)
+                if seq in sequences or key in keys:
+                    matches.append(host._record_to_dict(record, include_embedding_fields=False))
+                    if seq is not None:
+                        sequences.discard(seq)
+                    if key is not None:
+                        keys.discard(key)
+            if len(page) < query.limit:
+                break
+            offset += len(page)
+        return matches

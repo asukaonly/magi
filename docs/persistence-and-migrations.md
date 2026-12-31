@@ -168,6 +168,12 @@ list remains independent, so providers can implement their own query plans
 incrementally. A failed advertised operation propagates as a storage failure.
 It never redirects a read to a different database.
 
+The scoped query port resolves imported chat parents and adjacent turns in one
+read using `query_import_context`. Both selectors are exact and restricted to
+the active imported chat rows in the requested session and owner. Sessions
+offering only the base port use bounded `query_events` pages within that scope.
+A failed scoped read propagates to the caller.
+
 The independent optional `event_retention_v1` capability accepts a bounded
 set of exact active-source digests and retires only matching compressible
 rows. It also provides a separate physical space reclamation operation.

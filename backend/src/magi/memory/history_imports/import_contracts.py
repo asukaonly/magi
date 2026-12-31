@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 MAX_MARKDOWN_FILES = 50
 
 
@@ -49,8 +51,16 @@ MAX_CONCURRENT_IMPORTER_PARSERS = 2
 
 HISTORY_IMPORT_SOURCE = "history_import"
 
-
 MARKDOWN_IMPORT_POLICY_VERSION = b"personal-writing-v1"
+
+
+def import_message_key(
+    metadata: object, field: Literal["message_key", "parent_message_key"] = "message_key",
+) -> str | None:
+    """Read the exact importer identity from stored or projected metadata."""
+    history = metadata.get(HISTORY_IMPORT_SOURCE) if isinstance(metadata, dict) else None
+    value = history.get(field) if isinstance(history, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 class HistoryImportError(RuntimeError):

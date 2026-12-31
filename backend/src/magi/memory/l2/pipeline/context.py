@@ -18,7 +18,7 @@ from ...event_contracts import (
     RetentionClass,
     TomDepth,
 )
-from ...privacy_filter import parse_event_metadata
+from ...history_imports.import_contracts import import_message_key
 from ...reply_feedback import feedback_scope
 from ..batch_models import source_metadata
 from ..context_bundle import ContextBundle, ResolvedContextRef
@@ -80,15 +80,6 @@ def _is_allowed_conversation_context_row(row: dict[str, Any]) -> bool:
     if author_role in {"assistant", "user"}:
         return bool(row.get("cognition_eligible", True))
     return False
-
-
-def _history_import_metadata_value(metadata_raw: Any, field: str) -> str | None:
-    metadata = parse_event_metadata(metadata_raw)
-    history_meta = metadata.get("history_import")
-    if not isinstance(history_meta, dict):
-        return None
-    value = str(history_meta.get(field) or "").strip()
-    return value or None
 
 
 def _format_context_message_row(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -412,159 +403,69 @@ class ProjectionContext:
         adjacent_gap_seconds: float = DEFAULT_HISTORY_IMPORT_ADJACENT_GAP_SECONDS,
     ) -> list[dict[str, Any]]:
         """Hydrate explicit reply parents and immediate preceding turns for imported chat batches."""
-        if self.state.l1_store is None or not batch_events:
+        store = self.state.l1_store
+        if store is None or not batch_events or max_context_messages <= 0:
             return []
 
         anchor = batch_events[-1]
-        session_id = str(anchor.session_id or "").strip()
-        if not session_id:
-            return await self.load_context_messages(anchor, exclude_event_ids=exclude_event_ids)
-
+        if not anchor.user_id or not anchor.session_id:
+            return []
         excluded = set(exclude_event_ids or [])
-        excluded.update(ev.event_id for ev in batch_events)
-        policy = extraction_policy()
-
-        batch_message_keys = {
-            key
-            for ev in batch_events
-            if (key := _history_import_metadata_value(ev.metadata_json, "message_key")) is not None
-        }
-        batch_seqs = {int(ev.session_seq) for ev in batch_events if ev.session_seq is not None}
-
-        # Map each external parent_message_key to the earliest batch child that references it.
-        parent_targets: dict[str, MemoryEvent] = {}
-        for ev in batch_events:
-            parent_key = _history_import_metadata_value(ev.metadata_json, "parent_message_key")
-            if not parent_key or parent_key in batch_message_keys:
+        excluded.update(event.event_id for event in batch_events)
+        in_batch = {import_message_key(event.metadata_json) for event in batch_events}
+        batch_seqs = {event.session_seq for event in batch_events}
+        parents: dict[str, list[MemoryEvent]] = {}
+        neighbors: dict[int, list[MemoryEvent]] = {}
+        single = len(batch_events) == 1
+        for event in batch_events:
+            if event.session_id != anchor.session_id or event.user_id != anchor.user_id:
+                raise ValueError("Imported chat context requires a single owner and session")
+            parent = import_message_key(event.metadata_json, "parent_message_key")
+            if parent and parent not in in_batch:
+                parents.setdefault(parent, []).append(event)
+            if event.session_seq is None:
                 continue
-            existing_child = parent_targets.get(parent_key)
-            if existing_child is None or _context_row_order_key(
-                {
-                    "session_seq": ev.session_seq,
-                    "timestamp": ev.timestamp,
-                    "id": ev.id,
-                    "event_id": ev.event_id,
-                }
-            ) < _context_row_order_key(
-                {
-                    "session_seq": existing_child.session_seq,
-                    "timestamp": existing_child.timestamp,
-                    "id": existing_child.id,
-                    "event_id": existing_child.event_id,
-                }
-            ):
-                parent_targets[parent_key] = ev
+            short = len(event.content.strip()) <= DEFAULT_HISTORY_IMPORT_SHORT_TURN_CHARS
+            lookback = 3 if single else (2 if short else 1)
+            for seq in range(max(0, event.session_seq - lookback), event.session_seq):
+                if seq not in batch_seqs:
+                    neighbors.setdefault(seq, []).append(event)
 
-        priority_rows_by_id: dict[str, dict[str, Any]] = {}
-        query_by_keys = getattr(
-            self.state.l1_store, "query_session_events_by_history_message_keys", None
+        rows = await store.query_import_context(
+            session_id=anchor.session_id, user_id=anchor.user_id,
+            session_seqs=set(neighbors), message_keys=set(parents),
         )
-        if parent_targets and callable(query_by_keys):
-            parent_rows = await query_by_keys(
-                session_id=session_id,
-                message_keys=list(parent_targets.keys()),
-                user_id=anchor.user_id,
-                include_metadata_json=True,
-                include_embedding_fields=False,
-            )
-            for row in parent_rows:
-                row_id = str(row.get("event_id") or "").strip()
-                msg_key = _history_import_metadata_value(row.get("metadata_json"), "message_key")
-                child = parent_targets.get(msg_key or "")
-                if (
-                    not row_id
-                    or row_id in excluded
-                    or child is None
-                    or feedback_scope(row.get("metadata_json"))
-                    or not _is_allowed_conversation_context_row(row)
-                    or not policy.allows(row)
-                    or not _context_row_precedes_event(row, child)
-                    or not str(row.get("content") or "").strip()
-                ):
-                    continue
-                priority_rows_by_id[row_id] = row
-
-        needed_seqs: set[int] = set()
-        single_event_batch = len(batch_events) == 1
-        for ev in batch_events:
-            if ev.session_seq is None:
+        policy = extraction_policy()
+        priority, adjacent = [], []
+        for row in rows:
+            if (
+                row["event_id"] in excluded or feedback_scope(row.get("metadata_json"))
+                or not _is_allowed_conversation_context_row(row) or not policy.allows(row)
+            ):
                 continue
-            lookback = 3 if single_event_batch else (
-                2 if len(str(ev.content or "").strip()) <= DEFAULT_HISTORY_IMPORT_SHORT_TURN_CHARS else 1
-            )
-            for offset in range(1, lookback + 1):
-                candidate_seq = int(ev.session_seq) - offset
-                if candidate_seq >= 0 and candidate_seq not in batch_seqs:
-                    needed_seqs.add(candidate_seq)
+            message = _format_context_message_row(row)
+            if message is None:
+                continue
+            key = import_message_key(row.get("metadata_json"))
+            targets = [
+                child.event_id for child in parents.get(key or "", ())
+                if _context_row_precedes_event(row, child)
+            ]
+            if targets:
+                message["reply_target_for"] = targets
+                priority.append(message)
+            elif any(
+                _context_row_precedes_event(row, child)
+                and (single or child.timestamp - row["timestamp"] <= adjacent_gap_seconds)
+                for child in neighbors.get(row["session_seq"], ())
+            ):
+                adjacent.append(message)
 
-        adjacent_rows_by_id: dict[str, dict[str, Any]] = {}
-        query_by_seqs = getattr(self.state.l1_store, "query_session_events_by_seqs", None)
-        if needed_seqs and callable(query_by_seqs):
-            seq_rows = await query_by_seqs(
-                session_id=session_id,
-                session_seqs=sorted(needed_seqs),
-                user_id=anchor.user_id,
-                include_metadata_json=True,
-                include_embedding_fields=False,
-            )
-            rows_by_seq: dict[int, list[dict[str, Any]]] = {}
-            for row in seq_rows:
-                seq = row.get("session_seq")
-                if seq is not None:
-                    rows_by_seq.setdefault(int(seq), []).append(row)
-
-            for ev in batch_events:
-                if ev.session_seq is None:
-                    continue
-                lookback = 3 if single_event_batch else (
-                    2 if len(str(ev.content or "").strip()) <= DEFAULT_HISTORY_IMPORT_SHORT_TURN_CHARS else 1
-                )
-                for offset in range(1, lookback + 1):
-                    candidate_seq = int(ev.session_seq) - offset
-                    if candidate_seq < 0 or candidate_seq in batch_seqs:
-                        continue
-                    for row in rows_by_seq.get(candidate_seq, ()):
-                        row_id = str(row.get("event_id") or "").strip()
-                        if (
-                            not row_id
-                            or row_id in excluded
-                            or row_id in priority_rows_by_id
-                            or feedback_scope(row.get("metadata_json"))
-                            or not _is_allowed_conversation_context_row(row)
-                            or not policy.allows(row)
-                            or not _context_row_precedes_event(row, ev)
-                            or not str(row.get("content") or "").strip()
-                        ):
-                            continue
-                        row_ts = float(row.get("timestamp", 0.0) or 0.0)
-                        if (
-                            not single_event_batch
-                            and ev.timestamp > 0
-                            and row_ts > 0
-                            and (ev.timestamp - row_ts) > adjacent_gap_seconds
-                        ):
-                            continue
-                        adjacent_rows_by_id[row_id] = row
-        elif not priority_rows_by_id:
-            return await self.load_context_messages(anchor, exclude_event_ids=exclude_event_ids)
-
-        priority_rows = sorted(priority_rows_by_id.values(), key=_context_row_order_key)
-        if len(priority_rows) >= max_context_messages:
-            selected_rows = priority_rows[-max_context_messages:]
-        else:
-            remaining = max_context_messages - len(priority_rows)
-            adjacent_rows = sorted(adjacent_rows_by_id.values(), key=_context_row_order_key)
-            selected_rows = sorted(
-                priority_rows + adjacent_rows[-remaining:],
-                key=_context_row_order_key,
-            )
-
-        messages: list[dict[str, Any]] = []
-        for row in selected_rows:
-            formatted = _format_context_message_row(row)
-            if formatted is not None:
-                messages.append(formatted)
-        return messages
+        chosen = sorted(priority, key=_context_row_order_key)[-max_context_messages:]
+        remaining = max_context_messages - len(chosen)
+        if remaining:
+            chosen.extend(sorted(adjacent, key=_context_row_order_key)[-remaining:])
+        return sorted(chosen, key=_context_row_order_key)
 
     async def load_history_contexts(
         self,
