@@ -49,6 +49,8 @@ _EVENT_TYPE_TO_EPISODE_TYPE: Dict[str, str] = {
     "AIResponse": "conversation",
     "UserMessageReceived": "conversation",
     "AssistantResponseProduced": "conversation",
+    # Imported historical chat streams → session-scale gap (1 hour)
+    "history_import.chat": "session",
     # Location / visit events → loose visit gap
     "LocationVisit": "visit",
     "PlaceVisit": "visit",
@@ -142,13 +144,14 @@ async def assign_events_to_episode(
     store: L2CognitionStore,
     jobs: List[EpisodeCandidateJob],
 ) -> Optional[str]:
-    """Assign one or more event candidate jobs to an episode.
+    """Assign one or more event candidate jobs to time-bounded episodes.
 
-    Finds the most recent ``candidate`` episode that is within the gap
-    threshold and shares a theme with the incoming events. If none is
-    found, creates a new candidate episode.
+    Multi-event extraction batches (such as historical imports or catch-up
+    runs) may span hours or months. Split incoming jobs by episode type and
+    inter-event time gap before matching or creating candidate episodes so
+    unrelated time periods never collapse into one episode.
 
-    Returns the episode_id that the events were assigned to.
+    Returns the most recently assigned episode_id.
     """
     if not jobs:
         return None
@@ -156,11 +159,41 @@ async def assign_events_to_episode(
     jobs = await _filter_blocked_episode_jobs(store, jobs)
     if not jobs:
         return None
-    batch = _build_episode_batch_context(jobs)
-    candidate = await _find_extendable_candidate(store, batch)
-    if candidate is not None:
-        return await _extend_episode_candidate(store, candidate, batch)
-    return await _create_episode_candidate(store, batch)
+
+    last_episode_id: Optional[str] = None
+    for segment in _split_episode_job_segments(jobs):
+        batch = _build_episode_batch_context(segment)
+        candidate = await _find_extendable_candidate(store, batch)
+        if candidate is not None:
+            last_episode_id = await _extend_episode_candidate(store, candidate, batch)
+        else:
+            last_episode_id = await _create_episode_candidate(store, batch)
+    return last_episode_id
+
+
+def _split_episode_job_segments(
+    jobs: List[EpisodeCandidateJob],
+) -> list[list[EpisodeCandidateJob]]:
+    """Partition batch jobs into chronologically contiguous segments per episode type."""
+    by_type: dict[str, list[EpisodeCandidateJob]] = {}
+    for job in jobs:
+        hint = job.episode_type_hint or "activity"
+        by_type.setdefault(hint, []).append(job)
+
+    segments: list[list[EpisodeCandidateJob]] = []
+    for episode_type, group in by_type.items():
+        max_gap = EPISODE_MAX_GAP.get(episode_type, EPISODE_MAX_GAP["default"])
+        ordered = sorted(group, key=lambda item: (item.event_timestamp, item.event_id))
+        current: list[EpisodeCandidateJob] = [ordered[0]]
+        for item in ordered[1:]:
+            if (item.event_timestamp - current[-1].event_timestamp) > max_gap:
+                segments.append(current)
+                current = [item]
+            else:
+                current.append(item)
+        segments.append(current)
+    segments.sort(key=lambda seg: (seg[0].event_timestamp, seg[0].event_id))
+    return segments
 
 
 async def _filter_blocked_episode_jobs(
@@ -262,6 +295,8 @@ async def _find_extendable_candidate(
     )
 
     if candidate is None:
+        return None
+    if (batch.min_ts - float(candidate.get("time_end") or 0.0)) > max_gap:
         return None
     ep_entities = candidate.get("primary_entity_ids") or []
     ep_topics = candidate.get("primary_topic_keys") or []

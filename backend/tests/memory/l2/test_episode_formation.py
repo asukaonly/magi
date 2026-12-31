@@ -30,6 +30,11 @@ from magi.memory.l2.episode_formation import (
             "AIResponse",
             id="episode_type_for_event_maps_ai_response_to_conversation",
         ),
+        pytest.param(
+            "session",
+            "history_import.chat",
+            id="episode_type_for_event_maps_history_import_chat_to_session",
+        ),
         pytest.param("visit", "LocationVisit", id="episode_type_for_event_maps_location_to_visit"),
     ],
 )
@@ -215,3 +220,58 @@ async def test_consolidate_exposes_promoted_ids_real_store(tmp_path):
     assert fresh["magi_standout"] is False
     for episode_id in ("ep-mature", "ep-fresh"):
         assert await reopened.count_episode_events(episode_id=episode_id) == 10
+
+
+@pytest.mark.asyncio
+async def test_assign_events_splits_multi_day_batch_by_time_gap(tmp_path):
+    """One multi-event L2 batch spanning distant dates creates separate time-bounded episodes."""
+    from magi.memory.l2.episode_formation import assign_events_to_episode
+    from magi.memory.l2.models import EpisodeCandidateJob
+    from magi.memory.l2.store import L2CognitionStore
+
+    store = L2CognitionStore(db_path=str(tmp_path / "l2.db"))
+    await store.initialize()
+
+    day1 = 1_736_148_000.0
+    day2 = day1 + 86_400.0 * 30  # 30 days later
+    jobs = [
+        EpisodeCandidateJob(
+            event_id="evt-jan-1",
+            event_timestamp=day1,
+            entity_ids=["entity:budget"],
+            episode_type_hint="session",
+        ),
+        EpisodeCandidateJob(
+            event_id="evt-jan-2",
+            event_timestamp=day1 + 1200.0,  # 20 min later (within 1h session gap)
+            entity_ids=["entity:budget"],
+            episode_type_hint="session",
+        ),
+        EpisodeCandidateJob(
+            event_id="evt-feb-1",
+            event_timestamp=day2,
+            entity_ids=["entity:kanazawa"],
+            episode_type_hint="session",
+        ),
+        EpisodeCandidateJob(
+            event_id="evt-feb-2",
+            event_timestamp=day2 + 600.0,  # 10 min later
+            entity_ids=["entity:kanazawa"],
+            episode_type_hint="session",
+        ),
+    ]
+
+    last_ep = await assign_events_to_episode(store, jobs)
+    assert last_ep is not None
+
+    episodes = sorted(
+        await store.list_episodes(status="candidate", limit=20),
+        key=lambda item: item["time_start"],
+    )
+    assert len(episodes) == 2
+    assert (episodes[0]["time_start"], episodes[0]["time_end"]) == (day1, day1 + 1200.0)
+    assert episodes[0]["source_event_count"] == 2
+    assert episodes[0]["primary_entity_ids"] == ["entity:budget"]
+    assert (episodes[1]["time_start"], episodes[1]["time_end"]) == (day2, day2 + 600.0)
+    assert episodes[1]["source_event_count"] == 2
+    assert episodes[1]["primary_entity_ids"] == ["entity:kanazawa"]

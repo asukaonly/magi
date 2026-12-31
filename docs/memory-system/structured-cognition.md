@@ -141,7 +141,7 @@ of the text shown to the user.
 
 - Three tables: `episodes`, `episode_events`, `episodes_fts` (FTS5)
 - Episode types: `activity`, `visit`, `session`, `conversation` (each with different time-gap thresholds)
-- Streaming formation: `assign_events_to_episode()` hooks into L2 pipeline extract workers; uses time-gap detection and entity/topic overlap for theme continuity
+- Streaming formation: `assign_events_to_episode()` hooks into L2 pipeline extract workers; splits multi-event batches along episode-type and time-gap boundaries before matching or creating candidate episodes, and uses time-gap detection plus entity/topic overlap for theme continuity
 - Status lifecycle: `candidate` → `active` (promotion), then terminal
   `merged` (explicit curation merge into a survivor episode) or `invalidated`
 - Promotion reports newly-active episode IDs to callers; L2 formation stays
