@@ -177,7 +177,7 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
 
 @pytest.mark.asyncio
 async def test_memory_query_fast_path_and_merged_intent_with_thresholded_grounding():
-    """Simple explicit-time+keyword query uses 0 aux LLM calls; complex query uses <= 2."""
+    """Explicit title lookup uses 0 aux LLM calls; complex query uses <= 2."""
     events = [
         {"event_id": f"e-{i}", "source": "chat", "content": f"Rust async note {i}", "timestamp": 1_760_000_000.0 + i}
         for i in range(5)
@@ -217,10 +217,10 @@ async def test_memory_query_fast_path_and_merged_intent_with_thresholded_groundi
         llm_provider_bridge=bridge,
     )
 
-    # 1. Simple explicit time + concise keyword -> rule fast-path: 0 LLM calls total
+    # 1. Explicit title lookup within a window -> rule fast-path: 0 LLM calls total
     fast_payload = await service.query(
         RetrievalQuery(
-            query="Rust async",
+            query='Find notes titled "Rust async"',
             time_range={"relative": "7d"},
             query_mode="event_stream",
         )

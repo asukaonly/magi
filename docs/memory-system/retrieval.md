@@ -168,6 +168,12 @@ The evidence assembler and reducer fields are the mode contract, not a guarantee
 
 **Fallback / auto routing**: Tool callers should pass an explicit `query_mode` when the answer shape is clear. Product-facing search surfaces and uncertain tool callers may omit `query_mode` to request auto routing. The existing query-only intent request returns a validated mode and requested recall shape. The host maps that mode to registered plans and preserves explicit caller constraints. If the model is absent, fails, or returns an unknown mode, routing defaults to `exact_fact`; words appearing in a negated instruction cannot select a mode. Unknown evidence focus adds no class restriction: the query family alone does not establish whether the user wants declared or observed evidence. Governance and evidence-basis labels still apply. Requested exhaustive coverage never implies that the source actually supports a total. The workbench trace exposes the requested mode, resolved mode, executed layers, and per-layer result counts.
 
+A caller-supplied time window bounds the records available for retrieval.
+Even a short query in that window can request a count, a list or a total.
+Only an explicit record operation or supported query window can skip intent
+refinement. Other queries may use one merged intent and expansion call when
+enabled. Literal previews and the offline fallback remain available.
+
 **Query time**: The same query-only intent call returns either unknown, an explicit
 no-time judgment, a grounded calendar operation with a declared boundary, or a
 bounded rolling-window operation. The host verifies the exact query span and

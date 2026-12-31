@@ -22,6 +22,30 @@ def _classifier(response=None, **options):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("query", "mode", "operation"),
+    [
+        ("照片总数", None, "count"),
+        ("list trips", "event_stream", "enumerate"),
+        ("total taxi spend", None, "aggregate"),
+        ("Rust async", "event_stream", "search"),
+    ],
+)
+async def test_caller_window_constrains_records_without_deciding_operation(query, mode, operation):
+    decider, chat = _classifier({
+        "query_mode": "event_stream",
+        "recall_shape": {"operation": operation},
+    })
+    result = await decider.decide(IntentDeciderInput(
+        query=query, query_mode_hint=mode, raw_time_range={"start": 100.0, "end": 200.0},
+    ))
+    chat.assert_awaited_once()
+    assert result.recall_shape.operation == operation
+    assert (result.time_range.start, result.time_range.end) == (100.0, 200.0)
+    assert all(plan.time_range == result.time_range for plan in result.plans)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("query", "operation", "domain", "days"),
     [
         ("What was my latest parking spot?", "latest_observation", "unknown", None),
