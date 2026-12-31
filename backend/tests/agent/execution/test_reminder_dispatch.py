@@ -18,6 +18,7 @@ from magi.agent.execution.plan_evidence import PlanEvidence
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.turn_input import UserTurnInput
 from magi.bootstrap.context import RuntimeBootstrapContext
+from magi.bootstrap.exports import build_capability_exports
 from magi.bootstrap.personal_tasks import PersonalTaskRemindersModule
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.chat.storage.sqlite_store import SqliteChatRepository
@@ -28,10 +29,11 @@ from magi.personal_tasks.models import ItemPatch, TaskMutation
 from magi.personal_tasks.service import PersonalTaskService
 from magi.personal_tasks.store import PersonalTaskStore
 from magi.personal_tasks.tools import PersonalTaskUpdateTool
+from magi.runtime_trace.provider import resolve_runtime_trace_store
 from magi.runtime_trace.store import RuntimeTraceStore
 from magi.scheduler import ScheduledTargetType, TriggerType
 from magi.scheduler.management import ScheduleActorContext, ScheduleManagementService
-from magi.scheduler.service import SchedulerService
+from magi.scheduler.service import SchedulerService, dispatch_scheduled_job
 from magi.tools.builtin.current_time_tool import CurrentTimeTool
 from magi.tools.builtin.schedule_tool import ScheduleTool
 from magi.tools.registry import ToolRegistry
@@ -58,17 +60,26 @@ async def reminder_runtime(runtime_paths_with_schema, monkeypatch):
     scheduler = SchedulerService(db_path=paths.scheduler_db_path, runtime_dir=paths.runtime_dir)
     monkeypatch.setattr("magi.personal_tasks.service._service", tasks)
     monkeypatch.setattr("magi.notifications.store._STORE", NotificationStore(paths.runtime_trace_db_path))
-    monkeypatch.setattr("magi.tools.schedule_context.require_scheduler_service", lambda: scheduler)
     monkeypatch.setattr("magi.tools.capabilities._provider", build_tool_capabilities)
     context = RuntimeBootstrapContext()
     context.scheduler.scheduler_service = scheduler
+    trace = RuntimeTraceStore(db_path=str(paths.runtime_trace_db_path))
+    context.runtime_trace.store = trace
+    modules = {module.name: module for module in build_capability_exports(context)}
+    base, jobs = modules["runtime_base_exports"], modules["runtime_scheduler_exports"]
     reminders = PersonalTaskRemindersModule(context)
     await scheduler.start(paused=True)
     try:
+        await trace.initialize()
+        await base.init()
+        await jobs.init()
         await reminders.init()
         yield tasks, scheduler
     finally:
         await reminders.shutdown()
+        await jobs.shutdown()
+        await base.shutdown()
+        await trace.shutdown()
         await scheduler.stop()
         await chat.shutdown()
 
@@ -397,29 +408,27 @@ async def test_registered_personal_reminder_reaches_the_notification_feed(
     reminder_runtime, runtime_paths_with_schema, monkeypatch,
 ):
     tasks, scheduler = reminder_runtime
-    trace = RuntimeTraceStore(db_path=str(runtime_paths_with_schema.runtime_trace_db_path))
-    await trace.initialize()
-    try:
-        monkeypatch.setattr("magi.runtime_trace.provider.resolve_runtime_trace_store", lambda: trace)
-        result, now = await _run_reminder(runtime_paths_with_schema, "personal_task_update")
-        assert result.succeeded
-        schedules = await scheduler.repository.list_schedules(enabled_only=True)
-        (registration,) = [row for row in schedules if row.target_type is ScheduledTargetType.PERSONAL_TASK_REMINDER]
-        notifications = get_notification_store()
-        assert notifications.unread_count("local_user") == 0
-        last = await trace.get_latest_notification_id()
-        # Advance only the reminder handler's clock. The scheduler is paused in this test.
-        monkeypatch.setattr("magi.bootstrap.personal_tasks.time", SimpleNamespace(time=lambda: now.timestamp() + 300))
-        outcome = await scheduler.execute_schedule(registration.schedule_id)
-        assert outcome.success and outcome.message == "personal_reminder_delivered"
-        row, = notifications.list_by_kind(user_id="local_user", kind="personal_task_reminder")
-        assert row.title == "喝水" and notifications.unread_count("local_user") == 1
-        item = (await tasks.store.get("local_user", registration.target_key)).item
-        assert item.reminder_delivered_revision == item.reminder_revision == 1
-        feed = await trace.read_notification_feed(after_id=last)
-        assert [event.user_id for event in feed.events if event.channel == "user_notification_added"] == ["local_user"]
-    finally:
-        await trace.shutdown()
+    trace = resolve_runtime_trace_store()
+    result, now = await _run_reminder(runtime_paths_with_schema, "personal_task_update")
+    assert result.succeeded
+    schedules = await scheduler.repository.list_schedules(enabled_only=True)
+    (registration,) = [row for row in schedules if row.target_type is ScheduledTargetType.PERSONAL_TASK_REMINDER]
+    notifications = get_notification_store()
+    assert notifications.unread_count("local_user") == 0
+    last = await trace.get_latest_notification_id()
+    # Advance only the reminder handler's clock. The scheduler is paused in this test.
+    monkeypatch.setattr("magi.bootstrap.personal_tasks.time", SimpleNamespace(time=lambda: now.timestamp() + 300))
+    await dispatch_scheduled_job(registration.schedule_id)
+    executions = await scheduler.repository.list_executions(schedule_id=registration.schedule_id)
+    assert len(executions) == 1
+    assert executions[0]["status"] == "success" and not executions[0]["manual"]
+    assert executions[0]["result_message"] == "personal_reminder_delivered"
+    row, = notifications.list_by_kind(user_id="local_user", kind="personal_task_reminder")
+    assert row.title == "喝水" and notifications.unread_count("local_user") == 1
+    item = (await tasks.store.get("local_user", registration.target_key)).item
+    assert item.reminder_delivered_revision == item.reminder_revision == 1
+    feed = await trace.read_notification_feed(after_id=last)
+    assert [event.user_id for event in feed.events if event.channel == "user_notification_added"] == ["local_user"]
 
 
 @pytest.mark.asyncio
