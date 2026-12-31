@@ -127,7 +127,9 @@ copyable source even when it contains headings, links, or lists.
 When a split is rejected, the backend strips the internal marker before history,
 memory, events, or external channels see the text. If the rejected split touched
 protected line-oriented structure such as lists or code blocks, markers are
-converted to line breaks so the original layout is preserved.
+converted to line breaks so the original layout is preserved. Only marker
+seams are trimmed. Spaces and tabs inside each part, including Markdown hard
+breaks, are preserved.
 
 Triggering is persona-aware inside the main-model prompt. Chatty or emotional
 turns may naturally use more bubbles, while serious, task, analysis, and crisis

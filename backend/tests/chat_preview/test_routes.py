@@ -110,16 +110,11 @@ def test_post_preview_returns_delivery_segments(app_with_preview) -> None:
 
 
 def test_post_preview_returns_delays_for_buffered_desktop_transport(monkeypatch) -> None:
-    from magi.agent.response_rhythm import ResponseRhythmPlanner
 
     async def fake_llm(*, system_prompt, messages, model):
         yield "first short message‖second short message"
 
-    monkeypatch.setattr(
-        ResponseRhythmPlanner,
-        "_is_enabled",
-        staticmethod(lambda: True),
-    )
+    monkeypatch.setattr("magi.agent.response_rhythm.get_user_preference", lambda key, default: True)
     app = FastAPI()
     app.include_router(
         build_default_chat_preview_router(
@@ -559,13 +554,8 @@ def test_post_preview_requires_seed_or_override() -> None:
 @pytest.mark.asyncio
 async def test_build_preview_delivery_strips_invalid_bubble_markers(monkeypatch) -> None:
     from magi.api.routers.chat_preview_routes import _build_preview_delivery
-    from magi.agent.response_rhythm import ResponseRhythmPlanner
 
-    monkeypatch.setattr(
-        ResponseRhythmPlanner,
-        "_is_enabled",
-        staticmethod(lambda: True),
-    )
+    monkeypatch.setattr("magi.agent.response_rhythm.get_user_preference", lambda key, default: True)
     result = await _build_preview_delivery("one‖two‖three‖four‖five‖six‖seven")
     assert result.model_dump(exclude_none=True) == {
         "segments": [{"content": "one two three four five six seven", "delay_ms": 0}],

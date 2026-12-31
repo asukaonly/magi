@@ -379,7 +379,7 @@ async def test_admitted_reply_forwards_only_surface_inputs_to_the_rhythm_planner
 
     store, service, context, send = replies
     planner = response_rhythm.ResponseRhythmPlanner()
-    monkeypatch.setattr(planner, "_is_enabled", lambda: True)
+    monkeypatch.setattr(response_rhythm, "get_user_preference", lambda key, default: True)
     monkeypatch.setattr(response_rhythm, "_compute_delay_ms", lambda *args, **kwargs: 0)
     observe = AsyncMock(wraps=planner.plan)
     monkeypatch.setattr(planner, "plan", observe)

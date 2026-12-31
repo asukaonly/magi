@@ -57,6 +57,11 @@ def test_strip_segmentation_sentinel_removes_plain_residue() -> None:
     assert "‖" not in strip_segmentation_sentinel("x‖y")
 
 
+def test_stripping_a_boundary_preserves_literal_spacing_and_markdown_breaks() -> None:
+    text = "Ready ‖ Order ID: A  B\t\tC  \nThank you."
+    assert rhythm_module.strip_segmentation_sentinel(text) == "Ready Order ID: A  B\t\tC  \nThank you."
+
+
 def test_strip_segmentation_sentinel_preserves_protected_layout() -> None:
     strip_segmentation_sentinel = rhythm_module.strip_segmentation_sentinel
     text = "推荐这几个：‖- 选项一‖- 选项二‖- 选项三"
