@@ -1577,7 +1577,9 @@ repair, advance its counter or inject an instruction for an unfunded step.
 A run can finish the loop without fulfilling its task. The terminal receipt
 records loop status, stop reason, delivery, resumability and counts of ledger
 outcomes separately. A completed delivery requires both a completed loop and
-fulfilled work. The ledger tracks applied effects, known no-effect failures and
+fulfilled work. When an explicit action is missing, partial delivery requires
+a settled receipt for another requested action. Reading the clock or discovering
+tools cannot count as part of a reminder. The ledger tracks applied effects, known no-effect failures and
 unresolved attempts independently of successful reads. Only a completed
 delivery or a separate successful launch acknowledgement can be stored as a
 successful answer. When a suspended run reaches chat without a handoff,

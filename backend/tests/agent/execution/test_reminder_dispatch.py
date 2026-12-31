@@ -154,6 +154,7 @@ async def test_wrong_relative_time_cannot_write_or_claim_success(tool, reminder_
     result, _ = await _run_reminder(runtime_paths_with_schema, tool, minutes=15)
     assert [failure["error_code"] for failure in result.tool_failures] == ["ACTION_REQUEST_MISMATCH"]
     assert not result.succeeded and CONFIRMATION not in result.content
+    assert result.delivery_status == "none"
     assert result.effects.applied == 0
     assert (await tasks.store.query("local_user", view="all")).total == 0
     assert all(row.trigger.trigger_type is not TriggerType.ONCE for row in await scheduler.repository.list_schedules())

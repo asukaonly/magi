@@ -850,6 +850,30 @@ def test_single_reminder_can_repeat_matching_details(reply):
     assert not receipt_gap(ASK, reply, [_receipt(item=ITEM)])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", ["提醒没设成功。先用手机定个 5 分钟计时器吧。", "提醒已设好。"])
+async def test_clock_and_failed_write_do_not_deliver_any_part_of_a_reminder(reply):
+    from magi.agent.execution.function_calling.run_journal import FunctionCallingRunJournal
+    from magi.core.chat_read_models import assistant_delivery_state
+
+    query = "过5分钟提醒我喝水"
+    request = AgentRunRequest(turn=UserTurnInput(text=query), selected_tools=[], user_id="owner",
+                              system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="system", tools=[], instructions=RunInstructions(query),
+        tool_evidence=[_receipt("current_time", effect="read_only"), _receipt("schedule", ok=False)],
+    )
+    outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+        state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=reply),
+        run_input=request,
+    )
+    terminal = await FunctionCallingRunJournal(object()).record_terminal(state, outcome)
+    assert terminal.delivery_status == "none"
+    assert assistant_delivery_state(terminal.status, terminal.delivery_status, terminal.failure_reason) == "blocked"
+    assert not terminal.succeeded
+    assert (terminal.content == reply) == ("没设成功" in reply)
+
+
 @pytest.mark.parametrize(("query", "reply", "expected", "proof"), [
     (ASK, "已设置明天十一点去医院的提醒。", "设置提醒", _receipt(item=ITEM)),
     ("发给小王“甲”。", "已发给小李。", "发送消息 小王", _delivery("甲", "first")),
