@@ -116,6 +116,11 @@ edit archived originals.
 
 ## Batch publication
 
+All five index paths supply a text-builder version and an explicit storage
+privacy policy. Model invocation uses the selected recipient. Publication
+rechecks the same profile and configuration generation even for incremental
+writes. A missing method is a contract error.
+
 The pipeline submits each prepared vector batch once. A failed publication
 does not mark its parents ready or replay individual chunks. SQLite owns the
 local transaction and the remote index owns journal recovery. Ordinary

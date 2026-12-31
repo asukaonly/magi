@@ -46,7 +46,7 @@ async def retained_vectors(
     if (
         not events or not store._vectors_enabled() or profile.identity_kind != "local"
         or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True
-        or service is None or not callable(getattr(service, "embed_local_documents", None))
+        or service is None
     ):
         return {}
     vectors: dict[str, list[LocalVector]] = {}

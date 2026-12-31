@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import FakeEmbeddingService, LocalTestEmbeddings
+
 from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
@@ -10,37 +12,23 @@ import pytest
 
 from magi.events.events import EventTypes
 from magi.memory.l2.embedding_worker import L2EmbeddingWorker
-from magi.memory.embedding.embedding_service import EmbeddingProfile, EmbeddingResult
+from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.l3.models import L3Candidate
 from magi.memory.l3.summary_store import L3SummaryStore
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 from magi.memory.operation_barrier import AsyncOperationBarrier
 
 
-class _DeterministicEmbeddingService:
-    def profile_from_result(self, result: EmbeddingResult, *, text_builder_version: str) -> EmbeddingProfile:
-        return EmbeddingProfile(
-            profile_id=result.model_name, provider_name="test", model_name=result.model_name,
-            dimension=result.dimension, text_builder_version=text_builder_version,
-        )
-
-    async def get_active_profile(self, *, text_builder_version: str) -> EmbeddingProfile:
-        return self.profile_from_result(self._result(""), text_builder_version=text_builder_version)
+class _DeterministicEmbeddingService(LocalTestEmbeddings):
+    model_name = "clear-test-embedding"
+    embedding_dimension = 3
 
     async def embed_text(self, text: str) -> EmbeddingResult:
         return self._result(text)
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         return [self._result(text) for text in texts]
 
-    def result_for_index(
-        self,
-        result: EmbeddingResult,
-        *,
-        text_builder_version: str,
-    ) -> EmbeddingResult:
-        _ = text_builder_version
-        return result
 
     @staticmethod
     def _result(text: str) -> EmbeddingResult:
@@ -60,16 +48,17 @@ class _DeterministicEmbeddingService:
 
 class _BlockingNextEmbeddingService(_DeterministicEmbeddingService):
     def __init__(self) -> None:
+        super().__init__()
         self.block_next = False
         self.started = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         if self.block_next:
             self.block_next = False
             self.started.set()
             await self.release.wait()
-        return await super().embed_texts(texts)
+        return await super()._embed_texts_local(texts)
 
 
 async def _record_workflow(store, *, name, advice):
@@ -147,7 +136,7 @@ async def test_l1_embedding_worker_cancels_active_model_phase_and_drops_queued_b
 ) -> None:
     store = build_l1_store(
         db_path=str(tmp_path / "l1.db"),
-        embedding_service=object(),  # type: ignore[arg-type]
+        embedding_service=FakeEmbeddingService(),
         embedding_worker_count=1,
     )
     store._embedding_batch_size = 1
@@ -177,7 +166,7 @@ async def test_l3_embedding_worker_finishes_active_batch_and_drops_queued_batch(
 ) -> None:
     store = L3SummaryStore(
         db_path=str(tmp_path / "memory.db"),
-        embedding_service=object(),  # type: ignore[arg-type]
+        embedding_service=FakeEmbeddingService(),
     )
     store._embedding_batch_size = 1
 
@@ -249,7 +238,7 @@ async def test_l4_embedding_worker_cancels_active_model_phase_and_drops_queued_i
 ) -> None:
     store = L4ProceduralMemoryStore(
         db_path=str(tmp_path / "memory.db"),
-        embedding_service=object(),  # type: ignore[arg-type]
+        embedding_service=FakeEmbeddingService(),
     )
     barrier = AsyncOperationBarrier()
     store.set_operation_guard_factory(barrier.operation)
@@ -676,10 +665,10 @@ async def test_l1_identical_reingestion_rejects_embedding_started_before_clear(t
             super().__init__()
             self.version = 0
 
-        async def embed_texts(self, texts):
+        async def _embed_texts_local(self, texts):
             self.version += 1
             version = self.version
-            await super().embed_texts(texts)
+            await super()._embed_texts_local(texts)
             return [EmbeddingResult("clear-test-embedding", 3, [float(version), 0.0, 0.0]) for _ in texts]
 
     service = VersionedService()

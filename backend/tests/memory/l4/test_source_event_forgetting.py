@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalTestEmbeddings
+
 from _shared.memory_events import projected_event
 import asyncio
 import sqlite3
@@ -26,21 +28,15 @@ def _task_event(
     )
 
 
-class _EmbeddingService:
+class _EmbeddingService(LocalTestEmbeddings):
+    model_name = "test-l4-forget"
+
     async def embed_text(self, text: str) -> EmbeddingResult:
         return self._result(text)
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         return [self._result(text) for text in texts]
 
-    def result_for_index(
-        self,
-        result: EmbeddingResult,
-        *,
-        text_builder_version: str,
-    ) -> EmbeddingResult:
-        _ = text_builder_version
-        return result
 
     @staticmethod
     def _result(text: str) -> EmbeddingResult:

@@ -1,20 +1,24 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalIndexProbe, LocalTestEmbeddings
+
 import asyncio
 import sqlite3
 import tempfile
-from contextlib import asynccontextmanager
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from magi.memory.embedding.embedding_service import EmbeddingResult
 
 
-class _RecordingEmbeddingService:
+class _RecordingEmbeddingService(LocalTestEmbeddings):
     def __init__(self) -> None:
+        super().__init__()
         self.texts: list[str] = []
+
+    async def _embed_texts_local(self, texts: list[str]):
+        return [await self.embed_text(text) for text in texts]
 
     async def embed_text(self, text: str):
         self.texts.append(text)
@@ -25,7 +29,7 @@ class _RecordingEmbeddingService:
         )
 
 
-class _RecordingVectorIndex:
+class _RecordingVectorIndex(LocalIndexProbe):
     def source_write_guard(self):
         return self._source_guard
 
@@ -40,12 +44,15 @@ class _RecordingVectorIndex:
         return None
 
 
-class _ControlledEmbeddingService:
+class _ControlledEmbeddingService(LocalTestEmbeddings):
+    embedding_dimension = 2
+
     def __init__(self) -> None:
+        super().__init__()
         self.old_embedding_started = asyncio.Event()
         self.release_old_embedding = asyncio.Event()
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         is_old_snapshot = any("Old Name" in text for text in texts)
         if is_old_snapshot:
             self.old_embedding_started.set()
@@ -60,21 +67,14 @@ class _ControlledEmbeddingService:
             for _ in texts
         ]
 
-    def profile_from_result(self, result, *, text_builder_version: str):  # type: ignore[no-untyped-def]
-        return SimpleNamespace(profile_id=f"profile:{text_builder_version}")
 
-
-class _StatefulVectorIndex:
+class _StatefulVectorIndex(LocalIndexProbe):
     def source_write_guard(self):
         return self._source_guard
 
     def __init__(self) -> None:
         self._source_guard = asyncio.Lock()
         self.items: dict[str, EmbeddingResult] = {}
-
-    @asynccontextmanager
-    async def rebuild_session(self):
-        yield
 
     async def upsert_many(self, items: list[dict]) -> None:
         for item in items:

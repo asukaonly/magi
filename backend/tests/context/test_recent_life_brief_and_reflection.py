@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalTestEmbeddings
+
 from contextlib import asynccontextmanager
 import json
 from statistics import median
@@ -565,9 +567,14 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
         },
     ]
 
-    class _FakeEmbeddingService:
+    class _FakeEmbeddingService(LocalTestEmbeddings):
+        model_name = "bge-small"
+        embedding_dimension = 3
+
         async def get_active_profile(self, *, text_builder_version: str):
-            return SimpleNamespace(profile_id=f"local:{text_builder_version}", model_name="bge-small")
+            profile = await super().get_active_profile(text_builder_version=text_builder_version)
+            profile.profile_id = f"local:{text_builder_version}"
+            return profile
 
         async def embed_text(self, text: str) -> EmbeddingResult:
             if any(k in text for k in ("爵士", "旋律", "音乐", "night")):
@@ -578,7 +585,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
                 vec = [0.0, 0.0, 1.0]
             return EmbeddingResult(model_name="bge-small", dimension=3, vector=vec)
 
-        async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+        async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
             return [await self.embed_text(text) for text in texts]
 
     evidence = SimpleNamespace(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalTestEmbeddings
+
 import asyncio
 from dataclasses import replace
 
@@ -14,12 +16,13 @@ from magi.memory.l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from magi.memory.l2.embedding_worker import L2EmbeddingWorker
 
 
-class _EmbeddingProvider:
+class _EmbeddingProvider(LocalTestEmbeddings):
     def __init__(self):
+        super().__init__()
         self.calls = []
         self.fail = False
 
-    async def embed_texts(self, texts):
+    async def _embed_texts_local(self, texts):
         self.calls.append(list(texts))
         if self.fail:
             raise RuntimeError("fixture provider failed")

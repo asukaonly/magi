@@ -64,7 +64,7 @@ class L1EventStore(
         self._retained_vectors = retained_vectors
         self._vector_indexes = vector_index_factory
         self._embedding_service = embedding_service
-        if isinstance(embedding_service, MemoryEmbeddingService):
+        if embedding_service is not None:
             embedding_service.source_reader = event_repository.get_embedding_sources
         self._memory_config_getter = memory_config_getter
         self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)

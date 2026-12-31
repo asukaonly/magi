@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalIndexProbe, TrackingEmbeddings
+
 from _shared.memory_events import projected_event
 import sqlite3
 
@@ -27,48 +29,8 @@ def _task_event(*, event_id: str, task_id: str, success: bool, timestamp: float,
     )
 
 
-class _BatchTrackingEmbeddingService:
-    def __init__(self) -> None:
-        self.single_calls: list[str] = []
-        self.batch_calls: list[list[str]] = []
-
-    async def embed_text(self, text: str):
-        self.single_calls.append(text)
-        return self._make_result(text)
-
-    async def embed_texts(self, texts: list[str]):
-        self.batch_calls.append(list(texts))
-        return [self._make_result(text) for text in texts]
-
-    def _make_result(self, text: str):
-        from magi.memory.embedding.embedding_service import EmbeddingResult
-
-        lowered = text.lower()
-        vector = [0.0, 0.0, 0.0, 0.0]
-        if "browser" in lowered:
-            vector[0] = 1.0
-        if "workflow" in lowered:
-            vector[1] = 1.0
-        if "recovery" in lowered:
-            vector[2] = 1.0
-        if not any(vector):
-            vector[3] = 1.0
-        return EmbeddingResult(model_name="test-embedding", dimension=4, vector=vector)
-
-    def result_for_index(self, result, *, text_builder_version: str):
-        # Mirror MemoryEmbeddingService.result_for_index; identity is enough.
-        return result
-
-
-class _IdentityEmbeddingService(_BatchTrackingEmbeddingService):
-    def __init__(self, identity: str) -> None:
-        super().__init__()
-        self.identity = identity
-
-    def _make_result(self, text: str):
-        result = super()._make_result(text)
-        result.index_identity = self.identity
-        return result
+class _BatchTrackingEmbeddingService(TrackingEmbeddings):
+    terms = ("browser", "workflow", "recovery")
 
 
 def _skill_vector_models(db_path, chunk_id: str) -> set[str]:  # type: ignore[no-untyped-def]
@@ -84,7 +46,7 @@ def _skill_vector_models(db_path, chunk_id: str) -> set[str]:  # type: ignore[no
     return {str(row[0]) for row in rows}
 
 
-class _RecordingVectorIndex:
+class _RecordingVectorIndex(LocalIndexProbe):
     async def initialize(self) -> None:
         return None
 
@@ -326,7 +288,7 @@ async def test_l4_rebuild_keeps_old_identity_when_parent_changes_before_publish(
     db_path = tmp_path / "l4.db"
     store = L4ProceduralMemoryStore(
         db_path=str(db_path),
-        embedding_service=_IdentityEmbeddingService("old-identity"),
+        embedding_service=_BatchTrackingEmbeddingService("old-identity"),
         async_embeddings=False,
     )
     await store.initialize()
@@ -345,7 +307,7 @@ async def test_l4_rebuild_keeps_old_identity_when_parent_changes_before_publish(
         chunk_id = f"{skill_id}::chunk-0"
         assert _skill_vector_models(db_path, chunk_id) == {"old-identity"}
 
-        store._embedding_service = _IdentityEmbeddingService("new-identity")
+        store._embedding_service = _BatchTrackingEmbeddingService("new-identity")
         original_publish = store._publish_skill_embedding_result
 
         async def change_parent_before_publish(result):  # type: ignore[no-untyped-def]

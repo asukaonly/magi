@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import cast
 
-from ...embedding.embedding_service import EmbeddingProfile
+from ...embedding.embedding_service import EmbeddingProfile, EmbeddingResult
 from ...embedding.embedding_text_builders import build_l1_embedding_text
 from ...embedding.ports import LocalVectorReader
 from ...event_contracts import MemoryEvent
@@ -32,7 +32,6 @@ class L1EventEmbeddingProfileMixin:
         if (
             not host._vectors_enabled() or service is None
             or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True
-            or not callable(getattr(service, "embed_local_documents", None))
         ):
             return None
         profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
@@ -40,18 +39,8 @@ class L1EventEmbeddingProfileMixin:
             return None
         return profile.profile_id, profile.dimension
 
-    def _profile_from_embedding_result(self, embedding: Any) -> EmbeddingProfile:
-        host = cast(L1EventEmbeddingHostProtocol, self)
-        if host._embedding_service is not None and hasattr(
-            host._embedding_service, "profile_from_result"
-        ):
-            return host._embedding_service.profile_from_result(
-                embedding,
-                text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-            )
-        return EmbeddingProfile.build(
-            provider_name="unknown",
-            model_name=str(getattr(embedding, "model_name", "embedding")),
-            dimension=int(getattr(embedding, "dimension", 0) or 0),
-            text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
-        )
+    def _profile_from_embedding_result(self, embedding: EmbeddingResult) -> EmbeddingProfile:
+        service = cast(L1EventEmbeddingHostProtocol, self)._embedding_service
+        if service is None:
+            raise RuntimeError("An embedding result requires its originating service")
+        return service.profile_from_result(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)

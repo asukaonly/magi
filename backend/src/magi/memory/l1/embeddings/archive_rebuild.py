@@ -31,7 +31,7 @@ async def rebuild_retained(
     if (
         not isinstance(owner, RetainedVectorMaintenance)
         or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True
-        or not callable(getattr(host._embedding_service, "embed_local_documents", None))
+        or host._embedding_service is None
     ):
         return processed
     generation = host._embedding_generation, get_embedding_execution_generation()

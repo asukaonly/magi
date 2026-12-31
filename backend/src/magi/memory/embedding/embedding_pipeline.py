@@ -38,7 +38,6 @@ class EmbeddingPipelineItem:
 
 @dataclass(frozen=True, slots=True)
 class _EmbeddingExecutionSnapshot:
-    supported: bool
     generation: int
     profile_id: str | None = None
     dimension: int | None = None
@@ -76,7 +75,7 @@ class MemoryEmbeddingPipeline:
         *,
         embedding_service: MemoryEmbeddingService,
         vector_index: VectorIndex,
-        text_builder_version: str | None = None,
+        text_builder_version: str,
         evidence_reader: EvidenceReader | None = None,
     ) -> None:
         self._embedding_service = embedding_service
@@ -97,38 +96,36 @@ class MemoryEmbeddingPipeline:
 
         execution_snapshot = await self._capture_execution_snapshot()
         texts = [chunk.text for item in prepared_items for chunk in item.chunks]
-        if isinstance(self._embedding_service, MemoryEmbeddingService):
-            remote_storage = getattr(self._vector_index, "requires_cloud_privacy", False) is True
-            recipient = self._embedding_service.recipient(remote_storage=remote_storage)
-            parents = [item for item in prepared_items for _ in item.chunks]
+        remote_storage = self._vector_index.requires_cloud_privacy
+        recipient = self._embedding_service.recipient(remote_storage=remote_storage)
+        parents = [item for item in prepared_items for _ in item.chunks]
 
-            async def authorize(positions: list[int]) -> list[int]:
-                # This runs inside the provider concurrency limiter, after queueing.
-                current = EmbeddingRecipient.resolve(
-                    native=recipient.native, adapter=recipient.adapter, remote_storage=remote_storage,
-                )
-                if not current.policy.is_local:
-                    group = {parents[i].parent_id: parents[i] for i in positions}
-                    await self._check_sources(list(group.values()), current)
-                return [i for i in positions if parents[i].parent_id not in self.policy_skips]
-
-            embeddings = await self._embedding_service.embed_for_recipient(
-                texts, recipient, authorize=authorize,
+        async def authorize(positions: list[int]) -> list[int]:
+            # This runs inside the provider concurrency limiter, after queueing.
+            current = EmbeddingRecipient.resolve(
+                native=recipient.native, adapter=recipient.adapter, remote_storage=remote_storage,
             )
-        else:
-            embeddings = await self._embed_texts(texts)
+            if not current.policy.is_local:
+                group = {parents[i].parent_id: parents[i] for i in positions}
+                await self._check_sources(list(group.values()), current)
+            return [i for i in positions if parents[i].parent_id not in self.policy_skips]
+
+        embeddings = await self._embedding_service.embed_for_recipient(
+            texts, recipient, authorize=authorize,
+        )
+        rebuilding = self._vector_index.in_rebuild_session()
         if not embeddings:
-            if self._strict_rebuild_writes():
+            if rebuilding:
                 raise EmbeddingPipelineIncompleteError(
                     "Embedding rebuild returned no vectors for prepared items"
                 )
             return []
-        if self._strict_rebuild_writes() and len(embeddings) != len(texts):
+        if rebuilding and len(embeddings) != len(texts):
             raise EmbeddingPipelineIncompleteError(
                 "Embedding rebuild returned a mismatched vector count"
             )
         if not await self._execution_snapshot_is_current(execution_snapshot):
-            if self._strict_rebuild_writes():
+            if rebuilding:
                 raise EmbeddingRebuildIdentityChangedError(
                     "Embedding identity changed while vectors were being generated"
                 )
@@ -140,7 +137,7 @@ class MemoryEmbeddingPipeline:
             embedded_at=time.time(),
             execution_snapshot=execution_snapshot,
         )
-        if self._strict_rebuild_writes() and len(results) + len(self.policy_skips) != len(prepared_items):
+        if rebuilding and len(results) + len(self.policy_skips) != len(prepared_items):
             raise EmbeddingPipelineIncompleteError(
                 "Embedding rebuild returned incomplete vectors for prepared items"
             )
@@ -189,7 +186,7 @@ class MemoryEmbeddingPipeline:
                 any(result.execution_snapshot != snapshot for result in results)
                 or not await self._execution_snapshot_is_current(snapshot)
             ):
-                if self._strict_rebuild_writes():
+                if self._vector_index.in_rebuild_session():
                     raise EmbeddingRebuildIdentityChangedError(
                         "Embedding identity changed before vector publication"
                     )
@@ -199,7 +196,8 @@ class MemoryEmbeddingPipeline:
                 replace(
                     result,
                     embeddings=[
-                        self._result_for_index(embedding) for embedding in result.embeddings
+                        self._embedding_service.result_for_index(embedding, text_builder_version=self._text_builder_version)
+                        for embedding in result.embeddings
                     ],
                 )
                 for result in results
@@ -209,7 +207,7 @@ class MemoryEmbeddingPipeline:
             except EmbeddingRebuildIdentityChangedError:
                 raise
             except Exception as exc:
-                if self._strict_rebuild_writes():
+                if self._vector_index.in_rebuild_session():
                     raise
                 # Remote indexes can already have journaled the entire operation.
                 logger.warning("Vector batch publication failed: %s", type(exc).__name__)
@@ -277,75 +275,36 @@ class MemoryEmbeddingPipeline:
                 )
         return vector_items
 
-    async def _embed_texts(self, texts: list[str]) -> list[EmbeddingResult | None]:
-        if hasattr(self._embedding_service, "embed_texts"):
-            return await self._embedding_service.embed_texts(texts)
-        return [await self._embedding_service.embed_text(text) for text in texts]
-
-    def _result_for_index(self, embedding: EmbeddingResult) -> EmbeddingResult:
-        if not self._text_builder_version:
-            return embedding
-        identity_builder = getattr(self._embedding_service, "result_for_index", None)
-        if callable(identity_builder):
-            return identity_builder(embedding, text_builder_version=self._text_builder_version)
-        return embedding
-
     def _vector_entity_id(self, parent_id: str, chunk: ChunkedText) -> str:
         if chunk.chunk_id == parent_id or "::" in chunk.chunk_id:
             return chunk.chunk_id
         return f"{parent_id}::{chunk.chunk_id}"
 
-    def _strict_rebuild_writes(self) -> bool:
-        checker = getattr(self._vector_index, "in_rebuild_session", None)
-        return bool(checker()) if callable(checker) else False
-
     async def _capture_execution_snapshot(self) -> _EmbeddingExecutionSnapshot:
         generation = get_embedding_execution_generation()
-        profile_getter = getattr(self._embedding_service, "get_active_profile", None)
-        if not self._text_builder_version or not callable(profile_getter):
-            return _EmbeddingExecutionSnapshot(supported=False, generation=generation)
-        profile = await profile_getter(text_builder_version=self._text_builder_version)
+        profile = await self._embedding_service.get_active_profile(text_builder_version=self._text_builder_version)
         if profile is None:
-            return _EmbeddingExecutionSnapshot(supported=True, generation=generation)
-        dimension = getattr(profile, "dimension", None)
-        return _EmbeddingExecutionSnapshot(
-            supported=True,
-            generation=generation,
-            profile_id=str(getattr(profile, "profile_id", "") or "") or None,
-            dimension=int(dimension) if dimension is not None else None,
-        )
+            return _EmbeddingExecutionSnapshot(generation)
+        return _EmbeddingExecutionSnapshot(generation, profile.profile_id, profile.dimension)
 
-    async def _execution_snapshot_is_current(
-        self,
-        snapshot: _EmbeddingExecutionSnapshot,
-    ) -> bool:
+    async def _execution_snapshot_is_current(self, snapshot: _EmbeddingExecutionSnapshot) -> bool:
         if snapshot.generation != get_embedding_execution_generation():
             return False
-        if snapshot.supported and await self._capture_execution_snapshot() != snapshot:
-            return False
-        return snapshot.generation == get_embedding_execution_generation()
+        current = await self._capture_execution_snapshot()
+        return current == snapshot and snapshot.generation == get_embedding_execution_generation()
 
 
 async def verify_active_rebuild_profile(
     *,
-    embedding_service: Any,
-    vector_index: Any,
+    embedding_service: MemoryEmbeddingService,
+    vector_index: VectorIndex,
     text_builder_version: str,
 ) -> None:
     """Compare the current service identity with the just-written rebuild."""
-
-    profile_getter = getattr(embedding_service, "get_active_profile", None)
-    identity_builder = getattr(embedding_service, "result_for_index", None)
-    verifier = getattr(vector_index, "verify_rebuild_target", None)
-    if not callable(profile_getter) or not callable(identity_builder) or not callable(verifier):
-        return
-    profile = await profile_getter(text_builder_version=text_builder_version)
-    if profile is None:
-        verifier(model_key=None)
-        return
-    verifier(
-        model_key=str(profile.profile_id),
-        dimension=profile.dimension,
+    profile = await embedding_service.get_active_profile(text_builder_version=text_builder_version)
+    vector_index.verify_rebuild_target(
+        model_key=profile.profile_id if profile else None,
+        dimension=profile.dimension if profile else None,
     )
 
 

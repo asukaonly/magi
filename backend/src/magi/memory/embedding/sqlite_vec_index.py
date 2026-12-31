@@ -15,7 +15,7 @@ from typing import AsyncIterator
 from weakref import WeakValueDictionary
 
 import aiosqlite
-import sqlite_vec
+import sqlite_vec  # type: ignore[import-untyped]  # The extension ships no type stubs.
 
 from ...core.sqlite import connect_aiosqlite
 from .sqlite_vec_blocks import BlockPlans
@@ -72,6 +72,7 @@ def _coordinator_for(db_path: str, registry_table: str) -> _VectorIndexCoordinat
 class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoringMixin):
     """Manage sqlite-vec virtual tables and row-id mappings for one memory layer."""
 
+    requires_cloud_privacy = False
     local_vector_reads = True
 
     @property

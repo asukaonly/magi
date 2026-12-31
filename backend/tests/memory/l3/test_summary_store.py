@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import TrackingEmbeddings
+
 from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
@@ -44,53 +46,12 @@ class _EpisodeSummaryL2Stub:
         return True
 
 
-class _BatchTrackingEmbeddingService:
-    def __init__(self) -> None:
-        self.single_calls: list[str] = []
-        self.batch_calls: list[list[str]] = []
-
-    async def embed_text(self, text: str):
-        self.single_calls.append(text)
-        return self._make_result(text)
-
-    async def embed_texts(self, texts: list[str]):
-        self.batch_calls.append(list(texts))
-        return [self._make_result(text) for text in texts]
-
-    def _make_result(self, text: str):
-        from magi.memory.embedding.embedding_service import EmbeddingResult
-
-        lowered = text.lower()
-        vector = [0.0, 0.0, 0.0, 0.0]
-        if "stress" in lowered:
-            vector[0] = 1.0
-        if "career" in lowered:
-            vector[1] = 1.0
-        if "summary" in lowered:
-            vector[2] = 1.0
-        if not any(vector):
-            vector[3] = 1.0
-        return EmbeddingResult(model_name="test-embedding", dimension=4, vector=vector)
-
-    def result_for_index(self, result, *, text_builder_version: str):
-        # Mirror MemoryEmbeddingService.result_for_index; the identity
-        # transform is sufficient for these tests.
-        return result
-
-
-class _IdentityEmbeddingService(_BatchTrackingEmbeddingService):
-    def __init__(self, identity: str) -> None:
-        super().__init__()
-        self.identity = identity
-
-    def _make_result(self, text: str):
-        result = super()._make_result(text)
-        result.index_identity = self.identity
-        return result
+class _BatchTrackingEmbeddingService(TrackingEmbeddings):
+    terms = ("stress", "career", "summary")
 
 
 class _FailingBatchEmbeddingService(_BatchTrackingEmbeddingService):
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         raise RuntimeError("injected embedding failure")
 
@@ -1544,7 +1505,7 @@ async def test_l3_rebuild_keeps_old_identity_when_parent_changes_before_publish(
     db_path = tmp_path / "memory.db"
     store = L3SummaryStore(
         db_path=str(db_path),
-        embedding_service=_IdentityEmbeddingService("old-identity"),
+        embedding_service=_BatchTrackingEmbeddingService("old-identity"),
         async_embeddings=False,
     )
     await store.initialize()
@@ -1576,7 +1537,7 @@ async def test_l3_rebuild_keeps_old_identity_when_parent_changes_before_publish(
         await store._maybe_upsert_summary_embedding(summary)
         assert _summary_vector_models(db_path, chunk_id) == {"old-identity"}
 
-        store._embedding_service = _IdentityEmbeddingService("new-identity")
+        store._embedding_service = _BatchTrackingEmbeddingService("new-identity")
         original_publish = store._publish_summary_embedding_results
 
         async def change_parent_before_publish(results):  # type: ignore[no-untyped-def]

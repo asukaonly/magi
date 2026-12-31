@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalTestEmbeddings
+
 import asyncio
 from dataclasses import replace
 
@@ -17,8 +19,8 @@ from magi.memory.l2.entities.maintenance import L2EntityMaintenance, L2Maintenan
 from magi.memory.l2.graph.edge_vector_cleanup import clean_invalidated_edge_vectors
 
 
-class _StubEmbeddingProvider:
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+class _StubEmbeddingProvider(LocalTestEmbeddings):
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         return [
             EmbeddingResult(model_name="fixture-model", dimension=3, vector=[0.2, 0.4, 0.8])
             for _ in texts

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalTestEmbeddings
+
 import asyncio
 import json
 import time
@@ -55,21 +57,15 @@ class _InsightHost(L3InsightsMixin):
         yield
 
 
-class _SemanticEmbeddingService:
+class _SemanticEmbeddingService(LocalTestEmbeddings):
+    model_name = "correction-test-embedding"
+    embedding_dimension = 3
+
     async def embed_text(self, text: str) -> EmbeddingResult:
         return self._result(text)
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         return [self._result(text) for text in texts]
-
-    def result_for_index(
-        self,
-        result: EmbeddingResult,
-        *,
-        text_builder_version: str,
-    ) -> EmbeddingResult:
-        _ = text_builder_version
-        return result
 
     def _result(self, text: str) -> EmbeddingResult:
         lowered = text.lower()
@@ -88,40 +84,43 @@ class _SemanticEmbeddingService:
 
 class _BlockingSemanticEmbeddingService(_SemanticEmbeddingService):
     def __init__(self) -> None:
+        super().__init__()
         self.started = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         self.started.set()
         await self.release.wait()
-        return await super().embed_texts(texts)
+        return await super()._embed_texts_local(texts)
 
 
 class _ControllableSemanticEmbeddingService(_SemanticEmbeddingService):
     def __init__(self) -> None:
+        super().__init__()
         self.block = False
         self.started = asyncio.Event()
         self.release = asyncio.Event()
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         if self.block:
             self.started.set()
             await self.release.wait()
-        return await super().embed_texts(texts)
+        return await super()._embed_texts_local(texts)
 
 
 class _OutOfOrderSemanticEmbeddingService(_SemanticEmbeddingService):
     def __init__(self) -> None:
+        super().__init__()
         self.call_count = 0
         self.first_started = asyncio.Event()
         self.release_first = asyncio.Event()
 
-    async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+    async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
         self.call_count += 1
         if self.call_count == 1:
             self.first_started.set()
             await self.release_first.wait()
-        return await super().embed_texts(texts)
+        return await super()._embed_texts_local(texts)
 
 
 async def _seed_assertion(store: L2CognitionStore, *, now: float) -> str:

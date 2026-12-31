@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalIndexProbe, LocalTestEmbeddings
+
 import asyncio
 from types import SimpleNamespace
 
@@ -9,8 +11,11 @@ from magi.memory.embedding.chunking import ChunkedText
 from magi.memory.embedding.embedding_service import EmbeddingResult
 
 
-class _RecordingEmbeddingService:
+class _RecordingEmbeddingService(LocalTestEmbeddings):
+    embedding_dimension = 2
+
     def __init__(self) -> None:
+        super().__init__()
         self.batch_calls: list[list[str]] = []
         self.single_calls: list[str] = []
 
@@ -18,7 +23,7 @@ class _RecordingEmbeddingService:
         self.single_calls.append(text)
         return EmbeddingResult(model_name="test-embedding", dimension=2, vector=[1.0, 0.0])
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         return [
             EmbeddingResult(model_name="test-embedding", dimension=2, vector=[1.0, float(index)])
@@ -38,12 +43,12 @@ class _RecordingEmbeddingService:
 
 
 class _EmptyEmbeddingService(_RecordingEmbeddingService):
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         return []
 
 
-class _RecordingVectorIndex:
+class _RecordingVectorIndex(LocalIndexProbe):
     def __init__(self) -> None:
         self.upsert_many_calls: list[list[str]] = []
         self.index_identities: list[str | None] = []
@@ -75,7 +80,7 @@ class _SwitchableProfileEmbeddingService(_RecordingEmbeddingService):
         assert text_builder_version
         return SimpleNamespace(profile_id=self.profile_id, dimension=2)
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         if self.block_embedding:
             self.embedding_started.set()
@@ -138,6 +143,7 @@ async def test_embedding_pipeline_publishes_all_chunk_parents_in_one_batch():
     embedding_service = _RecordingEmbeddingService()
     vector_index = _RecordingVectorIndex()
     pipeline = MemoryEmbeddingPipeline(
+        text_builder_version="summary-v1",
         embedding_service=embedding_service,
         vector_index=vector_index,
     )
@@ -247,6 +253,7 @@ async def test_embedding_pipeline_does_not_hide_rebuild_write_failures():
 
     vector_index = _RejectedRebuildIndex()
     pipeline = MemoryEmbeddingPipeline(
+        text_builder_version="summary-v1",
         embedding_service=_RecordingEmbeddingService(),
         vector_index=vector_index,
     )
@@ -277,6 +284,7 @@ async def test_embedding_pipeline_rejects_missing_vectors_during_rebuild():
     )
 
     pipeline = MemoryEmbeddingPipeline(
+        text_builder_version="summary-v1",
         embedding_service=_EmptyEmbeddingService(),
         vector_index=_RejectedRebuildIndex(),
     )
@@ -308,6 +316,7 @@ async def test_embedding_pipeline_can_prepare_without_mutating_vector_index():
     embedding_service = _RecordingEmbeddingService()
     vector_index = _RecordingVectorIndex()
     pipeline = MemoryEmbeddingPipeline(
+        text_builder_version="summary-v1",
         embedding_service=embedding_service,
         vector_index=vector_index,
     )

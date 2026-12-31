@@ -4,6 +4,7 @@ from _shared.memory_stores import build_l1_store, build_memory_store
 
 import asyncio
 import os
+from pathlib import Path
 import time
 from types import SimpleNamespace
 
@@ -397,7 +398,7 @@ async def test_rev_zero_profile_built_before_clear_cannot_be_written_back(tmp_pa
 async def test_catalog_clear_removes_entity_and_relationship_vectors(tmp_path) -> None:
     db_path = str(tmp_path / "memory.db")
     await apply_memory_shared_schema(db_path)
-    catalog = L2EntityCatalog(db_path=db_path, embedding_service=object())  # type: ignore[arg-type]
+    catalog = L2EntityCatalog(db_path=db_path)
     await catalog.initialize()
     entity_index = catalog._vector_index
     edge_index = catalog.edge_vector_index
@@ -424,7 +425,7 @@ async def test_catalog_clear_closes_cleanup_only_indexes_without_embedding_model
 ) -> None:
     db_path = str(tmp_path / "memory.db")
     await apply_memory_shared_schema(db_path)
-    seeded = L2EntityCatalog(db_path=db_path, embedding_service=object())  # type: ignore[arg-type]
+    seeded = L2EntityCatalog(db_path=db_path)
     entity_index = seeded._vector_index
     edge_index = seeded.edge_vector_index
     assert entity_index is not None and edge_index is not None
@@ -602,7 +603,7 @@ async def test_unified_clear_removes_archives_and_manual_assets_only(tmp_path, e
     assert keep_archive_file.read_text() == "keep"
     assert unmanaged_similar_name.read_text() == "keep"
     for name in managed_archive_names:
-        assert not os.path.lexists(archive_dir / name)
+        assert not await asyncio.to_thread(os.path.lexists, archive_dir / name)
 
 
 async def test_unified_clear_replaces_archive_directory_link_without_following_it(
@@ -862,10 +863,8 @@ async def test_unified_clear_removes_every_dormant_memory_layer(tmp_path) -> Non
         await db.commit()
     l1_journal_path = f"{l1_db_path}-journal"
     l1_unmanaged_backup_path = f"{l1_db_path}-journal.bak"
-    with open(l1_journal_path, "wb") as journal_file:
-        journal_file.write(private_marker.encode("utf-8"))
-    with open(l1_unmanaged_backup_path, "wb") as backup_file:
-        backup_file.write(b"keep")
+    await asyncio.to_thread(Path(l1_journal_path).write_bytes, private_marker.encode("utf-8"))
+    await asyncio.to_thread(Path(l1_unmanaged_backup_path).write_bytes, b"keep")
 
     l3_index = SqliteVecIndex(
         db_path=db_path,
@@ -899,10 +898,9 @@ async def test_unified_clear_removes_every_dormant_memory_layer(tmp_path) -> Non
     assert counts["l2"] == 1
     assert counts["l3"] == 1
     assert counts["l4"] == 1
-    assert not os.path.lexists(l1_db_path)
-    assert not os.path.lexists(l1_journal_path)
-    with open(l1_unmanaged_backup_path, "rb") as backup_file:
-        assert backup_file.read() == b"keep"
+    assert not await asyncio.to_thread(os.path.lexists, l1_db_path)
+    assert not await asyncio.to_thread(os.path.lexists, l1_journal_path)
+    assert await asyncio.to_thread(Path(l1_unmanaged_backup_path).read_bytes) == b"keep"
     async with aiosqlite.connect(db_path) as db:
         for table in (
             "entity_catalog",
@@ -935,15 +933,14 @@ async def test_active_l1_clear_removes_rollback_journal(tmp_path) -> None:
 
     async def count_events_and_seed_journal() -> int:
         count = await original_count_events()
-        with open(journal_path, "wb") as journal_file:
-            journal_file.write(b"private-active-l1-marker")
+        await asyncio.to_thread(Path(journal_path).write_bytes, b"private-active-l1-marker")
         return count
 
     store.count_events = count_events_and_seed_journal  # type: ignore[method-assign]
 
     await store.clear(restart_workers=False)
 
-    assert not os.path.lexists(journal_path)
+    assert not await asyncio.to_thread(os.path.lexists, journal_path)
     await store.shutdown()
 
 

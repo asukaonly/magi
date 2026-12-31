@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalIndexProbe, LocalTestEmbeddings
+
 from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store, l1_database_path
 
@@ -543,8 +545,9 @@ async def test_l1_handler_scopes_polluted_fact_recall_before_rrf_topk(tmp_path):
         await store.shutdown()
 
 
-class _BatchTrackingEmbeddingService:
+class _BatchTrackingEmbeddingService(LocalTestEmbeddings):
     def __init__(self, *, model_name: str = "test-embedding", dimension: int = 4) -> None:
+        super().__init__()
         self.single_calls: list[str] = []
         self.batch_calls: list[list[str]] = []
         self.model_name = model_name
@@ -555,7 +558,7 @@ class _BatchTrackingEmbeddingService:
         self.single_calls.append(text)
         return self._make_result(text)
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         return [self._make_result(text) for text in texts]
 
@@ -597,7 +600,7 @@ class _BatchTrackingEmbeddingService:
         )
 
 
-class _RecordingVectorIndex:
+class _RecordingVectorIndex(LocalIndexProbe):
     async def initialize(self) -> None:
         return None
 
@@ -632,7 +635,7 @@ class _ShortBatchEmbeddingService(_BatchTrackingEmbeddingService):
         super().__init__()
         self.returned_count = returned_count
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         return [self._make_result(text) for text in texts[: self.returned_count]]
 
@@ -645,7 +648,7 @@ class _BlockingBatchEmbeddingService(_BatchTrackingEmbeddingService):
         self.active_calls = 0
         self.max_active_calls = 0
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.batch_calls.append(list(texts))
         self.active_calls += 1
         self.max_active_calls = max(self.max_active_calls, self.active_calls)

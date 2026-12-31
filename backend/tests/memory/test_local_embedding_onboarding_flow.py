@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalTestEmbeddings
+
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
@@ -140,7 +142,7 @@ async def test_cross_term_semantic_retrieval_and_clean_fts_fallback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class _SemanticEmbeddingService:
+    class _SemanticEmbeddingService(LocalTestEmbeddings):
         async def embed_text(self, text: str) -> EmbeddingResult:
             lowered = text.lower()
             if "piano" in lowered or "relaxing song" in lowered:
@@ -154,7 +156,7 @@ async def test_cross_term_semantic_retrieval_and_clean_fts_fallback(
                 model_identity="local:onnx:test-hash",
             )
 
-        async def embed_texts(self, texts: list[str]) -> list[EmbeddingResult]:
+        async def _embed_texts_local(self, texts: list[str]) -> list[EmbeddingResult]:
             return [await self.embed_text(t) for t in texts]
 
         def result_for_index(

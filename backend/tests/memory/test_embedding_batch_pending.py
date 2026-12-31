@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from _shared.memory_embeddings import FakeEmbeddingService
 from _shared.memory_stores import build_l1_store
 from magi.api.routers.memory.helpers import build_embedding_pending
 from magi.memory.l3.summary_store import L3SummaryStore
@@ -25,10 +26,10 @@ class ObservedQueue(asyncio.Queue):
 @pytest.mark.parametrize("exit_at", ["sentinel", "collect_cancel", "write_cancel", "write_error"])
 async def test_pending_covers_queue_collection_and_write(tmp_path, layer, exit_at):
     if layer == "l1":
-        store = build_l1_store(db_path=str(tmp_path / "l1.db"), embedding_service=object())
+        store = build_l1_store(db_path=str(tmp_path / "l1.db"), embedding_service=FakeEmbeddingService())
         processor = "_maybe_upsert_event_embeddings"
     else:
-        store = L3SummaryStore(db_path=str(tmp_path / "l3.db"), embedding_service=object())
+        store = L3SummaryStore(db_path=str(tmp_path / "l3.db"), embedding_service=FakeEmbeddingService())
         processor = "_maybe_upsert_summary_embeddings"
 
     queue = ObservedQueue()
@@ -90,7 +91,7 @@ async def test_pending_covers_queue_collection_and_write(tmp_path, layer, exit_a
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failures", [1, 2])
 async def test_failed_batch_does_not_stop_subsequent_work(tmp_path, failures):
-    store = build_l1_store(db_path=str(tmp_path / "l1.db"), embedding_service=object())
+    store = build_l1_store(db_path=str(tmp_path / "l1.db"), embedding_service=FakeEmbeddingService())
     store._embedding_batch_size = 1
     processed = []
 

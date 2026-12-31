@@ -141,7 +141,7 @@ class L2EntityCatalogEmbeddingMixin:
 
     async def _active_input_profile_id(self) -> str | None:
         service = self._embedding_host()._embedding_service
-        if not self._vectors_enabled() or not isinstance(service, MemoryEmbeddingService):
+        if service is None or not self._vectors_enabled():
             return None
         try:
             profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)

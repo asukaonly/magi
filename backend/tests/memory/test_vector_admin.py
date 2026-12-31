@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import LocalIndexProbe, LocalTestEmbeddings
+
 import asyncio
 import sqlite3
 from contextlib import asynccontextmanager
@@ -25,7 +27,7 @@ async def _ready_counts(**counts: int) -> dict[str, int]:
     return {"l1": 0, "l2_entities": 0, "l2_edges": 0, "l3": 0, "l4": 0, **counts}
 
 
-class _RecordingVectorIndex:
+class _RecordingVectorIndex(LocalIndexProbe):
     def source_write_guard(self):
         return self._source_guard
 
@@ -37,10 +39,6 @@ class _RecordingVectorIndex:
     async def clear(self) -> None:
         self.cleared = True
 
-    @asynccontextmanager
-    async def rebuild_session(self):
-        yield
-
     async def upsert_many(self, items: list[dict]) -> None:
         self.items.extend(items)
 
@@ -48,11 +46,14 @@ class _RecordingVectorIndex:
         return 0
 
 
-class _RecordingEmbeddingService:
+class _RecordingEmbeddingService(LocalTestEmbeddings):
+    embedding_dimension = 3
+
     def __init__(self) -> None:
+        super().__init__()
         self.texts: list[str] = []
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.texts.extend(texts)
         return [
             EmbeddingResult(
@@ -64,7 +65,9 @@ class _RecordingEmbeddingService:
         ]
 
     def profile_from_result(self, result, *, text_builder_version: str):  # type: ignore[no-untyped-def]
-        return SimpleNamespace(profile_id=f"profile:{text_builder_version}")
+        profile = super().profile_from_result(result, text_builder_version=text_builder_version)
+        profile.profile_id = f"profile:{text_builder_version}"
+        return profile
 
 
 class _ControlledEdgeEmbeddingService(_RecordingEmbeddingService):
@@ -73,7 +76,7 @@ class _ControlledEdgeEmbeddingService(_RecordingEmbeddingService):
         self.old_embedding_started = asyncio.Event()
         self.release_old_embedding = asyncio.Event()
 
-    async def embed_texts(self, texts: list[str]):
+    async def _embed_texts_local(self, texts: list[str]):
         self.texts.extend(texts)
         is_old_snapshot = any("old preference" in text for text in texts)
         if is_old_snapshot:
@@ -90,7 +93,7 @@ class _ControlledEdgeEmbeddingService(_RecordingEmbeddingService):
         ]
 
 
-class _StatefulVectorIndex:
+class _StatefulVectorIndex(LocalIndexProbe):
     def source_write_guard(self):
         return self._source_guard
 
@@ -100,10 +103,6 @@ class _StatefulVectorIndex:
 
     async def clear(self) -> None:
         self.items.clear()
-
-    @asynccontextmanager
-    async def rebuild_session(self):
-        yield
 
     async def upsert_many(self, items: list[dict]) -> None:
         for item in items:

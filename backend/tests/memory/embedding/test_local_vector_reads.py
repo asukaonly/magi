@@ -50,7 +50,7 @@ async def test_local_history_reads_only_visible_vectors_without_reusing_stale_ro
                 metadata={"partition_value": "owner"},
             )
         read = L1EventEmbeddingSearchMixin.history_vectors
-        vectors, _ = await read(host, events)
+        vectors, _ = await read(host, events, encode_missing=False)
         visible.assert_awaited_once_with(["x:0", "x:1", "y:0", "z:0", "hidden:0"])
         assert list(vectors) == ["x", "y"]
         assert all(
@@ -62,7 +62,7 @@ async def test_local_history_reads_only_visible_vectors_without_reusing_stale_ro
         assert not await index.get_local_vectors(entity_ids=["x:0"], model_key="current", dimension=3)
         await index.delete_entity(entity_id="x:1")
         visible.return_value = {"x:0", "x:1"}
-        after, _ = await read(host, events)
+        after, _ = await read(host, events, encode_missing=False)
         assert Similarities.build(after).scores(query=[1, 0]) == {"x": 0.0}
     finally:
         await factory.close()
