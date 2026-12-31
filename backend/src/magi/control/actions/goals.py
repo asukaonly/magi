@@ -20,13 +20,10 @@ _STATUS = (
     ("waiting", r"等待|\bwaiting\b"),
     ("active", r"进行中|\bactive\b"),
 )
-TASK_CREATE = re.compile(r"新建|创建|添加|加个|记个|记录|\b(?:create|add)\b", re.I)
-_TASK_OP = (
-    ("delete", r"删除|\bdelete\b"),
-    ("create", TASK_CREATE.pattern),
-    ("update", r"修改|更新|\bupdate\b"),
+TASK_CREATE = re.compile(r"新建|创建|添加|加个|记个|记录|\b(?:created?|add(?:ed)?)\b", re.I)
+_TASK_OP = re.compile(
+    rf"(?P<create>{TASK_CREATE.pattern})|(?P<delete>删除|\bdelete\b)|(?P<update>修改|更新|\bupdate\b)", re.I,
 )
-
 
 _TITLE_HEAD = re.compile(
     r"(?:^|标题|事项|提醒[我你]|(?:待办|任务)|\b(?:title|subject|remind (?:me|you) to|reminder to|task))"
@@ -42,15 +39,6 @@ def _literal_title(text: str) -> str:
         if _TITLE_HEAD.search(text[:match.start()]) or text[match.end():].startswith("的提醒"):
             return text[match.start() + 1:match.end() - 1]
     return ""
-
-
-def _task_fields(text: str) -> tuple[str, str]:
-    """A creation's object describes the work, not a transition on an existing item."""
-    operations = ((m.start(), op) for op, pattern in _TASK_OP if (m := re.search(pattern, text, re.I)))
-    operation = min(operations, default=(0, ""))[1]
-    if operation == "create":
-        return operation, ""
-    return operation, next((s for s, pattern in _STATUS if re.search(pattern, text, re.I)), "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,10 +79,14 @@ class ActionGoal:
         quoted = _literal_title(text)
         digest = hashlib.sha256(text.encode()).hexdigest()
         if kind == "task":
-            operation, status = _task_fields(outside)
+            verb = _TASK_OP.search(outside)
+            operation = verb.lastgroup if verb else ""
+            status = "" if operation == "create" else next(
+                (s for s, pattern in _STATUS if re.search(pattern, outside, re.I)), "",
+            )
             return cls(
                 kind, target, quoted, instruction_index=index, instruction_digest=digest,
-                operation=operation, status=status,
+                operation=operation or "", status=status,
             )
         return cls(
             kind, target, quoted, Calendar.for_reminder(outside), instruction_index=index, instruction_digest=digest,

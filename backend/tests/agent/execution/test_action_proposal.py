@@ -122,6 +122,11 @@ def test_each_revision_has_one_view_of_active_goals_and_prohibitions():
 
 @pytest.mark.parametrize(("request_text", "seconds"), [
     ("过5分钟提醒我喝水", 300),
+    ("已经等了20分钟，5分钟后提醒我出门", 300),
+    ("明天要开会，过五分钟提醒我准备材料", 300),
+    ("提醒我5分钟后准备明天下午3点的汇报", 300),
+    ("I spent 30 minutes on this, remind me in 5 minutes to rest.", 300),
+    ("I have a call tomorrow, remind me in 10 minutes to prepare.", 600),
     ("提醒我喝水，时间是5分钟以后", 300),
     ("20 minutes from now, remind me to take a 5-minute break.", 1200),
     ("过五分钟提醒我喝水", 300),

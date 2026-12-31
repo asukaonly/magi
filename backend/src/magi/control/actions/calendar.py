@@ -28,7 +28,7 @@ _MINUTES = r"\s*(?:分钟|minutes?\b)"
 _DURATION = re.compile(
     rf"(?P<prefix>过\s*|\b(?:in|after)\s+)?(?P<amount>{_AMOUNT})"
     rf"(?:(?P<hour>\s*个?(?:小时|hours?\b))(?:\s*(?:and\s+)?(?P<rest>{_AMOUNT}){_MINUTES})?|{_MINUTES})"
-    r"(?:\s*(?P<suffix>[以之]?后|later\b))?", re.I,
+    r"(?:\s*(?P<suffix>[以之]?后|(?:later|from now)\b))?", re.I,
 )
 _WEEKDAY = re.compile(
     r"(本|这|下下|下)?(?:周|星期|礼拜)([一二三四五六日天])"
@@ -115,13 +115,22 @@ class Calendar:
     def for_reminder(cls, text: str) -> Calendar:
         """Separate an explicit trigger from dates mentioned in the reminder body."""
         if marker := re.search(r"提醒[我你]|\bto\b", text, re.I):
-            trigger = cls.parse(text[:marker.start()], trigger=True)
+            head = text[:marker.start()]
+            # Only an adjacent delay belongs to the trigger. Other clauses
+            # can describe past events or dates inside the future activity.
+            context, _, local = head.replace("，", ",").rpartition(",")
+            if context and without_calendar(context).strip() and _DURATION.search(local):
+                head = local
+            trigger = cls.parse(head)
             if trigger.durations or trigger.clocks:
                 return trigger
+            if delay := _DURATION.match(text[marker.end():].lstrip()):
+                if delay["prefix"] or delay["suffix"]:
+                    return cls.parse(head + delay[0])
         return cls.parse(text)
 
     @classmethod
-    def parse(cls, text: str, *, trigger: bool = False) -> Calendar:
+    def parse(cls, text: str) -> Calendar:
         zones = tuple(m[0] for m in _ZONE.finditer(text)) + tuple(_OFFSET.findall(text))
         # A Chinese weekday and hour can be adjacent ("周三十点"). Resolve
         # the day before recognizing numerals in the clock.
@@ -135,7 +144,7 @@ class Calendar:
             tuple(map(_weekday, _WEEKDAY.finditer(text))),
             tuple(
                 _duration(m) for m in _DURATION.finditer(text)
-                if trigger or m["prefix"] or m["suffix"] or m[0] == text.strip()
+                if m["prefix"] or m["suffix"] or m[0] == text.strip()
             ),
             tuple(map(_clock, _CLOCK.finditer(clocks))), bool(_VAGUE.search(_CLOCK.sub("", clocks))),
         )

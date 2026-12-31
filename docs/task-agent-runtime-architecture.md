@@ -1452,8 +1452,10 @@ A name quoted inside an activity need not be the title. Treat the body of
 a reminder or new task as future work. It does not require an immediate
 send, file access, record lookup or completion of the new task. Separate
 commands and prohibitions outside that body still apply. A duration given
-alone in a correction replaces the previous delay. Parse a leading trigger
-independently of a duration in the activity. In a displayed confirmation,
+alone in a correction replaces the previous delay. An elapsed trigger
+belongs to its own clause. Keep durations and dates in surrounding narrative
+and future activities outside that trigger. The first task operation governs
+the item even when its title describes another operation. In a displayed confirmation,
 compare clocks in the registered zone and allow sentence punctuation after
 a quoted title. Only the presentation has this latitude. The owner-specified
 title, approved arguments and stored fields must agree exactly.

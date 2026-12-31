@@ -1141,6 +1141,7 @@ def test_creating_a_task_with_a_reminder_requires_both_readbacks():
 
 @pytest.mark.parametrize(("claim", "gap"), [
     ("Created the task “Delete outdated spreadsheets.”", None),
+    ("Created the task: **Delete outdated spreadsheets**.", None),
     ("Created the task “Delete outdated spreadsheets”", None),
     ("Created the task “Delete current spreadsheets.”", "partial"),
 ])
