@@ -27,6 +27,10 @@ export function ImportSourcePicker({
 }: SourcePickerProps): JSX.Element {
   const { t, i18n } = useTranslation("onboarding");
   const { mode, apiBaseUrl } = getRuntimeConfig();
+  const importerCount = new Map<string, number>();
+  for (const { connection_id } of importers) {
+    importerCount.set(connection_id, (importerCount.get(connection_id) ?? 0) + 1);
+  }
   return (
     <div className="space-y-5" data-testid="history-import-empty">
       <p className="text-sm leading-6 text-muted-foreground wrap-anywhere">
@@ -134,7 +138,7 @@ export function ImportSourcePicker({
                     </span>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold leading-6 text-foreground">
-                        {importer.connection_display_name || localizedPluginText(
+                        {(importerCount.get(importer.connection_id) === 1 && importer.connection_display_name) || localizedPluginText(
                           importer.display_name,
                           importer.display_name_i18n,
                           i18n.resolvedLanguage ?? i18n.language,

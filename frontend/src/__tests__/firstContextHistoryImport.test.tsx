@@ -39,7 +39,10 @@ const {
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { count?: number }) =>
+      key.startsWith("firstContext.history.identity.") && options?.count !== undefined
+        ? `${key} ${options.count}`
+        : key,
     i18n: {
       language: "zh-CN",
       resolvedLanguage: "zh-CN",
@@ -237,6 +240,21 @@ function conversationPreview(): HistoryImportJob {
   };
 }
 
+function groupPreview(count: number): HistoryImportJob {
+  return {
+    ...conversationPreview(),
+    job_id: `him-group-${count}`,
+    participants: Array.from({ length: count }, (_, index) => ({
+      participant_id: `internal-${index + 1}`,
+      display_name: `Member ${index + 1}`,
+      is_document_author: false,
+      message_count: count - index,
+      meaningful_count: 1,
+      sample: index === 24 ? "My pottery project" : "Hello",
+    })),
+  };
+}
+
 describe("FirstContextHistoryImport", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -407,6 +425,66 @@ describe("FirstContextHistoryImport", () => {
       includedSourceIds: ["conversation-1"],
       selfParticipantIds: ["user"],
     });
+  });
+
+  it("keeps a small participant list free of search controls", async () => {
+    getMock.mockResolvedValue(groupPreview(8));
+    render(<HistoryImportFlow initialJobId="him-group-8" onJobUpdate={vi.fn()} />);
+    await screen.findByText("Member 8");
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/identity.showMore/)).not.toBeInTheDocument();
+  });
+
+  it("keeps selected identities visible when folding and only searches public labels and samples", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValue(groupPreview(30));
+    const { rerender } = render(<HistoryImportFlow initialJobId="him-group-30" onJobUpdate={vi.fn()} />);
+    const search = await screen.findByRole("searchbox", { name: "firstContext.history.identity.searchLabel" });
+    const names = () => screen.getAllByRole("checkbox", { name: /Member / });
+    expect(names()).toHaveLength(20);
+    await user.click(screen.getByRole("button", { name: "firstContext.history.identity.showMore 10" }));
+    expect(names()).toHaveLength(30);
+    await user.click(screen.getByRole("button", { name: "firstContext.history.identity.showLess" }));
+    expect(names()).toHaveLength(20);
+
+    fireEvent.change(search, { target: { value: "internal-25" } });
+    expect(screen.getByText("firstContext.history.identity.noMatches")).toBeInTheDocument();
+    expect(screen.queryByText("firstContext.history.identity.empty")).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "  MEMBER 25  " } });
+    expect(names()).toHaveLength(1);
+    expect(screen.getByText("Member 25")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Pottery" } });
+    await user.click(screen.getByRole("checkbox", { name: /Member 25/ }));
+    await user.clear(search);
+    expect(names()).toHaveLength(21);
+    expect(screen.getByRole("checkbox", { name: /Member 25/ })).toBeChecked();
+    expect(screen.getByText("firstContext.history.identity.showMore 9")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Member 2 / }));
+    expect(screen.getByText("firstContext.history.identity.selected 2")).toBeInTheDocument();
+
+    await user.click(screen.getByText("firstContext.history.identity.showMore 9"));
+    fireEvent.change(search, { target: { value: "pottery" } });
+    getMock.mockResolvedValue(groupPreview(40));
+    rerender(<HistoryImportFlow initialJobId="him-group-40" onJobUpdate={vi.fn()} />);
+    expect(await screen.findByRole("searchbox")).toHaveValue("");
+    expect(names()).toHaveLength(20);
+    expect(screen.getByText("firstContext.history.identity.showMore 20")).toBeInTheDocument();
+  });
+
+  it("shows localized importer names when a connection offers multiple formats", async () => {
+    const importer = {
+      plugin_id: "platform-history", connection_id: "shared", connection_display_name: "Shared account",
+      display_name: "Archive", description: "", description_i18n: {}, accepted_extensions: ["json"],
+      participant_identity_scope: "export", export_help_url: null, month_timezone: null,
+    };
+    listImportersMock.mockResolvedValue([
+      { ...importer, importer_id: "groups", display_name_i18n: { "zh-CN": "群聊记录" } },
+      { ...importer, importer_id: "private", display_name_i18n: { "zh-CN": "私聊记录" } },
+    ]);
+    render(<HistoryImportFlow onJobUpdate={vi.fn()} />);
+    expect(await screen.findByText("群聊记录")).toBeInTheDocument();
+    expect(screen.getByText("私聊记录")).toBeInTheDocument();
+    expect(screen.queryByText("Shared account")).not.toBeInTheDocument();
   });
 
   it("summarizes omitted platform content without exposing warning details", async () => {

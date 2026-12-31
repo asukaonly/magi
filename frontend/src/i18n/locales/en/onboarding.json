@@ -662,6 +662,12 @@
         "title": "Which names are yours in these conversations?",
         "body": "Only your own messages help Magi understand you. Other participants' messages remain conversation context.",
         "messageCount": "{{count}} messages",
+        "selected": "{{count}} selected",
+        "searchPlaceholder": "Search by name or message sample",
+        "searchLabel": "Search participants",
+        "noMatches": "No matching participants.",
+        "showMore": "Show {{count}} more participants",
+        "showLess": "Show fewer",
         "empty": "No participant could be identified in this export, so it cannot be imported yet."
       },
       "sourcePreview": {

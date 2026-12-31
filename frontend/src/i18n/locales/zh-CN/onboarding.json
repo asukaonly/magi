@@ -662,6 +662,12 @@
         "title": "对话里哪些名字是你？",
         "body": "只有你本人说过的话会用于认识你；其他参与者的内容只作为对话上下文。",
         "messageCount": "{{count}} 条发言",
+        "selected": "已选 {{count}} 人",
+        "searchPlaceholder": "按昵称或示例发言搜索",
+        "searchLabel": "搜索参与者",
+        "noMatches": "没有找到匹配的参与者。",
+        "showMore": "展开其余 {{count}} 位参与者",
+        "showLess": "收起",
         "empty": "导出文件里没有可确认的参与者，暂时不能导入。"
       },
       "sourcePreview": {
