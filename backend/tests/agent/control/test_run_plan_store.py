@@ -148,6 +148,45 @@ async def test_run_plans_are_isolated_by_canonical_run_within_one_session(tmp_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("damage", [
+    "json_remove(plan_json, '$.items[0].proof')",
+    "json_set(plan_json, '$.items[0]', null)",
+    "json_set(plan_json, '$.items[0].proof', 'unknown')",
+    "json_set(plan_json, '$.plan_id', 'unrelated')",
+    "json_set(plan_json, '$.required', json('false'))",
+])
+async def test_invalid_plan_is_isolated_to_its_own_run(tmp_path, damage) -> None:
+    db_path = tmp_path / "runtime_trace.db"
+    apply_chain_schema("runtime_trace", db_path)
+    store = ControlSessionStore(db_path=db_path)
+    await store.initialize()
+    for run_id in ("damaged", "valid"):
+        await store.mutate_run_plan(
+            "session", run_id=run_id, plan_id=None, expected_version=0, required=True,
+            item_mutations=[{"content": "Explain", "proof": "final_response"}],
+        )
+    await store.shutdown()
+    with sqlite3.connect(db_path) as db:
+        db.execute(f"UPDATE run_plans SET plan_json = {damage} WHERE run_id = 'damaged'")
+
+    restarted = ControlSessionStore(db_path=db_path)
+    await restarted.initialize()
+    assert restarted.current_run_plan("session", run_id="valid").required
+    assert restarted.current_run_plan("session", run_id="fresh") is None
+    with pytest.raises(RunPlanError):
+        restarted.current_run_plan("session", run_id="damaged")
+    with pytest.raises(RunPlanError):
+        await restarted.cancel_run_plan("session", run_id="damaged")
+    with pytest.raises(RunPlanError):
+        await restarted.mutate_run_plan(
+            "session", run_id="damaged", plan_id=None, expected_version=0,
+            item_mutations=[{"content": "Replace", "proof": "final_response"}],
+        )
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT version FROM run_plans WHERE run_id = 'damaged'").fetchone() == (1,)
+
+
+@pytest.mark.asyncio
 async def test_full_clear_removes_durable_run_plans(tmp_path) -> None:
     db_path = tmp_path / "runtime_trace.db"
     apply_chain_schema("runtime_trace", db_path)
@@ -162,7 +201,7 @@ async def test_full_clear_removes_durable_run_plans(tmp_path) -> None:
     )
 
     async with store.user_content_clear_boundary():
-        assert store.current_run_plan("session-1") is None
+        assert store.current_run_plan("session-1", run_id="run-1") is None
 
     with sqlite3.connect(db_path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM run_plans").fetchone()[0] == 0

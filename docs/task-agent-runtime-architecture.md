@@ -1868,7 +1868,13 @@ keeps the condition and source evidence inspectable.
 
 The model uses `todo_write` when a user-visible plan materially helps execution.
 The runtime owns plan ID, version, transition validation, and optimistic
-concurrency. A new item declares a single result type in `proof`. Its `content`
+concurrency. Startup indexes stored plans by session and run. Reading,
+mutating or cancelling a plan validates that run's snapshot against its
+index and the same invariants used for new plans. An invalid snapshot
+cannot authorize continuation, disappear as an absent plan or prevent
+another run from starting. Its historical trace stays intact.
+
+A new item declares a single result type in `proof`. Its `content`
 is display text in any language. Neither the evidence type nor the `target`,
 once supplied, may change. A required plan or item cannot become optional
 through a patch. A pending item may complete directly with proof. A new

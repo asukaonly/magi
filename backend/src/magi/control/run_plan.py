@@ -89,39 +89,26 @@ class TodoItem:
             "blocked_reason": self.blocked_reason,
         }
 
-    @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "TodoItem":
-        content = _text(payload, "content")
-        if not content:
-            raise RunPlanError("each todo item requires non-empty content")
-        status = _enum_value(
-            TodoStatus,
-            payload.get("status"),
-            default=TodoStatus.PENDING,
-        )
-        now_ms = int(time.time() * 1000)
-        created_at_ms = _timestamp_ms(payload.get("created_at_ms"), default=now_ms)
-        updated_at_ms = max(
-            created_at_ms,
-            _timestamp_ms(payload.get("updated_at_ms"), default=created_at_ms),
-        )
-        evidence_refs = _normalize_refs(payload.get("evidence_refs"))
-        blocked_reason = str(payload.get("blocked_reason") or "").strip() or None
-        proof = _text(payload, "proof")
-        if proof not in get_args(TodoProof):
+    def __post_init__(self) -> None:
+        if not self.id.strip() or not self.content.strip():
+            raise RunPlanError("each todo requires an ID and non-empty content")
+        if self.proof not in get_args(TodoProof):
             raise RunPlanError("each todo requires a proof type")
-        _validate_todo_terminal_fields(status, proof, evidence_refs, blocked_reason)
+        _validate_todo_terminal_fields(self.status, self.proof, self.evidence_refs, self.blocked_reason)
+
+    @classmethod
+    def create(cls, mutation: dict[str, Any], *, now_ms: int) -> "TodoItem":
         return cls(
-            id=payload["id"],
-            content=content,
-            proof=proof,
-            target=_text(payload, "target"),
-            status=status,
-            required=bool(payload.get("required", True)),
-            evidence_refs=evidence_refs,
-            blocked_reason=blocked_reason,
-            created_at_ms=created_at_ms,
-            updated_at_ms=updated_at_ms,
+            id=new_run_reference("item"),
+            content=_text(mutation, "content"),
+            proof=_text(mutation, "proof"),
+            target=_text(mutation, "target"),
+            status=_enum_value(TodoStatus, mutation.get("status"), default=TodoStatus.PENDING),
+            required=mutation.get("required", True),
+            evidence_refs=_normalize_refs(mutation.get("evidence_refs")),
+            blocked_reason=_text(mutation, "blocked_reason") or None,
+            created_at_ms=now_ms,
+            updated_at_ms=now_ms,
         )
 
     def apply(self, mutation: dict[str, Any], *, now_ms: int) -> "TodoItem":
@@ -133,8 +120,6 @@ class TodoItem:
             raise RunPlanError("todo target cannot change")
         if self.required and mutation.get("required") is False:
             raise RunPlanError("required todo cannot change to optional")
-        if not content:
-            raise RunPlanError("todo content must not be empty")
         status = (
             _enum_value(TodoStatus, mutation.get("status"), default=self.status)
             if "status" in mutation
@@ -151,7 +136,6 @@ class TodoItem:
             if "blocked_reason" in mutation
             else self.blocked_reason
         )
-        _validate_todo_terminal_fields(status, self.proof, evidence_refs, blocked_reason)
         return replace(
             self,
             content=content,
@@ -189,27 +173,22 @@ class RunPlan:
             "items": [item.observation() for item in self.items],
         }
 
-    @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "RunPlan":
-        return cls(
-            plan_id=str(payload["plan_id"]),
-            run_id=str(payload["run_id"]),
-            session_id=str(payload["session_id"]),
-            version=int(payload["version"]),
-            required=bool(payload.get("required", False)),
-            status=_enum_value(
-                PlanStatus,
-                payload.get("status"),
-                default=PlanStatus.ACTIVE,
-            ),
-            items=tuple(
-                TodoItem.from_dict(item)
-                for item in payload.get("items", [])
-                if isinstance(item, dict)
-            ),
-            created_at_ms=int(payload["created_at_ms"]),
-            updated_at_ms=int(payload["updated_at_ms"]),
-        )
+    def __post_init__(self) -> None:
+        if len({item.id for item in self.items}) != len(self.items):
+            raise RunPlanError("each todo requires a distinct ID")
+        operations = [
+            (item.proof, ref) for item in self.items
+            if item.proof in _OPERATION_PROOFS and item.status is TodoStatus.COMPLETED
+            for ref in item.evidence_refs
+        ]
+        if len(operations) != len(set(operations)):
+            raise RunPlanError("each operation of the same kind requires a distinct receipt")
+        if sum(item.status is TodoStatus.IN_PROGRESS for item in self.items) > 1:
+            raise RunPlanError("only one todo may be in_progress at a time")
+        if self.status is PlanStatus.COMPLETED and any(
+            item.required and item.status is not TodoStatus.COMPLETED for item in self.items
+        ):
+            raise RunPlanError("completed plan contains incomplete required todos")
 
 
 def apply_plan_mutation(
@@ -264,21 +243,10 @@ def apply_plan_mutation(
                 raise RunPlanError(f"unknown todo id: {item_id}")
             items[item_id] = item.apply(mutation, now_ms=now_ms)
             continue
-        payload = {**mutation, "id": new_run_reference("item"), "updated_at_ms": now_ms}
-        new_item = TodoItem.from_dict(payload)
+        new_item = TodoItem.create(mutation, now_ms=now_ms)
         items[new_item.id] = new_item
 
     resolved_items = tuple(items.values())
-    operations = [
-        (item.proof, ref) for item in resolved_items
-        if item.proof in _OPERATION_PROOFS and item.status is TodoStatus.COMPLETED
-        for ref in item.evidence_refs
-    ]
-    if len(operations) != len(set(operations)):
-        raise RunPlanError("each operation of the same kind requires a distinct receipt")
-    if sum(item.status is TodoStatus.IN_PROGRESS for item in resolved_items) > 1:
-        raise RunPlanError("only one todo may be in_progress at a time")
-
     requested_status = (
         _enum_value(PlanStatus, status, default=current_status)
         if status is not None
@@ -298,15 +266,6 @@ def apply_plan_mutation(
         )
     resolved_status = _derive_plan_status(requested_status, resolved_items)
     resolved_required = required if required is not None else bool(current.required if current else False)
-    if resolved_status is PlanStatus.COMPLETED:
-        incomplete = [
-            item.id
-            for item in resolved_items
-            if item.required and item.status is not TodoStatus.COMPLETED
-        ]
-        if incomplete:
-            raise RunPlanError("completed plan contains incomplete required todos")
-
     return RunPlan(
         plan_id=resolved_plan_id,
         run_id=run_id,
@@ -417,13 +376,6 @@ def _normalize_refs(value: Any) -> tuple[str, ...]:
     if not all(isinstance(item, str) and item.strip() for item in value):
         raise RunPlanError("evidence_refs must contain non-empty strings")
     return tuple(dict.fromkeys(item.strip() for item in value))
-
-
-def _timestamp_ms(value: Any, *, default: int) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _enum_value(enum_type, value: Any, *, default):

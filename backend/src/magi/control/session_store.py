@@ -17,15 +17,16 @@ database; orphaned questions are cancelled at startup.
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 import uuid
-import aiosqlite
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Literal
+
+import aiosqlite
+from pydantic import TypeAdapter, ValidationError
 
 from magi.core.operation_barrier import AsyncOperationBarrier
 from magi.core.tool_context import PlanTargetBinder
@@ -82,11 +83,30 @@ class PlanModeState:
         }
 
 
+_RUN_PLAN = TypeAdapter(RunPlan)
+
+
 @dataclass(slots=True)
 class _SessionEntry:
     plan: PlanModeState = field(default_factory=PlanModeState)
-    run_plans: dict[str, RunPlan] = field(default_factory=dict)
+    run_plans: dict[str, RunPlan | aiosqlite.Row] = field(default_factory=dict)
     ask: AskState | None = None
+
+    def plan_for(self, run_id: str) -> RunPlan | None:
+        """Decode only the requested run. Invalid state cannot become an absent plan."""
+        row = self.run_plans.get(run_id)
+        if row is None or isinstance(row, RunPlan):
+            return row
+        try:
+            plan = _RUN_PLAN.validate_json(row["plan_json"], strict=True)
+        except ValidationError:
+            raise RunPlanError("Stored run plan does not meet the execution contract") from None
+        if (plan.session_id, plan.run_id, plan.plan_id, plan.version, plan.required, plan.status.value) != (
+            row["session_id"], row["run_id"], row["plan_id"], row["version"], row["required"], row["status"],
+        ):
+            raise RunPlanError("Stored run plan does not match its index")
+        self.run_plans[run_id] = plan
+        return plan
 
 
 DEFAULT_PLAN_MODE_ALLOWED_TOOLS: tuple[str, ...] = (
@@ -124,24 +144,18 @@ class ControlSessionStore:
         self._initialized = False
 
     async def initialize(self) -> None:
-        """Load the latest durable plan for every session."""
+        """Index persisted plans by canonical run and recover pending questions."""
         if self._initialized:
             return
         if self._db_path is not None:
             async with sqlite_connection_async(self._db_path, profile="hot_write") as db:
                 db.row_factory = aiosqlite.Row
-                cursor = await db.execute(
-                    """
-                    SELECT plan_json
-                    FROM run_plans
-                    ORDER BY session_id ASC, updated_at_ms DESC
-                    """
-                )
-                for row in await cursor.fetchall():
-                    plan = RunPlan.from_dict(json.loads(row["plan_json"]))
-                    self._entries.setdefault(plan.session_id, _SessionEntry()).run_plans[
-                        plan.run_id
-                    ] = plan
+                async with db.execute(
+                    "SELECT session_id, run_id, plan_id, version, required, status, plan_json FROM run_plans"
+                ) as rows:
+                    async for row in rows:
+                        entry = self._entries.setdefault(row["session_id"], _SessionEntry())
+                        entry.run_plans[row["run_id"]] = row
         if self._ask_repository is not None:
             for session_id, ask in await self._ask_repository.recover(now=time.time()):
                 self._entries.setdefault(session_id, _SessionEntry()).ask = ask
@@ -276,7 +290,7 @@ class ControlSessionStore:
         async with self.user_content_operation():
             async with self._lock:
                 entry = self._entries.setdefault(normalized_session_id, _SessionEntry())
-                current = entry.run_plans.get(normalized_run_id)
+                current = entry.plan_for(normalized_run_id)
                 plan = apply_plan_mutation(
                     current,
                     session_id=normalized_session_id,
@@ -314,7 +328,7 @@ class ControlSessionStore:
             entry = self._entries.get(session_id)
             if entry is None:
                 return
-            current = entry.run_plans.get(run_id)
+            current = entry.plan_for(run_id)
             if current is None or current.status.terminal:
                 return
             plan = apply_plan_mutation(
@@ -324,29 +338,16 @@ class ControlSessionStore:
             await self._persist_run_plan(plan)
             entry.run_plans[run_id] = plan
 
-    def current_run_plan(
-        self,
-        session_id: str,
-        *,
-        run_id: str | None = None,
-    ) -> RunPlan | None:
+    def current_run_plan(self, session_id: str, *, run_id: str) -> RunPlan | None:
         if self._clear_request_count > 0:
             return None
         entry = self._entries.get(session_id)
-        if entry is None:
-            return None
-        if run_id is not None:
-            return entry.run_plans.get(run_id)
-        return max(
-            entry.run_plans.values(),
-            key=lambda plan: plan.updated_at_ms,
-            default=None,
-        )
+        return entry.plan_for(run_id) if entry is not None else None
 
     async def _persist_run_plan(self, plan: RunPlan) -> None:
         if self._db_path is None:
             return
-        payload = json.dumps(asdict(plan), ensure_ascii=False, separators=(",", ":"))
+        payload = _RUN_PLAN.dump_json(plan).decode()
         async with sqlite_connection_async(self._db_path, profile="hot_write") as db:
             await db.execute(
                 """

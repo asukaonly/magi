@@ -120,7 +120,7 @@ async def test_clear_rejects_permission_waiters_without_late_resolved_event() ->
         assert registry.snapshot(session_id="*") == []
         assert broker.pending_count() == 0
         assert store.plan_state("session-1").active is False
-        assert store.current_run_plan("session-1") is None
+        assert store.current_run_plan("session-1", run_id="run-1") is None
         assert store.ask_state("session-1") is None
         assert (
             await broker.resolve(
