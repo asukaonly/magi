@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from magi.events.literals import QUOTED, instruction_text, mask_quoted, quoted_literal
 
-from .calendar import without_calendar
+from .calendar import Calendar, without_calendar
 from .goals import TASK_CREATE, Action, ActionGoal
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
@@ -34,14 +34,15 @@ _DISPATCH = re.compile(
     r"|\b(?:and|then)\s+(?=send\b)", re.I,
 )
 _COPY_MODIFIER = re.compile(r"(?:能|可|可以|适合|方便|让我|供我|由我|我自己)\s*$")
+_DECLINE = r"(?:不(?:需)?要|不用|无需|别)"
 _NOT_DISPATCH = re.compile(
     r"^(?:再|然后)?(?:由我|我(?:自己|来)?|留给我)(?:再|自己|来|直接)*(?:发给|发送)"
-    r"|^(?:先|暂时)?(?:不要|别|不用|无需)(?:真的|直接)?发"
+    rf"|^(?:先|暂时)?{_DECLINE}(?:真的|直接)?发"
     r"|^(?:能|可以|适合)(?:直接)?发给[^。！？]{1,32}的[那这]?(?:种|话)?$"
     r"|^(?:and |then )?i(?: will|['’]ll| can) send\b", re.I,
 )
 _NEGATED_REQUEST = re.compile(
-    r"(?:但|并|先|(?:and|but|then)\s+)?(?:请你?|please\s+)?(?:不要|别|不用|无需|do not |don['’]t )", re.I,
+    rf"(?:但|并|先|(?:and|but|then)\s+)?(?:请你?|please\s+)?(?:{_DECLINE}|do not |don['’]t )", re.I,
 )
 _CLAUSE_BREAK = re.compile(
     r"[\n。；;!?！？]|(?<!\.)\.\s+"
@@ -167,7 +168,10 @@ def _phrases(clause: str) -> Iterator[_Phrase]:
         if verb.kind == "reminder" or verb.creates_task(masked):
             yield _Phrase(verb.kind, clause[verb.start if i else 0:], ())
             if verb.kind == "task" and any(v.kind == "reminder" for v in verbs[i + 1:]):
-                yield _Phrase("reminder", clause[verb.end:], ())
+                # A due day in the activity alone does not request a second operation.
+                trigger = Calendar.for_reminder(masked[verb.end:])
+                if trigger.clocks or trigger.durations:
+                    yield _Phrase("reminder", clause[verb.end:], ())
             return
         following = verbs[i + 1] if i + 1 < len(verbs) else None
         end = following.start if following else len(clause)
@@ -228,7 +232,7 @@ def _action_clauses(text: str) -> Iterator[str]:
 
 
 _WITHDRAW = re.compile(
-    r"^(?:请|还是|先|现在|那)?(?:不用|不要|无需|别)(?:再)?"
+    rf"^(?:请|还是|先|现在|那)?{_DECLINE}(?:再)?"
     r"(?P<zh>读(?:取)?|打开|提醒(?:我)?|发送?|保存|写入)(?:了)?(?=$|[，,。！!；;\s])"
     r"|^(?:please )?(?:don['’]t|do not|no need to) (?P<en>read|open|remind|send|save|write)\b", re.I,
 )

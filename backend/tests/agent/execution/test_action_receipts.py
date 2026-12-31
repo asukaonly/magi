@@ -85,6 +85,7 @@ def test_accepts_confirmed_reminder():
 
 @pytest.mark.parametrize("ask,answer", [
     (ASK, "我这边没法帮你设提醒。"),
+    ("过5分钟提醒我喝水", "我无法自动发送提醒。请设一个 5 分钟的计时器，10:05 喝水。"),
     (ASK, "想定在几点？"),
     ("写一条短信提醒我爸", "爸，明天别忘了带伞。"),
     ("今天下雨了", "我看了半天，雨还没停。"),
@@ -1156,6 +1157,40 @@ def test_schedule_title_and_execution_prompt_have_separate_roles():
     assert not receipt_gap(query, "设好了。", [proof()])
     assert receipt_gap(query, "设好了。", [proof(title="吃药")])
     assert receipt_gap(query, "设好了。", [proof(prompt="别的内容")])
+
+
+@pytest.mark.parametrize(("question", "answer", "title"), [
+    ("加个任务：明天提醒我妈体检。", "已添加明天的任务：提醒妈妈体检。未设置定时通知。", "提醒妈妈体检"),
+    ("创建任务：提醒我的同事下周三交预算。", "已创建任务「提醒同事交预算」。", "提醒同事交预算"),
+    ("新建待办：提醒我爸吃药，不要另外设置闹钟。", "已添加待办「提醒我爸吃药」，未设置闹钟。", "提醒我爸吃药"),
+    ("创建一个待办：帮妈妈定一个5分钟计时器，不需要设置提醒。", "已创建待办，没有设置提醒。", "帮妈妈定一个5分钟计时器"),
+    ("Create a task to remind my team tomorrow.", "Created the task “Remind the team,” due tomorrow.", "Remind the team"),
+])
+def test_task_activity_and_due_date_do_not_require_a_notification(question, answer, title):
+    proof = _receipt(item={**ITEM, "title": title, "remind_at": None})
+    assert [goal.kind for goal in requested_actions(question)] == ["task"]
+    assert receipt_gap(question, answer, [proof]) is None
+    assert receipt_gap(question, answer, [])
+    for invented in ("已创建任务，并已设置提醒。", "已新建任务，我已设置提醒。", "Created the task, I have set the reminder."):
+        assert receipt_gap(question, invented, [proof]) == "partial"
+
+
+def test_claim_of_a_saved_task_needs_a_receipt_even_when_asking_about_the_time():
+    question = "新建任务，明天提醒我交预算，具体时间先问我。"
+    answer = "已新建任务「交预算」。明天几点提醒你？"
+    assert receipt_gap(question, answer, []) == "unconfirmed"
+    assert receipt_gap(question, "明天几点提醒你？", []) is None
+
+
+def test_clock_and_description_stay_with_their_own_claim():
+    when = datetime.fromisoformat("2030-12-31T13:39:03+08:00")
+    proof = replace(
+        _receipt(item={**ITEM, "remind_at": when.isoformat(), "title": "准备汇报"}),
+        created_at_ms=int(when.timestamp() - 300) * 1000,
+    )
+    assert not receipt_gap("五分钟后提醒我准备明天下午三点的汇报", "已设置提醒：今天13:39，提醒你准备明天下午三点的汇报。", [proof])
+    assert receipt_gap("帮我安排一下。", "已设置提醒，15 分钟后提醒你。", [proof])
+    assert receipt_gap("帮我安排一下。", "已设好提醒，13:49 去取快递。", [proof])
 
 
 def test_creating_a_task_with_a_reminder_requires_both_readbacks():

@@ -1461,7 +1461,9 @@ the words left after removing a command and a date into an equality check.
 A name quoted inside an activity need not be the title. Treat the body of
 a reminder or new task as future work. It does not require an immediate
 send, file access, record lookup or completion of the new task. Separate
-commands and prohibitions outside that body still apply. A duration given
+commands and prohibitions outside that body still apply. Within a new task's
+activity, only a reminder with an explicit clock or delay adds an independent
+notification requirement. A due day alone does not. A duration given
 alone in a correction replaces the previous delay. An elapsed trigger
 belongs to its own clause. Keep durations and dates in surrounding narrative
 and future activities outside that trigger. The first task operation governs
@@ -1529,7 +1531,9 @@ a recipient from a pronoun. These checks do not decide access or choose tools.
 
 The input and plan vocabulary lives in `control/actions/`. It produces typed
 constraints for both the original request and independent assertions in the
-proposed reply. Check each against the same private receipts. For a combined
+proposed reply. A comma or conjunction alone does not introduce another
+assertion. Keep a time with the action it qualifies unless the next phrase
+confirms its own action. Check each against the same private receipts. For a combined
 read and save confirmation, bind each named operand to the action that
 reports it. A matching path cannot substitute a write receipt for a read
 or prove a separate operation. An affirmative

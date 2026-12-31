@@ -142,7 +142,7 @@ class ActionGoal:
             return False
         if self.literal_title and self.literal_title != title.strip():
             # Sentence punctuation in a caption is not part of the stored field.
-            if not (display and title and self.literal_title.rstrip(".。") == title.strip()):
+            if not (display and title and self.literal_title.rstrip(".,。，") == title.strip()):
                 return False
         return not self.calendar or self.calendar.matches(
             instant, zone, reference=clock[0], client_zone=clock[1],

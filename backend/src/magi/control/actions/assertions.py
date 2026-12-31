@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import chain, pairwise
 
 from magi.events.literals import mask_quoted
 from magi.events.record_access import declines_record_lookup
 
 from .calendar import Calendar, starts_with_calendar, without_calendar
-from .goals import Action, ActionGoal
+from .goals import TASK_CREATE, Action, ActionGoal
 from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _draft, explicit_targets
 
 # Scope verbs to their own domain. Looking something up is not a claim
@@ -53,7 +54,8 @@ _CONFIRMATIONS = {
         "文件", "(?:保存|写入|存|修改|编辑|追加)", r"(?:i(?:['’]ve| have)? )?(?:saved|wrote|edited|updated the file)",
     ),
     "task": _confirmation(
-        "待办|任务", "(?:删除|标记|更新|创建|添加|取消|完成)", r"(?:i(?:['’]ve| have)? )?(?:marked|deleted|completed|updated|added|created)",
+        "待办|任务", rf"(?:删除|标记|更新|{TASK_CREATE.pattern}|取消|完成)",
+        r"(?:i(?:['’]ve| have)? )?(?:marked|deleted|completed|updated|added|created)",
     ),
 }
 _PROMISES = {
@@ -151,10 +153,7 @@ _SUBJECT: dict[Action, re.Pattern[str]] = {
     "save": re.compile(r"文件|保存|写入|\b(?:saved|wrote)\b", re.I),
 }
 _COUNT = re.compile(r"([一二两三四五六七八九十]|\d{1,4})条(?:消息|短信|微信|邮件)")
-_CLAUSES = re.compile(
-    r"[\n。；;！!]|(?<!\.)\.(?=\s|$)|[，,]\s*(?=(?:也|并|还有|已|再|另外|我|而且|但|also |i ))"
-    r"|[，,]?\s*(?:不过|但是|而且|并且?|同时|也|and |but )(?=(?:消息|邮件|短信|提醒|文件|我)?(?:已|刚|给|发|i |sent))", re.I,
-)
+_CLAUSES = re.compile(r"[\n。；;！!]|(?<!\.)\.(?=\s|$)|(?P<link>[，,]|并且?|也|而且|同时|\b(?:and|but)\b)", re.I)
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +174,8 @@ def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
         return False
     if kind in {"task", "reminder"}:
         other: Action = "task" if kind == "reminder" else "reminder"
-        if _SUBJECT[other].search(outside) and not _SUBJECT[kind].search(outside):
+        head = re.split(r"[，,：:]", outside, maxsplit=1)[0]
+        if _SUBJECT[other].search(head) and not _SUBJECT[kind].search(head):
             return False
     return bool(_CONFIRMATIONS[kind].search(outside))
 
@@ -230,7 +230,11 @@ _FILE_LINK = re.compile(
 def _assertion_parts(reply: str, masked: str) -> Iterator[tuple[str, Action | None]]:
     """Independent assertions start fresh. Only an affirmative head can supply shared tense."""
     start = 0
-    for separator in [*_CLAUSES.finditer(masked), None]:
+    for separator, following in pairwise(chain(_CLAUSES.finditer(masked), (None, None))):
+        if separator and separator["link"]:
+            next_clause = masked[separator.end():following.start() if following else None].lstrip()
+            if not any(pattern.match(next_clause) for pattern in _CONFIRMATIONS.values()):
+                continue
         end = separator.start() if separator else len(reply)
         origin, start = start, separator.end() if separator else end
         outside = masked[origin:end]
