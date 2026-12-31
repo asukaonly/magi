@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Optional, Protocol, cast
 import aiosqlite
 
 from .....config.embedding_coordination import get_embedding_execution_generation
-from .....config.models import EmbeddingBackend, EmbeddingMode
+from ....layer_settings import MemorySettingsGetter, configured_vectors
 from .....core.sqlite import sqlite_connection_async
 from ....embedding.chunking import ChunkedText
 from ....embedding.embedding_pipeline import (
@@ -54,7 +54,7 @@ class _EntityCatalogEmbeddingHostProtocol(Protocol):
     db_path: str
     pending_embeddings: PendingEntityEmbeddings
     _embedding_service: MemoryEmbeddingService | None
-    _memory_config_getter: Callable[[], Any] | None
+    _memory_config_getter: MemorySettingsGetter | None
     _default_vector_enabled: bool
     _vector_index: VectorIndex | None
 
@@ -135,28 +135,9 @@ class L2EntityCatalogEmbeddingMixin:
 
     def _vectors_enabled(self) -> bool:
         host = self._embedding_host()
-        if host._embedding_service is None:
-            return False
-        config = self._current_memory_config()
-        if config is None:
-            return host._memory_config_getter is None and host._default_vector_enabled
-        if not hasattr(config, "embedding"):
-            return False
-        return bool(
-            getattr(config.embedding, "mode", None) != EmbeddingMode.OFF
-            and config.embedding.backend == EmbeddingBackend.SQLITE_VEC
-            and config.l2.enabled
-            and config.l2.vectors_enabled
+        return host._embedding_service is not None and configured_vectors(
+            host._memory_config_getter, "l2", host._default_vector_enabled,
         )
-
-    def _current_memory_config(self) -> Any:
-        host = self._embedding_host()
-        if host._memory_config_getter is None:
-            return None
-        try:
-            return host._memory_config_getter()
-        except Exception:
-            return None
 
     async def _active_input_profile_id(self) -> str | None:
         service = self._embedding_host()._embedding_service

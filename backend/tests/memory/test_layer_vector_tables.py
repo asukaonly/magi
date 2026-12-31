@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import FakeEmbeddingService
 from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
@@ -19,30 +20,13 @@ def _has_virtual_table_with_prefix(db_path: str, prefix: str) -> bool:
     )
 
 
-class _FakeEmbeddingService:
-    async def embed_text(self, text: str):
-        from magi.memory.embedding.embedding_service import EmbeddingResult
-
-        lowered = text.lower()
-        vector = [0.0, 0.0, 0.0, 0.0]
-        if "stress" in lowered:
-            vector[0] = 1.0
-        if "calm" in lowered:
-            vector[1] = 1.0
-        if "browser" in lowered:
-            vector[2] = 1.0
-        if not any(vector):
-            vector[3] = 1.0
-        return EmbeddingResult(model_name="test-embedding", dimension=4, vector=vector)
-
-
 @pytest.mark.asyncio
 async def test_memory_layers_create_sqlite_vec_virtual_tables_on_insert(tmp_path):
     from magi.events.events import EventTypes
     from magi.memory.l3.summary_store import L3SummaryStore
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
-    embedding_service = _FakeEmbeddingService()
+    embedding_service = FakeEmbeddingService()
     l1_db = tmp_path / "l1_events.db"
     shared_db = tmp_path / "memory.db"
 

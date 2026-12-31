@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-
-import logging
 from pathlib import Path
 from typing import Any
 
 from ...config.memory_models import MemoryL4Settings
-from ...config.models import EmbeddingBackend
+from ..layer_settings import MemorySettingsGetter, async_embeddings_enabled, configured_vectors, read_memory_settings
 from ...core.sqlite import sqlite_connection_async
-
-logger = logging.getLogger(__name__)
 
 
 class L4ProceduralLifecycleMixin:
@@ -23,7 +19,7 @@ class L4ProceduralLifecycleMixin:
     _embedding_queue: Any | None
     _embedding_worker: Any | None
     _vector_index: Any | None
-    _memory_config_getter: Any | None
+    _memory_config_getter: MemorySettingsGetter | None
     _embedding_service: Any | None
     _default_vector_enabled: bool
     _default_async_embeddings: bool
@@ -75,39 +71,20 @@ class L4ProceduralLifecycleMixin:
             self._embedding_queue = asyncio.Queue(maxsize=self._embedding_queue.maxsize)
         self._embedding_active_count = 0
 
-    def _current_memory_config(self) -> Any | None:
-        if self._memory_config_getter is None:
-            return None
-        try:
-            return self._memory_config_getter()
-        except Exception as exc:
-            logger.debug("Failed to resolve current memory config: %s", exc)
-            return None
-
     def _learning_settings(self) -> MemoryL4Settings | None:
         """An unavailable configured policy never grants permission to learn."""
         if self._memory_config_getter is None:
             return MemoryL4Settings()
-        config = self._current_memory_config()
+        config = read_memory_settings(self._memory_config_getter)
         return config.l4 if config is not None else None
 
     def _vectors_enabled(self) -> bool:
-        if self._embedding_service is None:
-            return False
-        config = self._current_memory_config()
-        if config is None:
-            return self._default_vector_enabled
-        return bool(
-            config.embedding.backend == EmbeddingBackend.SQLITE_VEC
-            and config.l4.enabled
-            and config.l4.vectors_enabled
+        return self._embedding_service is not None and configured_vectors(
+            self._memory_config_getter, "l4", self._default_vector_enabled,
         )
 
     def _async_embeddings_enabled(self) -> bool:
-        config = self._current_memory_config()
-        if config is None:
-            return self._default_async_embeddings
-        return bool(config.async_embeddings)
+        return async_embeddings_enabled(self._memory_config_getter, self._default_async_embeddings)
 
 
 __all__ = ["L4ProceduralLifecycleMixin"]

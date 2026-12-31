@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
+from ..layer_settings import MemorySettingsGetter
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..embedding.ports import VectorIndex, VectorIndexFactory
 from ..embedding.sqlite_factory import SqliteVectorIndexFactory
@@ -35,7 +36,7 @@ class L4ProceduralMemoryStore(
         db_path: str = str(get_magi_home() / "data/memory/memory.db"),
         embedding_service: MemoryEmbeddingService | None = None,
         vector_index_factory: VectorIndexFactory | None = None,
-        memory_config_getter: Callable[[], Any] | None = None,
+        memory_config_getter: MemorySettingsGetter | None = None,
         vector_enabled: bool = True,
         async_embeddings: bool = True,
         breaker_failure_threshold: int = 3,

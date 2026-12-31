@@ -15,7 +15,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Mapping,
 import aiosqlite
 
 from ...core.sqlite import sqlite_connection_async
-from ...config.models import EmbeddingBackend
+from ..layer_settings import MemorySettingsGetter, async_embeddings_enabled, configured_vectors
 from ...llm import ScenarioLLMPool
 from ..embedding.batch_worker import EMBEDDING_BATCH_SIZE, EMBEDDING_BATCH_WAIT_SECONDS
 from ..embedding.embedding_service import MemoryEmbeddingService
@@ -108,7 +108,7 @@ class L3SummaryStore(
         db_path: str = str(get_magi_home() / "data/memory/memory.db"),
         embedding_service: MemoryEmbeddingService | None = None,
         vector_index_factory: VectorIndexFactory | None = None,
-        memory_config_getter: Callable[[], Any] | None = None,
+        memory_config_getter: MemorySettingsGetter | None = None,
         vector_enabled: bool = True,
         async_embeddings: bool = True,
         enable_temporal_llm_summary: bool = True,
@@ -239,32 +239,13 @@ class L3SummaryStore(
             self._embedding_queue = asyncio.Queue(maxsize=self._embedding_queue.maxsize)
         self._embedding_active_count = 0
 
-    def _current_memory_config(self) -> Any | None:
-        if self._memory_config_getter is None:
-            return None
-        try:
-            return self._memory_config_getter()
-        except Exception as exc:
-            logger.debug("Failed to resolve current memory config: %s", exc)
-            return None
-
     def _vectors_enabled(self) -> bool:
-        if self._embedding_service is None:
-            return False
-        config = self._current_memory_config()
-        if config is None:
-            return self._default_vector_enabled
-        return bool(
-            config.embedding.backend == EmbeddingBackend.SQLITE_VEC
-            and config.l3.enabled
-            and config.l3.vectors_enabled
+        return self._embedding_service is not None and configured_vectors(
+            self._memory_config_getter, "l3", self._default_vector_enabled,
         )
 
     def _async_embeddings_enabled(self) -> bool:
-        config = self._current_memory_config()
-        if config is None:
-            return self._default_async_embeddings
-        return bool(config.async_embeddings)
+        return async_embeddings_enabled(self._memory_config_getter, self._default_async_embeddings)
 
     async def generate_temporal_summary(
         self,

@@ -1,37 +1,10 @@
 from __future__ import annotations
 
+from _shared.memory_embeddings import FakeEmbeddingService
 from _shared.memory_events import projected_event
 from _shared.memory_stores import build_l1_store
 
 import pytest
-
-
-class FakeEmbeddingService:
-    async def embed_text(self, text: str):
-        from magi.memory.embedding.embedding_service import EmbeddingResult
-
-        if text in {"opaque-request-alpha", "opaque-request-beta", "opaque-request-gamma"}:
-            vector = {
-                "opaque-request-alpha": [1.0, 0.0, 0.0, 0.0],
-                "opaque-request-beta": [0.0, 1.0, 0.0, 0.0],
-                "opaque-request-gamma": [1.0, 0.0, 1.0, 0.0],
-            }[text]
-            return EmbeddingResult(model_name="test-embedding", dimension=4, vector=vector)
-        lowered = text.lower()
-        vector = [0.0, 0.0, 0.0, 0.0]
-        if "stress" in lowered:
-            vector[0] = 1.0
-        if "calm" in lowered:
-            vector[1] = 1.0
-        if "browser" in lowered:
-            vector[2] = 1.0
-        if not any(vector):
-            vector[3] = 1.0
-        return EmbeddingResult(model_name="test-embedding", dimension=4, vector=vector)
-
-    def result_for_index(self, result, *, text_builder_version: str):
-        # Mirror MemoryEmbeddingService.result_for_index; identity is enough.
-        return result
 
 
 @pytest.mark.asyncio

@@ -10,7 +10,7 @@ import pytest
 
 from magi.events.events import EventTypes
 from magi.memory.l2.embedding_worker import L2EmbeddingWorker
-from magi.memory.embedding.embedding_service import EmbeddingResult
+from magi.memory.embedding.embedding_service import EmbeddingProfile, EmbeddingResult
 from magi.memory.l3.models import L3Candidate
 from magi.memory.l3.summary_store import L3SummaryStore
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
@@ -18,6 +18,15 @@ from magi.memory.operation_barrier import AsyncOperationBarrier
 
 
 class _DeterministicEmbeddingService:
+    def profile_from_result(self, result: EmbeddingResult, *, text_builder_version: str) -> EmbeddingProfile:
+        return EmbeddingProfile(
+            profile_id=result.model_name, provider_name="test", model_name=result.model_name,
+            dimension=result.dimension, text_builder_version=text_builder_version,
+        )
+
+    async def get_active_profile(self, *, text_builder_version: str) -> EmbeddingProfile:
+        return self.profile_from_result(self._result(""), text_builder_version=text_builder_version)
+
     async def embed_text(self, text: str) -> EmbeddingResult:
         return self._result(text)
 

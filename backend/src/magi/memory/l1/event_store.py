@@ -9,6 +9,7 @@ from typing import Any, AsyncIterator, Callable
 
 from ..archives.vectors import RetainedVectorReader
 from ..embedding.batch_worker import EMBEDDING_BATCH_SIZE, EMBEDDING_BATCH_WAIT_SECONDS
+from ..layer_settings import MemorySettingsGetter
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..embedding.ports import VectorIndex, VectorIndexFactory
 from ..event_contracts import MemoryEvent
@@ -54,7 +55,7 @@ class L1EventStore(
         retained_vectors: RetainedVectorReader | None = None,
         embedding_service: MemoryEmbeddingService | None = None,
         vector_index_factory: VectorIndexFactory,
-        memory_config_getter: Callable[[], Any] | None = None,
+        memory_config_getter: MemorySettingsGetter | None = None,
         vector_enabled: bool = True,
         async_embeddings: bool = True,
         embedding_worker_count: int = DEFAULT_EMBEDDING_WORKER_COUNT,

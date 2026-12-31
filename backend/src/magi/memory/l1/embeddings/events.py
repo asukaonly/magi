@@ -237,9 +237,9 @@ class L1EventEmbeddingMixin(
         host = cast(L1EventEmbeddingHostProtocol, self)
         profile = None
         if any(e.event_id not in by_event and self._embedding_eligible(e) for e in eligible_events):
-            getter = getattr(host._embedding_service, "get_active_profile", None)
-            if host._vectors_enabled() and callable(getter):
-                profile = await getter(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+            service = host._embedding_service
+            if service is not None and host._vectors_enabled():
+                profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
         for event in eligible_events:
             result = by_event.get(event.event_id)
             if result is None:

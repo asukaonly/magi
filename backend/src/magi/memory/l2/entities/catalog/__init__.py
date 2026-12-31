@@ -8,11 +8,12 @@ import logging
 import time
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 import aiosqlite
 
 from .....core.sqlite import sqlite_connection_async
+from ....layer_settings import MemorySettingsGetter
 from ....embedding.embedding_service import MemoryEmbeddingService
 from ....embedding.ports import VectorIndex, VectorIndexFactory
 from ....embedding.sqlite_factory import SqliteVectorIndexFactory
@@ -76,7 +77,7 @@ class L2EntityCatalog(
         db_path: str = str(get_magi_home() / "data/memory/memory.db"),
         embedding_service: MemoryEmbeddingService | None = None,
         vector_index_factory: VectorIndexFactory | None = None,
-        memory_config_getter: Callable[[], Any] | None = None,
+        memory_config_getter: MemorySettingsGetter | None = None,
         vector_enabled: bool = True,
     ) -> None:
         self.db_path = str(Path(db_path).expanduser())
