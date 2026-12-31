@@ -2,24 +2,33 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import aiosqlite
 
-from ...core.logger import get_logger
 from ...core.sqlite import sqlite_connection_async
 from ..embedding.chunking import ChunkedText
 from ..embedding.embedding_service import MemoryEmbeddingService
-from ..embedding.ports import VectorIndex
-from ..embedding.embedding_pipeline import EmbeddingPipelineItem, MemoryEmbeddingPipeline
+from ..embedding.ports import EmbeddingRebuildIdentityChangedError, VectorIndex
+from ..embedding.sqlite_visibility import sqlite_entity_visibility
+from ..embedding.embedding_pipeline import EmbeddingPipelineItem, MemoryEmbeddingPipeline, verify_active_rebuild_profile
 from ..embedding.embedding_text_builders import (
     L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
     build_l2_edge_embedding_text,
 )
 from .embedding_evidence import edge_evidence
 
-logger = get_logger(__name__)
 _MAX_SQL_IN_PARAMS = 900
+_EDGE_SELECT = """
+    SELECT kg.rowid AS edge_rowid, kg.triple_id, kg.subject_id, kg.predicate, kg.object_id,
+           kg.evidence_text, kg.natural_summary, kg.status, kg.updated_at,
+           kg.embedding_status, kg.embedding_profile_id, kg.last_embedded_at,
+           sc.canonical_name AS subject_name, oc.canonical_name AS object_name
+    FROM knowledge_graph kg
+    LEFT JOIN entity_catalog sc ON sc.entity_id = kg.subject_id
+    LEFT JOIN entity_catalog oc ON oc.entity_id = kg.object_id
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,28 +56,73 @@ class EdgeEmbeddingDrainer:
         self,
         *,
         db_path: str,
-        embedding_service: MemoryEmbeddingService | None,
-        edge_vector_index: VectorIndex | None,
+        embedding_service: MemoryEmbeddingService,
+        edge_vector_index: VectorIndex,
+        enabled: Callable[[], bool],
     ) -> None:
         self._db_path = db_path
+        self._enabled = enabled
         self._embedding_service = embedding_service
         self._edge_vector_index = edge_vector_index
 
-    async def drain_once(self, *, batch_limit: int = 200, raise_on_error: bool = False) -> int:
+    async def drain_once(self, *, batch_limit: int = 200) -> int:
         """Embed one batch of pending edges. Returns the number of edges embedded."""
+        if not self._enabled():
+            return 0
         rows = await self._fetch_pending_edges(batch_limit=batch_limit)
-        if not rows:
-            return 0
+        return await self._embed_rows_if_current(rows)
 
-        try:
-            return await self.embed_rows_if_current(rows)
-        except Exception as exc:
-            if raise_on_error:
-                raise
-            logger.warning("Failed to embed pending edges: %s", exc)
+    async def rebuild_embeddings(
+        self,
+        *,
+        batch_size: int = 100,
+        progress_callback: Callable[[int], Awaitable[None]] | None = None,
+    ) -> int:
+        """Process the active edges present at the start of the rebuild."""
+        if not self._enabled():
             return 0
+        processed = last_rowid = 0
+        async with self._edge_vector_index.rebuild_session():
+            async with sqlite_connection_async(self._db_path) as db:
+                [row] = await db.execute_fetchall(
+                    "SELECT COALESCE(MAX(rowid), 0) FROM knowledge_graph WHERE status = 'active'"
+                )
+            high_water = int(row[0])
+            while last_rowid < high_water:
+                async with sqlite_connection_async(self._db_path) as db:
+                    db.row_factory = aiosqlite.Row
+                    rows = list(await db.execute_fetchall(
+                        _EDGE_SELECT + " WHERE kg.status = 'active' AND kg.rowid > ? AND kg.rowid <= ?"
+                        " ORDER BY kg.rowid ASC LIMIT ?",
+                        (last_rowid, high_water, max(1, batch_size)),
+                    ))
+                if not rows:
+                    break
+                last_rowid = int(rows[-1]["edge_rowid"])
+                self._check_rebuild_policy()
+                await self._embed_rows_if_current(rows)
+                processed += len(rows)
+                if progress_callback is not None:
+                    await progress_callback(processed)
+            self._check_rebuild_policy()
+            await self._edge_vector_index.prune_orphans(
+                valid_entity_ids=sqlite_entity_visibility(
+                    self._db_path, "SELECT triple_id AS entity_id FROM knowledge_graph WHERE status = 'active'",
+                ),
+                mutation_guard_factory=self._edge_vector_index.source_write_guard,
+            )
+            await verify_active_rebuild_profile(
+                embedding_service=self._embedding_service,
+                vector_index=self._edge_vector_index,
+                text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
+            )
+        return processed
 
-    async def embed_rows_if_current(self, rows: list[aiosqlite.Row]) -> int:
+    def _check_rebuild_policy(self) -> None:
+        if not self._enabled():
+            raise EmbeddingRebuildIdentityChangedError("L2 vector indexing disabled during rebuild")
+
+    async def _embed_rows_if_current(self, rows: list[aiosqlite.Row]) -> int:
         """Embed source rows that still match their canonical database state."""
 
         items = self._build_pipeline_items(rows)
@@ -81,15 +135,7 @@ class EdgeEmbeddingDrainer:
         async with sqlite_connection_async(self._db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                "SELECT kg.triple_id, kg.subject_id, kg.predicate, kg.object_id, "
-                "kg.evidence_text, kg.natural_summary, "
-                "kg.status, kg.updated_at, kg.embedding_status, "
-                "kg.embedding_profile_id, kg.last_embedded_at, "
-                "sc.canonical_name AS subject_name, oc.canonical_name AS object_name "
-                "FROM knowledge_graph kg "
-                "LEFT JOIN entity_catalog sc ON sc.entity_id = kg.subject_id "
-                "LEFT JOIN entity_catalog oc ON oc.entity_id = kg.object_id "
-                "WHERE kg.embedding_status = 'pending' AND kg.status = 'active' "
+                _EDGE_SELECT + " WHERE kg.embedding_status = 'pending' AND kg.status = 'active' "
                 "ORDER BY kg.updated_at DESC LIMIT ?",
                 (batch_limit,),
             ) as cur:
@@ -162,8 +208,6 @@ class EdgeEmbeddingDrainer:
         )
 
     async def _upsert_pending_edges(self, items: list[EmbeddingPipelineItem]) -> int:
-        if self._embedding_service is None or self._edge_vector_index is None:
-            return 0
         expected = {item.parent_id: item.payload for item in items}
 
         async def evidence(ids: list[str]) -> dict[str, list[str]]:
@@ -179,17 +223,20 @@ class EdgeEmbeddingDrainer:
         )
 
         results = await pipeline.prepare_items(items)
-        if pipeline.policy_skips:
-            async with self._edge_vector_index.source_write_guard():
+        async with self._edge_vector_index.source_write_guard():
+            if self._edge_vector_index.in_rebuild_session():
+                self._check_rebuild_policy()
+            elif not self._enabled():
+                return 0
+            if pipeline.policy_skips:
                 skipped = await self._mark_edges_embedded(
                     [(item.payload, None, None) for item in items if item.parent_id in pipeline.policy_skips],
                     status="skipped",
                 )
                 for key in skipped:
                     await self._edge_vector_index.delete_entity(entity_id=key)
-        if not results:
-            return 0
-        async with self._edge_vector_index.source_write_guard():
+            if not results:
+                return 0
             current = await self._load_edge_snapshots([str(result.parent_id) for result in results])
             current_results = [
                 result
@@ -197,8 +244,6 @@ class EdgeEmbeddingDrainer:
                 if isinstance(result.payload, _EdgeEmbeddingSnapshot)
                 and current.get(result.parent_id) == result.payload
             ]
-            if not current_results:
-                return 0
             persisted = await pipeline.persist_results(current_results)
             state_updates: list[tuple[_EdgeEmbeddingSnapshot, str | None, float | None]] = [
                 (result.payload, result.profile.profile_id, result.embedded_at) for result in persisted
@@ -280,17 +325,7 @@ class EdgeEmbeddingDrainer:
                 chunk = triple_ids[start : start + _MAX_SQL_IN_PARAMS]
                 placeholders = ", ".join("?" for _ in chunk)
                 async with db.execute(
-                    f"""
-                    SELECT kg.triple_id, kg.subject_id, kg.predicate, kg.object_id,
-                           kg.evidence_text, kg.natural_summary, kg.status, kg.updated_at,
-                           kg.embedding_status, kg.embedding_profile_id, kg.last_embedded_at,
-                           sc.canonical_name AS subject_name,
-                           oc.canonical_name AS object_name
-                    FROM knowledge_graph AS kg
-                    LEFT JOIN entity_catalog AS sc ON sc.entity_id = kg.subject_id
-                    LEFT JOIN entity_catalog AS oc ON oc.entity_id = kg.object_id
-                    WHERE kg.triple_id IN ({placeholders})
-                    """,
+                    _EDGE_SELECT + f" WHERE kg.triple_id IN ({placeholders})",
                     tuple(chunk),
                 ) as cursor:
                     rows.extend(await cursor.fetchall())

@@ -12,7 +12,7 @@ logger = get_logger(__name__)
 
 
 class EmbeddingDrainer(Protocol):
-    async def drain_once(self, *, batch_limit: int, raise_on_error: bool) -> int: ...
+    async def drain_once(self, *, batch_limit: int) -> int: ...
 
 
 class L2EmbeddingWorker:
@@ -71,7 +71,7 @@ class L2EmbeddingWorker:
             self._pending.clear()
             try:
                 async with optional_operation_guard(self._operation_guard_factory):
-                    n = await self._drainer.drain_once(batch_limit=self._batch_limit, raise_on_error=True)
+                    n = await self._drainer.drain_once(batch_limit=self._batch_limit)
                 backoff = self._idle_interval
                 if n >= self._batch_limit:
                     continue  # likely more pending — drain again immediately

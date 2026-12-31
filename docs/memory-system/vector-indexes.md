@@ -202,6 +202,13 @@ An entity vector is a derived search index and does not gate a profile change
 or the corresponding receipt. Queries used for grounding and disambiguation
 remain on the read path.
 
+The L2 catalog owns the edge publisher used for background work, manual
+drains and rebuilds. It checks the same live policy as entity indexing. A
+disabled layer or unavailable configuration leaves work pending and permits
+deletion of retained vectors. Without an encoder there is no publication
+worker. Only the background worker handles retry delays. Manual drains
+propagate errors to their caller.
+
 With asynchronous embeddings enabled, catalog writes record `pending` in
 the source transaction. The partial index on pending entity IDs doubles as
 the recovery queue (`v77_entity_index`). Name, type, alias or attribution

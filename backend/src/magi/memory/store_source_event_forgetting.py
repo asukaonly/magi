@@ -455,18 +455,6 @@ class UnifiedSourceEventForgettingMixin:
             "archived_events_deleted": int(outcome.target_result.get("archived_l1_events", 0)),
         }
 
-    async def resume_pending_forget_operations(
-        self,
-        *,
-        force: bool = False,
-        fail_on_barrier_error: bool = False,
-    ) -> dict[str, int]:
-        async with self._clear_barrier.operation():
-            return await self._durable_forget_runner.recover_pending(
-                force=force,
-                fail_on_barrier_error=fail_on_barrier_error,
-            )
-
     async def _execute_durable_forget(
         self,
         selector: ForgetSelector,

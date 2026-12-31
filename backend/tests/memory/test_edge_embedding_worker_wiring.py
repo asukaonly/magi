@@ -3,17 +3,11 @@
 from __future__ import annotations
 
 from _shared.memory_stores import build_memory_store
+from _shared.memory_embeddings import FakeEmbeddingService
 
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
-
-
-def _make_embedding_service() -> MagicMock:
-    """Return a minimal mock embedding service."""
-    svc = MagicMock()
-    return svc
 
 
 @pytest.mark.asyncio
@@ -27,7 +21,7 @@ async def test_edge_embedding_worker_started_on_initialize(tmp_path: Path) -> No
         enable_l0=False,
         enable_l3=False,
         enable_l4=False,
-        embedding_service=_make_embedding_service(),
+        embedding_service=FakeEmbeddingService(),
         tuning=MemoryStoreTuning(
             enable_l1_vectors=False,
             enable_l2_vectors=True,
@@ -40,9 +34,6 @@ async def test_edge_embedding_worker_started_on_initialize(tmp_path: Path) -> No
 
     await store.initialize()
     try:
-        assert hasattr(
-            store, "_edge_embedding_worker"
-        ), "UnifiedMemoryStore must expose _edge_embedding_worker after initialize()"
         worker = store._edge_embedding_worker
         assert worker is not None
         assert worker._task is not None, "worker task must be running after initialize()"
@@ -56,7 +47,7 @@ async def test_edge_embedding_worker_started_on_initialize(tmp_path: Path) -> No
 
 @pytest.mark.asyncio
 async def test_edge_embedding_worker_not_started_without_embedding_service(tmp_path: Path) -> None:
-    """When embedding_service is None, _edge_embedding_worker is created but never started."""
+    """A store without an encoder can delete vectors but owns no publisher."""
     from magi.memory.unified_store import MemoryStoreTuning
 
     store = build_memory_store(
@@ -78,11 +69,10 @@ async def test_edge_embedding_worker_not_started_without_embedding_service(tmp_p
 
     await store.initialize()
     try:
-        # Worker attribute exists but task must not be running
-        assert hasattr(store, "_edge_embedding_worker")
-        worker = store._edge_embedding_worker
-        assert worker is not None
-        assert worker._task is None, "worker must not be started when embedding_service is None"
+        assert store._edge_embedding_worker is None
+        assert store.l2_entity_catalog.pending_edges is None
+        assert store.l2_entity_catalog.edge_vector_index is not None
+        assert await store.drain_l2_edge_embeddings() == 0
     finally:
         await store.shutdown()
 
@@ -109,6 +99,7 @@ async def test_edge_embedding_worker_uses_config_interval(
         enable_l0=False,
         enable_l3=False,
         enable_l4=False,
+        embedding_service=FakeEmbeddingService(),
         tuning=module._build_store_tuning(config),
     )
 

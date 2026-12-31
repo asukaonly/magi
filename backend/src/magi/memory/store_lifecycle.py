@@ -14,6 +14,8 @@ from magi_plugin_sdk.fs import remove_managed_file
 from ..core.sqlite import secure_compact_sqlite
 from .archives.ports import ArchiveWriter
 from .clear_generation import current_memory_clear_generation
+from .embedding.ports import VectorIndexFactory
+from .forgetting import DurableForgetRunner
 from .forgetting.redactions import repair_withdrawn_sources
 from .l2.embedding_worker import L2EmbeddingWorker
 from .l2.projection.entity_links import (
@@ -44,6 +46,8 @@ class UnifiedMemoryLifecycleMixin:
     """Initialize and shut down enabled L0-L4 stores."""
 
     memory_db_path: str
+    vector_indexes: VectorIndexFactory
+    _durable_forget_runner: DurableForgetRunner
     l1_db_path: str
     l0: Any
     l1: Any
@@ -52,7 +56,6 @@ class UnifiedMemoryLifecycleMixin:
     l2_pipeline: Any
     l3: Any
     l4: Any
-    _edge_embedding_drainer: Any
     _edge_embedding_worker: L2EmbeddingWorker | None
     _entity_embedding_worker: L2EmbeddingWorker | None = None
     _portrait_projection_scheduler: Any
@@ -69,6 +72,18 @@ class UnifiedMemoryLifecycleMixin:
     def _l2_embedding_workers(self) -> tuple[L2EmbeddingWorker, ...]:
         workers = (self._entity_embedding_worker, self._edge_embedding_worker)
         return tuple(worker for worker in workers if worker is not None)
+
+    async def resume_pending_forget_operations(
+        self,
+        *,
+        force: bool = False,
+        fail_on_barrier_error: bool = False,
+    ) -> dict[str, int]:
+        async with self._clear_barrier.operation():
+            return await self._durable_forget_runner.recover_pending(
+                force=force,
+                fail_on_barrier_error=fail_on_barrier_error,
+            )
 
     async def initialize(
         self,
@@ -112,11 +127,7 @@ class UnifiedMemoryLifecycleMixin:
             await self.l2_pipeline.start()
 
         # Recovery must finish before either index owner publishes new vectors.
-        if (
-            start_workers
-            and self.l2_entity_catalog is not None
-            and self.l2_entity_catalog.embedding_service is not None
-        ):
+        if start_workers:
             for worker in self._l2_embedding_workers():
                 await worker.start()
 

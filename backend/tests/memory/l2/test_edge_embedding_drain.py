@@ -84,6 +84,86 @@ async def _seed(store, object_id="person:jay"):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("switch", ["off", "disabled_layer", "disabled_vectors", "unavailable"])
+async def test_edge_drain_uses_the_live_l2_policy_and_resumes_without_recreating_store(tmp_path, switch):
+    from _shared.memory_stores import build_memory_store
+    from magi.config.memory_models import EmbeddingMode, MemorySettings
+
+    settings = MemorySettings()
+    settings.embedding.mode = EmbeddingMode.LOCAL
+    offline = False
+
+    def read_settings() -> MemorySettings:
+        if offline:
+            raise OSError("Configuration unavailable")
+        return settings
+
+    provider = _EmbeddingProvider()
+    store = build_memory_store(
+        persist_dir=str(tmp_path), embedding_service=provider, memory_config_getter=read_settings,
+        enable_l0=False, enable_l3=False, enable_l4=False,
+    )
+    await store.initialize(start_workers=False)
+    try:
+        await _seed(store.l2)
+        if switch == "off":
+            settings.embedding.mode = EmbeddingMode.OFF
+        elif switch == "disabled_layer":
+            settings.l2.enabled = False
+        elif switch == "disabled_vectors":
+            settings.l2.vectors_enabled = False
+        else:
+            offline = True
+        assert await store.drain_l2_edge_embeddings() == 0
+        assert await store.l2_entity_catalog.pending_edges.rebuild_embeddings() == 0
+        assert provider.calls == []
+        assert await store.get_l2_edge_embedding_backlog() == {"pending": 1}
+
+        offline = False
+        settings.embedding.mode = EmbeddingMode.LOCAL
+        settings.l2.enabled = settings.l2.vectors_enabled = True
+        assert await store.drain_l2_edge_embeddings() == 1
+        assert len(provider.calls) == 1
+        assert await store.get_l2_edge_embedding_backlog() == {"pending": 0}
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rebuild", [False, True])
+async def test_disabling_edges_during_encoding_blocks_publication(l2_store_with_schema, rebuild):
+    from magi.memory.embedding.ports import EmbeddingRebuildIdentityChangedError
+
+    store = l2_store_with_schema
+    triple_id = await _seed(store)
+    index = _index(store.db_path)
+    enabled = True
+
+    class SwitchingEncoder(_EmbeddingProvider):
+        async def _embed_texts_local(self, texts):
+            nonlocal enabled
+            result = await super()._embed_texts_local(texts)
+            enabled = False
+            return result
+
+    drainer = EdgeEmbeddingDrainer(
+        db_path=store.db_path, embedding_service=SwitchingEncoder(),
+        edge_vector_index=index, enabled=lambda: enabled,
+    )
+    try:
+        if rebuild:
+            with pytest.raises(EmbeddingRebuildIdentityChangedError):
+                await drainer.rebuild_embeddings()
+        else:
+            assert await drainer.drain_once() == 0
+        assert not enabled
+        assert await index.get_vectors(entity_ids=[triple_id]) == {}
+        assert [row["triple_id"] for row in await store.get_pending_edge_embeddings(limit=10)] == [triple_id]
+    finally:
+        await index.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("worker_mode", [False, True])
 async def test_drainer_persists_exact_vector_profile_and_finishes_worker(
     l2_store_with_schema, worker_mode
@@ -93,13 +173,14 @@ async def test_drainer_persists_exact_vector_profile_and_finishes_worker(
     provider = _EmbeddingProvider()
     index = _index(store.db_path)
     drainer = EdgeEmbeddingDrainer(
+        enabled=lambda: True,
         db_path=store.db_path, embedding_service=provider, edge_vector_index=index
     )
     completed = asyncio.Event()
 
     class ObservedDrain:
-        async def drain_once(self, *, batch_limit: int, raise_on_error: bool) -> int:
-            count = await drainer.drain_once(batch_limit=batch_limit, raise_on_error=raise_on_error)
+        async def drain_once(self, *, batch_limit: int) -> int:
+            count = await drainer.drain_once(batch_limit=batch_limit)
             completed.set()
             return count
 
@@ -160,35 +241,24 @@ async def test_drainer_persists_exact_vector_profile_and_finishes_worker(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "seed,has_service,has_index", [(False, True, True), (True, False, True), (True, True, False)]
-)
-async def test_empty_work_or_missing_dependency_does_not_call_provider(
-    l2_store_with_schema, seed, has_service, has_index
-):
+async def test_empty_work_does_not_call_provider(l2_store_with_schema):
     store = l2_store_with_schema
-    triple_id = await _seed(store) if seed else None
     provider = _EmbeddingProvider()
     index = _index(store.db_path)
     try:
         drainer = EdgeEmbeddingDrainer(
-            db_path=store.db_path,
-            embedding_service=provider if has_service else None,
-            edge_vector_index=index if has_index else None,
+            enabled=lambda: True,
+            db_path=store.db_path, embedding_service=provider, edge_vector_index=index
         )
         assert await drainer.drain_once() == 0
         assert provider.calls == []
-        assert [row["triple_id"] for row in await store.get_pending_edge_embeddings(limit=10)] == (
-            [triple_id] if seed else []
-        )
-        assert await index.get_vectors(entity_ids=[triple_id] if seed else ["missing"]) == {}
     finally:
         await index.close()
 
 
 @pytest.mark.asyncio
 async def test_failed_provider_keeps_pending_edge_and_writes_no_vector(
-    l2_store_with_schema, caplog
+    l2_store_with_schema,
 ):
     store = l2_store_with_schema
     triple_id = await _seed(store)
@@ -197,13 +267,12 @@ async def test_failed_provider_keeps_pending_edge_and_writes_no_vector(
     index = _index(store.db_path)
     try:
         drainer = EdgeEmbeddingDrainer(
+            enabled=lambda: True,
             db_path=store.db_path, embedding_service=provider, edge_vector_index=index
         )
-        assert await drainer.drain_once() == 0
-        assert provider.calls == [["user:u LIKES person:jay\nA music preference\nu likes jay"]]
-        assert "fixture provider failed" in caplog.text
         with pytest.raises(RuntimeError, match="fixture provider failed"):
-            await drainer.drain_once(raise_on_error=True)
+            await drainer.drain_once()
+        assert len(provider.calls) == 1
         assert [row["triple_id"] for row in await store.get_pending_edge_embeddings(limit=10)] == [
             triple_id
         ]

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Literal, Mapping, Optional
 
 from magi.identity.defaults import CANONICAL_LOCAL_USER
 
 from ..core.sqlite import sqlite_connection_async
+
+if TYPE_CHECKING:
+    from .l2.entities.catalog import L2EntityCatalog
+    from .l2.pipeline.runtime import L2Pipeline
+    from .l2.store import L2CognitionStore
 
 _CANONICAL_SELF_ENTITY_ID = f"user:{CANONICAL_LOCAL_USER}"
 
@@ -21,9 +26,9 @@ def _canonicalize_user_entity_ref(value: Any) -> str:
 class UnifiedMemoryL2OperationsMixin:
     """Coordinate pending projections, failure recovery, and graph writes."""
 
-    l2: Any
-    l2_pipeline: Any
-    _edge_embedding_drainer: Any
+    l2: L2CognitionStore | None
+    l2_pipeline: L2Pipeline | None
+    l2_entity_catalog: L2EntityCatalog | None
 
     async def retry_failed_l2_extractions(
         self, *, limit: int = 100, event_ids: list[str] | None = None
@@ -61,13 +66,13 @@ class UnifiedMemoryL2OperationsMixin:
     ) -> int:
         """Synchronously embed pending L2 knowledge-graph edges."""
         async with self.memory_operation_guard():  # type: ignore[attr-defined]
-            drainer = getattr(self, "_edge_embedding_drainer", None)
-            if drainer is None:
+            if self.l2_entity_catalog is None or self.l2_entity_catalog.pending_edges is None:
                 return 0
+            drainer = self.l2_entity_catalog.pending_edges
             total = 0
             normalized_limit = max(1, int(batch_limit))
             for _ in range(max(1, int(max_batches))):
-                count = int(await drainer.drain_once(batch_limit=normalized_limit) or 0)
+                count = await drainer.drain_once(batch_limit=normalized_limit)
                 total += count
                 if count < normalized_limit:
                     break

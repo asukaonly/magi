@@ -71,7 +71,7 @@ class PendingEntityEmbeddings:
             ) as cursor:
                 return [str(row[0]) for row in await cursor.fetchall()]
 
-    async def drain_once(self, *, batch_limit: int, raise_on_error: bool = True) -> int:
+    async def drain_once(self, *, batch_limit: int) -> int:
         """Visit a full page even if some rows are rejected or temporarily unavailable."""
         if not self._enabled():
             return 0
@@ -79,12 +79,7 @@ class PendingEntityEmbeddings:
             ids = await self._page(self._after, batch_limit)
             self._after = ids[-1] if len(ids) == batch_limit else ""
             if ids:
-                try:
-                    await self._publish(ids)
-                except Exception:
-                    if raise_on_error:
-                        raise
-                    return 0
+                await self._publish(ids)
             return len(ids)
 
     async def catch_up(self) -> bool:

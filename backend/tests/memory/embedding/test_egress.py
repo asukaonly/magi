@@ -17,7 +17,6 @@ from magi.config.memory_models import EmbeddingMode, MemorySettings, PrivacyFilt
 from magi.events.events import EventTypes
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
 from magi.memory.embedding.sqlite_vec_index import SqliteVecIndex
-from magi.memory.embedding.vector_admin import rebuild_l2_edge_embeddings
 from magi.memory.l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.store import L2CognitionStore
@@ -213,14 +212,12 @@ async def test_l2_alias_and_edge_provenance_checked_for_remote_vectors(tmp_path,
                 "UPDATE knowledge_graph SET evidence_event_ids = ? WHERE evidence_text = ?",
                 ('["public"]', "hidden"),
             )
-        drainer = EdgeEmbeddingDrainer(db_path=path, embedding_service=service, edge_vector_index=index)
-        assert await drainer.drain_once(raise_on_error=True) == 1
+        drainer = EdgeEmbeddingDrainer(enabled=lambda: True, db_path=path, embedding_service=service, edge_vector_index=index)
+        assert await drainer.drain_once() == 1
         assert len(adapter.received) == 1 and "allowed" in adapter.received[0]
         assert await store.get_pending_edge_embeddings(limit=10) == []
         adapter.received.clear()
-        assert await rebuild_l2_edge_embeddings(
-            db_path=path, embedding_service=service, vector_index=index,
-        ) == 2
+        assert await drainer.rebuild_embeddings() == 2
         assert len(adapter.received) == 1 and "allowed" in adapter.received[0]
         with sqlite3.connect(path) as db:
             assert db.execute("SELECT embedding_status FROM entity_catalog WHERE entity_id=?", (entity_id,)).fetchone() == ("skipped",)

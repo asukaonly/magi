@@ -116,6 +116,7 @@ async def _seed_and_embed_edge(
         )
         await db.commit()
     drainer = EdgeEmbeddingDrainer(
+        enabled=lambda: True,
         db_path=store.db_path,
         embedding_service=_StubEmbeddingProvider(),
         edge_vector_index=index,
@@ -188,6 +189,7 @@ async def test_relationship_correction_apply_and_revert_clean_edge_vectors(l2_st
 
         # Embed the replacement edge, then revert the correction.
         drainer = EdgeEmbeddingDrainer(
+            enabled=lambda: True,
             db_path=store.db_path,
             embedding_service=_StubEmbeddingProvider(),
             edge_vector_index=index,

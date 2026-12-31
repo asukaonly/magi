@@ -239,10 +239,10 @@ async def test_rebuild_l2_edge_embeddings_marks_active_edges_ready(tmp_path) -> 
     index = _RecordingVectorIndex()
     service = _RecordingEmbeddingService()
 
-    count = await vector_admin.rebuild_l2_edge_embeddings(
-        db_path=str(db_path),
-        embedding_service=service,
-        vector_index=index,
+    count = await EdgeEmbeddingDrainer(
+        enabled=lambda: True,
+        db_path=str(db_path), embedding_service=service, edge_vector_index=index,
+    ).rebuild_embeddings(
         batch_size=1,
         progress_callback=lambda processed: _append_progress(progress, processed),
     )
@@ -280,10 +280,10 @@ async def test_rebuild_l2_edges_does_not_overwrite_a_newer_normal_embedding(tmp_
     service = _ControlledEdgeEmbeddingService()
     index = _StatefulVectorIndex()
     rebuild_task = asyncio.create_task(
-        vector_admin.rebuild_l2_edge_embeddings(
-            db_path=str(db_path),
-            embedding_service=service,
-            vector_index=index,
+        EdgeEmbeddingDrainer(
+            enabled=lambda: True,
+            db_path=str(db_path), embedding_service=service, edge_vector_index=index,
+        ).rebuild_embeddings(
             batch_size=1,
         )
     )
@@ -301,6 +301,7 @@ async def test_rebuild_l2_edges_does_not_overwrite_a_newer_normal_embedding(tmp_
             db.commit()
 
         drainer = EdgeEmbeddingDrainer(
+            enabled=lambda: True,
             db_path=str(db_path),
             embedding_service=service,
             edge_vector_index=index,
@@ -366,10 +367,10 @@ async def test_rebuild_l2_edges_keyset_does_not_skip_after_first_edge_retires(tm
 
     index = _RecordingVectorIndex()
     service = _RecordingEmbeddingService()
-    count = await vector_admin.rebuild_l2_edge_embeddings(
-        db_path=str(db_path),
-        embedding_service=service,
-        vector_index=index,
+    count = await EdgeEmbeddingDrainer(
+        enabled=lambda: True,
+        db_path=str(db_path), embedding_service=service, edge_vector_index=index,
+    ).rebuild_embeddings(
         batch_size=1,
         progress_callback=retire_first_edge,
     )

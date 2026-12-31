@@ -41,6 +41,7 @@ from ..identity_repository import (
     source_key_hash,
 )
 from ...batch_models import L2ProjectionLease
+from ...edge_embedding_drain import EdgeEmbeddingDrainer
 from ...projection.fencing import (
     assert_current_projection_attempt,
     normalize_projection_leases,
@@ -93,6 +94,10 @@ class L2EntityCatalog(
         self.pending_embeddings = PendingEntityEmbeddings(
             db_path=self.db_path, enabled=self._vectors_enabled, publish=self._publish_pending_entities,
         )
+        self.pending_edges = EdgeEmbeddingDrainer(
+            db_path=self.db_path, embedding_service=embedding_service,
+            edge_vector_index=self._edge_vector_index, enabled=self._vectors_enabled,
+        ) if embedding_service is not None else None
         self._initialized = False
 
     @property

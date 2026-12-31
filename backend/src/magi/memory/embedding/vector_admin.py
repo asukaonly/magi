@@ -17,12 +17,9 @@ from ...core.sqlite import sqlite_connection_async
 from ...utils.runtime import get_runtime_paths
 from ..l1.embeddings.common import EMBEDDING_TEXT_BUILDER_VERSION as L1_TEXT_BUILDER_VERSION
 from ..l2.entities.catalog.embeddings import EMBEDDING_TEXT_BUILDER_VERSION as L2_ENTITY_TEXT_BUILDER_VERSION
-from ..l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from ..l3.embeddings.summaries import EMBEDDING_TEXT_BUILDER_VERSION as L3_TEXT_BUILDER_VERSION
 from ..l4.source_event_governance import workflow_predicate
 from ..l4.storage.schema import EMBEDDING_TEXT_BUILDER_VERSION as L4_TEXT_BUILDER_VERSION
-from .sqlite_visibility import sqlite_entity_visibility
-from .embedding_pipeline import verify_active_rebuild_profile
 from .embedding_text_builders import L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION
 from .local_embedding_identity import LocalEmbeddingFingerprint, compute_local_embedding_model_fingerprint
 
@@ -791,92 +788,6 @@ class EmbeddingRebuildManager:
             await db.commit()
 
 
-async def rebuild_l2_edge_embeddings(
-    *,
-    db_path: str,
-    embedding_service: Any,
-    vector_index: Any,
-    batch_size: int = 100,
-    progress_callback: Callable[[int], Awaitable[None]] | None = None,
-) -> int:
-    """Rebuild active L2 knowledge-graph edge embeddings."""
-
-    if embedding_service is None or vector_index is None:
-        return 0
-    normalized_batch_size = max(1, int(batch_size))
-    drainer = EdgeEmbeddingDrainer(
-        db_path=db_path,
-        embedding_service=embedding_service,
-        edge_vector_index=vector_index,
-    )
-    processed = 0
-    last_rowid = 0
-    async with vector_index.rebuild_session():
-        high_water_rowid = await _l2_edge_rebuild_high_water(db_path)
-        while last_rowid < high_water_rowid:
-            rows = await _fetch_l2_edge_embedding_rows(
-                db_path=db_path,
-                batch_size=normalized_batch_size,
-                after_rowid=last_rowid,
-                high_water_rowid=high_water_rowid,
-            )
-            if not rows:
-                break
-
-            last_rowid = int(rows[-1]["rebuild_rowid"])
-            await drainer.embed_rows_if_current(rows)
-            processed += len(rows)
-            if progress_callback is not None:
-                await progress_callback(processed)
-        await vector_index.prune_orphans(
-            valid_entity_ids=sqlite_entity_visibility(db_path, "SELECT triple_id AS entity_id FROM knowledge_graph WHERE status = 'active'"),
-            mutation_guard_factory=vector_index.source_write_guard,
-        )
-        await verify_active_rebuild_profile(
-            embedding_service=embedding_service,
-            vector_index=vector_index,
-            text_builder_version=L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
-        )
-    return processed
-
-
-async def _l2_edge_rebuild_high_water(db_path: str) -> int:
-    async with sqlite_connection_async(db_path) as db:
-        async with db.execute(
-            "SELECT COALESCE(MAX(rowid), 0) FROM knowledge_graph WHERE status = 'active'"
-        ) as cursor:
-            row = await cursor.fetchone()
-    return int(row[0] or 0) if row else 0
-
-
-async def _fetch_l2_edge_embedding_rows(
-    *,
-    db_path: str,
-    batch_size: int,
-    after_rowid: int,
-    high_water_rowid: int,
-) -> list[aiosqlite.Row]:
-    async with sqlite_connection_async(db_path) as db:
-        db.row_factory = aiosqlite.Row
-        async with db.execute(
-            """
-            SELECT kg.rowid AS rebuild_rowid, kg.triple_id,
-                kg.subject_id, kg.predicate, kg.object_id,
-                kg.evidence_text, kg.natural_summary, kg.status, kg.updated_at,
-                kg.embedding_status, kg.embedding_profile_id, kg.last_embedded_at,
-                sc.canonical_name AS subject_name, oc.canonical_name AS object_name
-            FROM knowledge_graph kg
-            LEFT JOIN entity_catalog sc ON sc.entity_id = kg.subject_id
-            LEFT JOIN entity_catalog oc ON oc.entity_id = kg.object_id
-            WHERE kg.status = 'active' AND kg.rowid > ? AND kg.rowid <= ?
-            ORDER BY kg.rowid ASC
-            LIMIT ?
-            """,
-            (after_rowid, high_water_rowid, batch_size),
-        ) as cursor:
-            return list(await cursor.fetchall())
-
-
 async def _run_rebuild_layer(
     unified_memory: Any,
     layer: str,
@@ -898,18 +809,10 @@ async def _run_rebuild_layer(
             else 0
         )
     if layer == "l2_edges":
-        catalog = getattr(unified_memory, "l2_entity_catalog", None)
-        l2_store = getattr(unified_memory, "l2", None)
-        if catalog is None or l2_store is None:
+        catalog = unified_memory.l2_entity_catalog
+        if catalog is None or catalog.pending_edges is None:
             return 0
-        return int(
-            await rebuild_l2_edge_embeddings(
-                db_path=str(l2_store.db_path),
-                embedding_service=catalog.embedding_service,
-                vector_index=catalog.edge_vector_index,
-                progress_callback=progress_callback,
-            )
-        )
+        return int(await catalog.pending_edges.rebuild_embeddings(progress_callback=progress_callback))
     if layer == "l3":
         store = getattr(unified_memory, "l3", None)
         return (
@@ -1296,5 +1199,4 @@ __all__ = [
     "collect_vector_rebuild_source_counts",
     "collect_vector_ready_counts",
     "get_embedding_rebuild_manager",
-    "rebuild_l2_edge_embeddings",
 ]

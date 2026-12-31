@@ -21,7 +21,6 @@ from .l0.working_memory import L0WorkingMemoryStore
 from .l1.event_store import L1EventStore
 from .l1.ports import MemoryEventRepository
 from .storage_usage import MemoryStorageUsage
-from .l2.edge_embedding_drain import EdgeEmbeddingDrainer
 from .l2.embedding_worker import L2EmbeddingWorker
 from .l2.entities.catalog import L2EntityCatalog
 from .l2.extraction_profiles import ExtractionProfileProvider
@@ -215,8 +214,6 @@ class UnifiedMemoryStore(
         if enabled_layers.l2:
             self._build_l2_stack(context)
 
-        self._build_edge_embedding_worker(context)
-
         if enabled_layers.l3:
             self.l3 = self._build_l3_store(context, l1_store=self.l1)
         if enabled_layers.l4:
@@ -292,6 +289,8 @@ class UnifiedMemoryStore(
         self.l1: Optional[L1EventStore] = None
         self.l2: Optional[L2CognitionStore] = None
         self.l2_entity_catalog: Optional[L2EntityCatalog] = None
+        self._edge_embedding_worker: L2EmbeddingWorker | None = None
+        self._entity_embedding_worker: L2EmbeddingWorker | None = None
         self.l2_promotion_counter: Optional[L2PromotionCounter] = None
         self.l2_llm_service: Optional[L2LLMService] = None
         self.l2_pipeline: Optional[L2Pipeline] = None
@@ -348,8 +347,14 @@ class UnifiedMemoryStore(
             memory_config_getter=context.memory_config_getter,
             vector_enabled=context.tuning.enable_l2_vectors,
         )
-        if context.tuning.async_embeddings:
-            self._entity_embedding_worker = self.l2_entity_catalog.pending_embeddings.worker
+        if self.l2_entity_catalog.pending_edges is not None:
+            self._edge_embedding_worker = L2EmbeddingWorker(
+                drainer=self.l2_entity_catalog.pending_edges,
+                idle_interval_seconds=context.tuning.edge_embedding_drain_interval_seconds,
+                pending_event=self.l2.edge_embedding_changed,
+            )
+            if context.tuning.async_embeddings:
+                self._entity_embedding_worker = self.l2_entity_catalog.pending_embeddings.worker
         self.l2.set_edge_vector_index(self.l2_entity_catalog.edge_vector_index)
         self.l2_promotion_counter = L2PromotionCounter(db_path=context.paths.shared_memory_db_path)
         self.l2_llm_service = L2LLMService(context.scenario_llm_pool)
@@ -378,28 +383,6 @@ class UnifiedMemoryStore(
             l1_store=self.l1,
             l2_store=self.l2,
             config_getter=memory_config_getter,
-        )
-
-    def _build_edge_embedding_worker(self, context: _MemoryStoreBuildContext) -> None:
-        # The worker is always constructed so stop() is safe during shutdown,
-        # but initialize() starts it only when an embedding service is present.
-        self._edge_embedding_drainer = EdgeEmbeddingDrainer(
-            db_path=context.paths.shared_memory_db_path,
-            embedding_service=(
-                self.l2_entity_catalog.embedding_service
-                if self.l2_entity_catalog is not None
-                else None
-            ),
-            edge_vector_index=(
-                self.l2_entity_catalog.edge_vector_index
-                if self.l2_entity_catalog is not None
-                else None
-            ),
-        )
-        self._edge_embedding_worker = L2EmbeddingWorker(
-            drainer=self._edge_embedding_drainer,
-            idle_interval_seconds=context.tuning.edge_embedding_drain_interval_seconds,
-            pending_event=self.l2.edge_embedding_changed if self.l2 is not None else None,
         )
 
     @staticmethod
