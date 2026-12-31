@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ..action_receipts import action_coverage, observed_file_reads
+from ..action_receipts import observed_file_reads
 from ....core.logger import get_logger
 from ..context_fingerprint import (
     context_source_refs,
@@ -200,18 +200,13 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "uncertain"
         elif outcome.status in {"detached", "suspended"}:
             outcome.delivery_status = "pending"
-        elif outcome.delivery_status != "none" and (coverage := (
-            state.final_actions or action_coverage(state.instructions, state.tool_evidence)
-        )).missing:
-            outcome.delivery_status = "partial" if coverage.verified else "none"
-        elif outcome.status == "completed" and not state.stop_reason:
-            outcome.delivery_status = "completed"
-        elif outcome.delivery_status != "none" and (
-            any(item.success for item in state.tool_evidence) or (outcome.status == "completed" and outcome.content.strip())
-        ):
-            outcome.delivery_status = "partial"
-        else:
-            outcome.delivery_status = "none"
+        elif outcome.delivery_status == "unknown":
+            if outcome.status == "completed" and not state.stop_reason:
+                outcome.delivery_status = "completed"
+            elif outcome.effects.applied or (outcome.status == "completed" and outcome.content.strip()):
+                outcome.delivery_status = "partial"
+            else:
+                outcome.delivery_status = "none"
         if outcome.succeeded and state.execution_preset.startswith("child_"):
             outcome.observed_reads = observed_file_reads(state.tool_evidence)
         events = state.journal.events if state.journal else ()

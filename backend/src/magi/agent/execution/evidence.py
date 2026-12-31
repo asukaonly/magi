@@ -10,9 +10,10 @@ import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from typing import Any
-from uuid import uuid4
 
 from magi_plugin_sdk.file_validation import is_plain_document
+
+from magi.control.run_plan import new_run_reference
 
 from .action_binding import ActionReceipt
 from .contracts import EvidenceRef
@@ -40,11 +41,11 @@ class ToolExecutionEvidence:
     result: Any = None
     tool_call_id: str | None = None
     created_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
-    evidence_id: str = field(default_factory=lambda: uuid4().hex)
+    evidence_id: str = field(default_factory=lambda: new_run_reference("obs"))
     action_receipts: tuple[ActionReceipt, ...] = ()
     released_records: tuple[str, ...] = ()
     instruction_version: int = 0
-    action_goal_ids: tuple[str, ...] | None = None
+    operation_ref: str | None = None
     effect_state: ToolEffectState | None = None
 
     @property
@@ -99,7 +100,7 @@ class ToolExecutionEvidence:
             "action_receipts": [asdict(receipt) for receipt in self.action_receipts],
             "released_records": self.released_records,
             "instruction_version": self.instruction_version,
-            "action_goal_ids": self.action_goal_ids,
+            "operation_ref": self.operation_ref,
             "effect_state": self.effect_state.value if self.effect_state is not None else None,
         }
 
@@ -120,7 +121,7 @@ class ToolExecutionEvidence:
             action_receipts=tuple(ActionReceipt(**row) for row in value["action_receipts"]),
             released_records=tuple(value["released_records"]),
             instruction_version=int(value["instruction_version"]),
-            action_goal_ids=tuple(value["action_goal_ids"]) if value["action_goal_ids"] is not None else None,
+            operation_ref=value["operation_ref"],
             effect_state=ToolEffectState(value["effect_state"]) if value["effect_state"] is not None else None,
         )
 
@@ -148,11 +149,10 @@ class EffectCounts:
 
     @classmethod
     def collect(cls, evidence: list[ToolExecutionEvidence]) -> "EffectCounts":
+        changes = [item for item in evidence if item.tool_name != "todo_write" and not item.uncertain]
         return cls(
-            applied=sum(item.effect_state is ToolEffectState.SUCCEEDED and not item.uncertain for item in evidence),
-            failed_no_effect=sum(
-                item.effect_state is ToolEffectState.FAILED_NO_EFFECT and not item.uncertain for item in evidence
-            ),
+            applied=sum(item.effect_state is ToolEffectState.SUCCEEDED for item in changes),
+            failed_no_effect=sum(item.effect_state is ToolEffectState.FAILED_NO_EFFECT for item in changes),
             uncertain=sum(item.uncertain for item in evidence),
         )
 

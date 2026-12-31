@@ -69,7 +69,10 @@ async def _operate(
         schedule = await service.update_user_schedule(schedule_id, command.patch.model_dump(exclude_none=True))
     else:
         raise ValueError("Missing schedule command.")
-    return ToolResult(success=True, data={"schedule": schedule if include_content else _status_only(schedule)})
+    response: dict[str, Any] = {"schedule": schedule if include_content else _status_only(schedule)}
+    if command.action in {"add", "update"}:
+        response["readback_verified"] = True
+    return ToolResult(success=True, data=response)
 
 
 def schedule_service(

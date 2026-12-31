@@ -438,7 +438,7 @@ async def test_run_scoped_skill_pattern_preapproves_only_matching_arguments(ledg
 
 
 @pytest.mark.asyncio
-async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
+async def test_session_rule_inherited_by_subagent_same_session(ledger, tmp_path) -> None:
     """A session-scoped allow rule set at the parent scope must apply to
     subagent tool calls that share the same ``session_id``.
 
@@ -456,8 +456,12 @@ async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
             captured.append(request)
             return UserPromptResponse(allow=False)
 
-    registry = _FakeToolRegistry(dangerous=True)
-    registry.effect_ledger = ledger
+    from magi.tools.builtin.file_write_tool import FileWriteTool
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.bind_tool_effect_ledger(ledger)
+    registry.register(FileWriteTool)
     rules = PermissionRuleStore(db_path=None)
     await rules.initialize()
     await rules.add(
@@ -488,12 +492,12 @@ async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
         turn_id="t",
         execution_preset="child_workspace_write",
         execution_agent_id="a",
-        execution_workspace=None,
+        execution_workspace=str(tmp_path),
         run_id="run-1",
     )
 
-    assert result.success is True
-    assert registry.executed == [("file_write", {"path": "safe.txt", "content": "new"})]
+    assert result.success and result.action_receipts[0].confirmed
+    assert (tmp_path / "safe.txt").read_text() == "new"
     # Rule matched → prompter was never invoked, even though the
     # control mode requires approval for this write.
     assert captured == []
@@ -506,12 +510,12 @@ async def test_session_rule_inherited_by_subagent_same_session(ledger) -> None:
         turn_id="t2",
         execution_preset="child_workspace_write",
         execution_agent_id="child-b",
-        execution_workspace=None,
+        execution_workspace=str(tmp_path),
         run_id="run-2",
     )
     assert other.success is False
     assert other.error_code == ToolErrorCode.PERMISSION_DENIED.value
-    assert registry.executed == [("file_write", {"path": "safe.txt", "content": "new"})]
+    assert (tmp_path / "safe.txt").read_text() == "new"
     assert len(captured) == 1
     assert captured[0].origin is ToolOrigin.SUBAGENT
     assert captured[0].session_id == "other-session"
@@ -605,8 +609,9 @@ async def test_mcp_approves_a_specific_registration_and_argument_set():
     manager.call_remote.assert_awaited_once_with("demo", "search", {"q": "test"})
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("allow_change", [False, True])
 async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
-    runtime_paths_with_schema, monkeypatch,
+    runtime_paths_with_schema, monkeypatch, allow_change,
 ):
     from magi_plugin_sdk.delivery import DeliveryReceipt
     from magi.agent.background import BackgroundTaskStore
@@ -629,6 +634,8 @@ async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
 
     async def approve(request, *, timeout_seconds):
         prompts.append(request)
+        if not allow_change:
+            return UserPromptResponse(allow=False)
         if len(prompts) == 1:
             registry.unregister("send_message")
             registry.register(Delivery)
@@ -642,12 +649,16 @@ async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
     host = _orchestrator(registry=registry, gateway=gateway)
     for i in range(3):
         result = await host._execute_tool_call(
-            instructions=RunInstructions(""),
+            instructions=RunInstructions("Send the text to old."),
             tool_call=ToolCall(id=f"call-{i}", name="send_message", arguments={**final, "recipient": "old"}),
             user_id="u", session_id="s", turn_id="t", execution_preset="chat",
             execution_agent_id="chat", execution_workspace=None, run_id="r",
         )
         assert prompts[i].arguments == final
+        if not allow_change:
+            assert not result.success and not sent and not result.action_receipts
+            assert result.error_code == ToolErrorCode.PERMISSION_DENIED.value
+            return
         if not i:
             assert not result.success and not sent
         elif i == 1:

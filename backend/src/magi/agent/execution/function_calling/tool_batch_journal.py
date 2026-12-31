@@ -9,12 +9,13 @@ from ....core.logger import get_logger
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from magi.runtime_trace.ids import tool_span_id
 from magi.runtime_trace.run_events import AgentRunEventType
+from ..action_binding import RECEIPT_TOOLS
 from ..context_fingerprint import stable_hash
 from ..tool_progress import BatchProgress
 from ..evidence import ToolExecutionEvidence
 from magi.tools.effect_ledger import ToolEffectState
-from ..tool_metadata import resolve_tool_capability_metadata
-from .child_instructions import child_payloads, requested_child_reads, with_instruction_coverage
+from ..tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
+from .child_instructions import child_payloads, current_child_reads, with_instruction_coverage
 from .step_models import FunctionCallingStepState, StepExecutionContext
 from .types import ToolCall, ToolCallResult
 
@@ -140,10 +141,20 @@ class FunctionCallingToolBatchJournal:
             self._driver.tool_registry,
             record.tool_call.name,
         )
+        operation_ref = None
+        # Only native calls that reached execution are operations. Validation
+        # and approval rejections stay visible in the tool trace.
+        args = result.dispatched_arguments
+        if args is not None and metadata.name in RECEIPT_TOOLS and metadata.effect_class is not ToolEffectClass.READ_ONLY:
+            request_id = args.get("request_id") if metadata.name == "personal_task_update" else None
+            operation_ref = stable_hash(
+                [metadata.name, args.get("action"), args.get("item_id"), request_id]
+                if request_id else [metadata.name, args]
+            )
         evidence = ToolExecutionEvidence(
+            operation_ref=operation_ref,
             tool_name=record.tool_call.name,
             instruction_version=ctx.instructions.version,
-            action_goal_ids=ctx.instructions.action_goal_ids,
             success=(result.effect_state is ToolEffectState.SUCCEEDED) if stopped else result.success,
             effect_state=result.effect_state,
             effect_class=metadata.effect_class.value,
@@ -161,8 +172,8 @@ class FunctionCallingToolBatchJournal:
             )
             receipts = observation.receipts
             if result.delegated_reads:
-                receipts = requested_child_reads(
-                    result.delegated_reads, result.data, state.instructions.text, ctx.execution_workspace,
+                receipts = current_child_reads(
+                    result.delegated_reads, result.data, ctx.execution_workspace,
                 )
             evidence = replace(evidence, action_receipts=receipts, released_records=observation.released_records)
             state.observe(evidence, observation.message)

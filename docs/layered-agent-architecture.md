@@ -201,12 +201,11 @@ Responsibilities:
 - session execution-control state (ask/question, plan-mode, todo, detach) and its store
 - interaction registry (pending-interaction futures; the `InteractionBroker` core) and timeout semantics
 - permission gateway, rules, and risk state (execution gating)
-- typed action requirements shared by input, plan objectives and proposed replies in
-  `control/actions/`. Recognized wording adds proof obligations only. It cannot
-  select a tool, grant permission or establish that an action happened.
-  Dispatch and receipt checking share the same explicit field constraints.
-  Free-form instructions identify the objective across revisions without
-  dictating the spelling of the task title or the background prompt.
+- typed plan requirements and evidence references. The model interprets
+  owner instructions. Control owns plan identity, version and transitions.
+  Execution binds the authorized invocation to its domain result and checks
+  the evidence behind completed plan items. Neither instructions nor reply
+  text can grant authority or attest an operation.
 - control-event emission (state changes published on the message bus)
 
 Primary packages:

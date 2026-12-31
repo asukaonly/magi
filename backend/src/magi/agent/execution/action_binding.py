@@ -5,16 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from magi_plugin_sdk.delivery import DeliveryReceipt
 
-from magi.control.actions.goals import Action
 from magi.tools.effect_ledger import ToolEffectState
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, has_delivery_identity
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
@@ -29,19 +27,15 @@ RECEIPT_TOOLS = _FILE_TOOLS | EXTERNAL_SEND_NAMES | {"personal_task_update", "sc
 class ActionReceipt:
     """Private checkpoint data. A negative instance supersedes the named target only."""
 
-    kind: Action
+    kind: Literal["file", "save", "task", "reminder", "schedule", "send"]
     target: str
     operation: str
     confirmed: bool
-    label: str = ""
-    status: str = ""
-    instant: float | None = None
-    zone: str = ""
+    pending: bool = False
     offset: int = 0
     complete: bool = False
     version: str = ""
     range_end: int = 0
-    content_digest: str = ""
     workspace: str | None = None
     delivery_key: str = ""
     remote_key: str = ""
@@ -69,7 +63,7 @@ def _positive(value: Any) -> bool:
     return type(value) is int and value > 0
 
 
-def registered_time(value: Any) -> datetime:
+def _registered_time(value: Any) -> datetime:
     if type(value) in (float, int):
         return datetime.fromtimestamp(value, timezone.utc)
     date = datetime.fromisoformat(_text(value).replace("Z", "+00:00"))
@@ -82,6 +76,8 @@ def _file(
     name: str, args: Mapping[str, Any], data: Mapping[str, Any], success: bool, workspace: str | None,
 ) -> ActionReceipt:
     offset = args.get("offset", 0)
+    if type(offset) is not int or offset < 0:
+        raise ValueError("Invalid read offset")
     if name == "read_chat_attachment":
         target = _text(args.get("attachment_id"))
         metadata = _object(data.get("attachment"))
@@ -92,7 +88,7 @@ def _file(
         )
         end = offset + len(data["text"]) if valid else offset
         return ActionReceipt(
-            "file", target, name, bool(valid), _text(metadata.get("original_name")),
+            "file", target, name, bool(valid),
             offset=offset, range_end=end, version=_text(data.get("version")),
             complete=(data.get("is_complete") is True and not data.get("source_truncated")
                       and end == data.get("total_chars")),
@@ -111,7 +107,7 @@ def _file(
     digest = _text(row.get("content_sha256"))
     valid = (
         valid and data.get("readback_verified") is True and row.get("path") == os.path.realpath(target)
-        and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+        and len(digest) == 64 and bytes.fromhex(digest).hex() == digest
     )
     if name == "file_write":
         mode = args.get("mode", "overwrite")
@@ -123,11 +119,7 @@ def _file(
     else:
         count = data.get("replacements")
         valid = valid and _positive(count) and (count == 1 or args.get("replace_all") is True)
-    content = args.get("content") if name == "file_write" else args.get("new_string")
-    text_digest = hashlib.sha256(content.encode()).hexdigest() if isinstance(content, str) else ""
-    return ActionReceipt(
-        "save", target, name, valid, version=digest if valid else "", content_digest=text_digest, workspace=workspace,
-    )
+    return ActionReceipt("save", target, name, valid, version=digest if valid else "", workspace=workspace)
 
 
 def _task(
@@ -153,65 +145,59 @@ def _task(
     for key, value in fields.items():
         actual = item.get(key)
         if key in {"due", "defer_until", "remind_at"} and isinstance(value, str) and len(value) > 10:
-            valid = valid and registered_time(actual) == registered_time(value)
+            valid = valid and _registered_time(actual) == _registered_time(value)
         elif key != "references":
             valid = valid and actual == (value.strip() if key == "title" and isinstance(value, str) else value)
-    title, status = _text(item.get("title")), _text(item.get("status"))
-    task = ActionReceipt("task", target, op, bool(valid), title, status)
+    status = _text(item.get("status"))
+    task = ActionReceipt("task", target, op, bool(valid))
     if "remind_at" not in fields and valid and status in {"active", "waiting"} and item.get("remind_at"):
         # An unrelated patch may keep an earlier registration, never create a new one.
         return (task,)
+    requested = bool(fields.get("remind_at"))
+    if not requested or not task.confirmed:
+        return task, ActionReceipt("reminder", target, op, False)
+    if status not in {"active", "waiting"}:
+        return ()
+    ZoneInfo(_text(item.get("timezone")))  # The stored instant may be serialized in UTC.
     synced = (
-        valid and status in {"active", "waiting"} and bool(fields.get("remind_at"))
-        and data.get("reminders_pending") is False and _positive(item.get("reminder_revision"))
+        data.get("reminders_pending") is False and _positive(item.get("reminder_revision"))
         and item["reminder_revision"] == item.get("reminder_synced_revision")
     )
-    zone = _text(item.get("timezone"))
-    date = registered_time(item["remind_at"]) if synced else None
-    if date is not None:
-        ZoneInfo(zone)  # The stored instant may be serialized in UTC.
-    return task, ActionReceipt(
-        "reminder", target, op, bool(synced), title, status, date.timestamp() if date else None, zone,
-    )
+    return task, ActionReceipt("reminder", target, op, synced, pending=not synced)
 
 
 def _schedule(
-    args: Mapping[str, Any], data: Mapping[str, Any], success: bool, owner: str | None, session: str | None,
+    args: Mapping[str, Any], data: Mapping[str, Any], success: bool,
 ) -> tuple[ActionReceipt, ...]:
+    """The scheduler compares the saved definition before hiding private fields."""
     op = _text(args.get("action"))
-    if op not in {"add", "update", "remove"}:
+    requested = _text(args.get("schedule_id"))
+    if op in {"run", "remove"}:
+        ok = data.get("removed") if op == "remove" else _object(data.get("result")).get("success")
+        valid = bool(success and requested and data.get("schedule_id") == requested and ok is True)
+        change = ActionReceipt("schedule", requested, op, valid)
+        return (change, ActionReceipt("reminder", requested, op, False)) if op == "remove" else (change,)
+    if op not in {"add", "update"}:
         return ()
-    spec = _object(args.get("schedule" if op == "add" else "patch"))
     record = _object(data.get("schedule"))
-    target = _text(record.get("schedule_id") if op == "add" else args.get("schedule_id"))
-    rejected = (ActionReceipt("reminder", target, op, False),)
-    if not success or not target or op == "remove" or record.get("enabled") is not True:
-        return rejected
-    trigger, actual = _object(spec.get("trigger")), _object(record.get("trigger"))
-    at = _object(trigger.get("config")).get("run_at")
-    payload, requested = _object(record.get("target_payload")), _object(spec.get("target"))
-    # A trigger-only update retains the existing background prompt.
-    prompt = _text(payload.get("prompt"))
-    if not prompt or ((op == "add" or "prompt" in requested) and prompt != _text(requested.get("prompt"))):
-        return rejected
-    title = _text(payload.get("title"))
-    origin = _object(record.get("metadata"))
-    requested_id = _text(args.get("schedule_id"))
-    if op == "add" and requested_id and not requested_id.startswith("agent-task:"):
-        requested_id = f"agent-task:{requested_id}"
-    if at is None or not (
-        trigger.get("trigger_type") == "once" and (not requested_id or requested_id == target) and
-        owner and session and origin.get("user_id") == owner and origin.get("session_id") == session
-        and origin.get("owner_kind") == "agent_created"
-        and payload.get("kind") == "agent_task" and record.get("schedule_id") == target
-        and actual.get("trigger_type") == "once"
-    ):
-        return rejected
-    date = registered_time(at)
-    valid = _object(actual.get("config")).get("run_at") == date.timestamp()
-    return (ActionReceipt(
-        "reminder", target, op, valid, title, instant=date.timestamp(), zone=date.strftime("%z"),
-    ),)
+    target = _text(record.get("schedule_id"))
+    if op == "add" and requested and not requested.startswith("agent-task:"):
+        requested = f"agent-task:{requested}"
+    spec = _object(args.get("schedule" if op == "add" else "patch"))
+    enabled = record.get("enabled")
+    valid = bool(
+        success and target and data.get("readback_verified") is True
+        and (requested == target or (op == "add" and not requested))
+        and type(enabled) is bool and enabled is spec.get("enabled", True if op == "add" else enabled)
+    )
+    change = ActionReceipt("schedule", target, op, valid)
+    trigger = _object(spec.get("trigger"))
+    if enabled and not trigger:
+        return (change,)
+    if not (valid and enabled and trigger.get("trigger_type") == "once"):
+        return change, ActionReceipt("reminder", target, op, False)
+    _registered_time(_object(trigger.get("config")).get("run_at"))
+    return change, ActionReceipt("reminder", target, op, True)
 
 
 def _send(
@@ -228,14 +214,11 @@ def _send(
             and _positive(payload.get("delivered_at_ms"))
             and bool(_text(receipt.external_message_id))
         )
-    body = args.get("text")
-    digest = hashlib.sha256(body.encode()).hexdigest() if isinstance(body, str) else ""
-
     def identity(*parts: str | None) -> str:
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     return ActionReceipt(
-        "send", recipient, name, valid, channel, content_digest=digest,
+        "send", recipient, name, valid,
         delivery_key=identity(channel, session, key) if valid else "",
         remote_key=identity(channel, recipient, payload["external_message_id"]) if valid else "",
     )
@@ -255,7 +238,7 @@ def bind_actions(
         if name == "personal_task_update":
             return _task(arguments, data, success, user_id)
         if name == "schedule":
-            return _schedule(arguments, data, success, user_id, session_id)
+            return _schedule(arguments, data, success)
         if name in EXTERNAL_SEND_NAMES:
             return (_send(name, arguments, data, success, session_id),)
     except (ValueError, TypeError, LookupError, OverflowError, OSError):

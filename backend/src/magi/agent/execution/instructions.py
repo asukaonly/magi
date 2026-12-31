@@ -3,11 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from functools import cached_property
 from typing import Any
-
-from magi.control.actions.assertions import requires_claim_review
-from magi.control.actions.requirements import ActionRequirements, action_requirements
 
 
 @dataclass(frozen=True)
@@ -46,19 +42,6 @@ class RunInstructions:
     @property
     def text(self) -> str:
         return "\n".join((self.initial, *self.follow_ups))
-
-    @cached_property
-    def actions(self) -> ActionRequirements:
-        """Share constraints within this revision only. Never cache owner text globally."""
-        return action_requirements(self.text)
-
-    @cached_property
-    def hold_answer(self) -> bool:
-        return requires_claim_review(self.text, self.actions.required)
-
-    @cached_property
-    def action_goal_ids(self) -> tuple[str, ...]:
-        return tuple(goal.fingerprint() for goal in self.actions.required)
 
     def to_dict(self) -> dict[str, Any]:
         return {"initial": self.initial, "base_revision": self.base_revision, "follow_ups": list(self.follow_ups)}

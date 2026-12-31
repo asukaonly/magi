@@ -741,17 +741,17 @@ def test_plan_advice_or_restriction_does_not_initiate_a_lookup(question):
 
 
 @pytest.mark.asyncio
-async def test_declined_lookup_rejects_absolute_history_without_reading_or_persisting_it(chat_runtime):
+async def test_declined_lookup_cannot_release_records_or_create_observations(chat_runtime):
     host, retrieve = chat_runtime
-    text = "你从没告诉过我。"
+    text = "只凭这段对话，我还不能确定。"
     host._call_llm_with_tools.return_value = {
         "content": text, "assistant_message": {"role": "assistant", "content": text}
     }
     result = await run(chat_runtime, "别翻我的记录。你知道我喜欢什么吗？", tools=False)
-    assert result.status == "blocked" and result.failure_reason == "insufficient_read_scope"
-    assert "不能确定" in result.content and text not in result.content
+    assert result.succeeded and result.content == text
     messages = host._call_llm_with_tools.await_args.kwargs["messages"]
-    assert all(message.get("content") != text for message in messages)
+    assert not any(message.get("role") == "tool" for message in messages)
+    assert not result.effects.applied
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()
 
@@ -974,10 +974,10 @@ async def test_a_search_operand_never_replaces_the_owning_task(chat_runtime, ful
     messages = host._call_llm_with_tools.await_args.kwargs["messages"]
     assert any(m["role"] == "user" and full_task in str(m) for m in messages)
     assert any(m["role"] == "tool" and "青鹭码头" in str(m) for m in messages)
-    if "保存" in full_task:
-        assert not outcome.succeeded
-    else:
-        assert outcome.succeeded and "Departure" in outcome.content
+    # A table is a text response. With only memory_query offered, no saved file exists.
+    assert "Departure" in outcome.content
+    assert outcome.effects.applied == 0 and outcome.effects.uncertain == 0
+    assert not any(tool["function"]["name"] == "file_write" for tool in host._call_llm_with_tools.await_args.kwargs["tools"])
 
 
 @pytest.mark.asyncio

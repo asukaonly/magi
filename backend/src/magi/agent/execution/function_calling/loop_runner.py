@@ -27,7 +27,6 @@ from magi.utils.model_context_messages import (
 )
 from magi_plugin_sdk.storage_models.model_message_protocol import repair_model_message_protocol
 
-from ..action_receipts import action_coverage
 from ..contracts import (
     CompletionDecision,
     CompletionOutcome,
@@ -39,7 +38,7 @@ from .fallback import execute_fallback_response
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import ReadObservation, execute_initial_read, failed_lookup_step
 from .responses import (
-    blocked_outcome_message, committed_failure_message, exhausted_task_outcome, replace_stream_text, terminal_step_outcome,
+    blocked_delivery, committed_failure_message, exhausted_task_outcome, replace_stream_text, terminal_step_outcome,
 )
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
@@ -240,9 +239,8 @@ class FunctionCallingLoopRunner:
         )
         if outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
             state.stop_reason = "task_budget_exhausted"
-            state.final_actions = action_coverage(state.instructions, state.tool_evidence)
             return exhausted_task_outcome(
-                user_input=state.instructions.text, coverage=state.final_actions,
+                user_input=state.instructions.text,
                 evidence=state.tool_evidence, iteration=state.iteration,
                 failures=state.tool_failures,
             )
@@ -533,7 +531,6 @@ class FunctionCallingLoopRunner:
             ),
         )
         if decision.outcome is CompletionOutcome.COMPLETE:
-            state.final_actions = decision.actions
             return terminal_step_outcome(state, step_outcome)
         await emit_stream_event(
             LLMStreamEvent(
@@ -616,13 +613,13 @@ class FunctionCallingLoopRunner:
                 observations=decision.observations,
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
-        state.final_actions = decision.actions or action_coverage(state.instructions, state.tool_evidence)
+        message, partial = blocked_delivery(
+            decision.reason_code, user_input=state.instructions.text, evidence=state.tool_evidence,
+        )
         return ExecutionOutcome(
-            status="failed" if exhausted and not allow_repair else "blocked",
-            content=blocked_outcome_message(
-                decision.reason_code, coverage=state.final_actions,
-                user_input=state.instructions.text, evidence=state.tool_evidence,
-            ),
+            status="completed" if partial else "failed" if exhausted and not allow_repair else "blocked",
+            delivery_status="partial" if partial else "none",
+            content=message,
             failure_reason=decision.reason_code,
             error_text=" ".join(decision.observations),
             tool_failures=list(state.tool_failures),

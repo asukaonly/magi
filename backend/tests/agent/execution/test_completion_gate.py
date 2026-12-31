@@ -513,8 +513,9 @@ def test_text_plan_can_reference_actual_current_input_or_answer(reference):
     assert accepted.evidence_refs[-1].evidence_id == reference
     assert accepted.evidence_refs[-1].payload_digest
     assert evaluate("I wrote the file.", [_write("a.py")]).reason_code == "validation_required"
-    if reference == "final_response":
-        assert evaluate("I wrote the file.", []).reason_code == "missing_action_receipt"
+    quote = evaluate("I wrote the file.", [])
+    assert quote.outcome is CompletionOutcome.COMPLETE
+    assert [ref.kind for ref in quote.evidence_refs] == [reference]
 
 
 def _shell_job(tool="bash", *, job_id="job-1", status="running", background=False, action=None, code=None, risk="mutating"):

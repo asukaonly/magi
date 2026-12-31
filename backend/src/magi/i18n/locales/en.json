@@ -11,6 +11,13 @@
   },
   "chat": {
     "action": {
+      "confirmed": {
+        "save": "The file was saved.",
+        "task": "The task change was saved.",
+        "reminder": "The reminder was registered.",
+        "schedule": "The schedule operation succeeded.",
+        "send": "The message was delivered."
+      },
       "plan_unavailable": "I couldn't read the task plan to verify that each step was complete.",
       "command_pending": "The command has no final result yet. Check its status before running it again.",
       "plan_incomplete": "I couldn’t verify that all required steps were complete.",
@@ -18,19 +25,9 @@
       "refresh_failed": "The settings were saved, but the running service failed to refresh. Check the active configuration before relying on the change.",
       "validation_incomplete": "The latest changes have not passed all required checks. Verify them before relying on the result.",
       "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
-      "verified": "I verified {verified}.",
-      "verified_with_conflict": "I verified {verified}. I omitted details that the receipt did not confirm.",
-      "kind_file": "file read",
-      "kind_save": "file saved",
-      "kind_task": "task change",
-      "kind_reminder": "reminder",
-      "kind_send": "message sent",
-      "partial": "I verified {verified}. I couldn’t confirm {missing}.",
-      "file": "I couldn’t read the file. You can upload it here or paste the relevant text.",
-      "history": "I’m not sure, and I can’t tell whether you mentioned it before.",
-      "tasks_only": "I found no matching to-dos. I can’t confirm any other plans.",
-      "unconfirmed": "I could not verify that this action succeeded. Please do not rely on it yet.",
-      "preview": "I can’t perform actions in this preview. This hasn’t been done."
+      "reminder_pending": "Your task was saved. Reminder registration is still pending.",
+      "action_failed": "An operation could not be completed. Check the failed step before trying again.",
+      "unconfirmed": "I could not verify that this action succeeded. Please do not rely on it yet."
     },
     "forget": {
       "withdrawn": "I withdrew the matching memory sources ({count}).",

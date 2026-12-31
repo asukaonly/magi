@@ -26,12 +26,12 @@ class _ItemPatch(BaseModel):
     id: str | None = None
     content: str | None = None
     proof: TodoProof | None = Field(default=None, description=(
-        "Result to prove. Use reminder for a registered notification, task for a task change, "
+        "Result to prove. Use reminder for a registered notification, task for a task change, schedule for a schedule operation, "
         "file_read for a whole file, tool for other tools, final_response for writing."
     ))
     target: str | None = Field(default=None, description=(
-        "Path, attachment ID, recipient, or tool name for proof=tool. For new tasks and reminders, "
-        "omit until the result returns the task or schedule ID. Omit for text."
+        "Omit for new tasks, reminders, schedules and text. Creation IDs come from evidence_refs. "
+        "Otherwise use the path, attachment ID, recipient or existing object ID. Only proof=tool takes a tool name."
     ))
     status: TodoStatus | None = Field(default=None, strict=False)
     required: bool | None = None

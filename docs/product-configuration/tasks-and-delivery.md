@@ -61,6 +61,9 @@ use the same request identifier without creating a duplicate reminder.
 Reminder input uses the device timezone; the stored timezone and offset remain
 explicit. Only active or waiting items can retain reminders. Completing,
 cancelling, deferring to someday, or deleting an item invalidates its reminders.
+When the task is saved but reminder registration is pending, chat reports
+partial completion. It does not create a second task. Only the synchronized
+revision confirms the registration.
 Reminders synchronize on task changes and startup. An hourly repair pass checks
 persisted schedules. If registration or reconciliation fails, one in-process
 timer retries every 30 seconds, including while the scheduler database is

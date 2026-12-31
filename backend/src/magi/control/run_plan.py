@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import secrets
 import time
-import uuid
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from string import ascii_lowercase
 from typing import Any, Iterable, Literal, get_args
 
 
@@ -15,8 +16,13 @@ FINAL_RESPONSE_EVIDENCE_REF = "final_response"
 
 TodoProof = Literal[
     "user_input", "final_response", "file_read", "file_excerpt", "attachment",
-    "save", "send", "task", "reminder", "tool",
+    "save", "send", "task", "reminder", "schedule", "tool",
 ]
+
+
+def new_run_reference(kind: Literal["plan", "item", "obs"]) -> str:
+    """Issue opaque references that round-trip through the normal privacy filter."""
+    return f"{kind}_" + "".join(secrets.choice(ascii_lowercase) for _ in range(20))
 
 
 class PlanStatus(str, Enum):
@@ -102,9 +108,11 @@ class TodoItem:
         evidence_refs = _normalize_refs(payload.get("evidence_refs"))
         blocked_reason = str(payload.get("blocked_reason") or "").strip() or None
         proof = _text(payload, "proof")
+        if proof not in get_args(TodoProof):
+            raise RunPlanError("each todo requires a proof type")
         _validate_todo_terminal_fields(status, proof, evidence_refs, blocked_reason)
         return cls(
-            id=str(payload.get("id") or uuid.uuid4().hex),
+            id=payload["id"],
             content=content,
             proof=proof,
             target=_text(payload, "target"),
@@ -123,6 +131,8 @@ class TodoItem:
         target = _text(mutation, "target", self.target)
         if self.target and target != self.target:
             raise RunPlanError("todo target cannot change")
+        if self.required and mutation.get("required") is False:
+            raise RunPlanError("required todo cannot change to optional")
         if not content:
             raise RunPlanError("todo content must not be empty")
         status = (
@@ -228,7 +238,7 @@ def apply_plan_mutation(
             )
         if str(plan_id or "").strip():
             raise RunPlanError("plan_id must be omitted when creating a run plan")
-        resolved_plan_id = uuid.uuid4().hex
+        resolved_plan_id = new_run_reference("plan")
         items: dict[str, TodoItem] = {}
         created_at_ms = now_ms
         current_status = PlanStatus.ACTIVE
@@ -241,6 +251,8 @@ def apply_plan_mutation(
             )
         if current.status in {PlanStatus.COMPLETED, PlanStatus.CANCELLED}:
             raise RunPlanError(f"cannot mutate terminal plan in state {current.status.value}")
+        if current.required and required is False:
+            raise RunPlanError("required plan cannot change to optional")
         resolved_plan_id = current.plan_id
         items = {item.id: item for item in current.items}
         created_at_ms = current.created_at_ms
@@ -256,13 +268,17 @@ def apply_plan_mutation(
                 raise RunPlanError(f"unknown todo id: {item_id}")
             items[item_id] = item.apply(mutation, now_ms=now_ms)
             continue
-        payload = {**mutation, "id": uuid.uuid4().hex, "updated_at_ms": now_ms}
+        payload = {**mutation, "id": new_run_reference("item"), "updated_at_ms": now_ms}
         new_item = TodoItem.from_dict(payload)
-        if new_item.proof not in get_args(TodoProof):
-            raise RunPlanError("each new todo requires a proof type")
         items[new_item.id] = new_item
 
     resolved_items = tuple(items.values())
+    deliveries = [
+        ref for item in resolved_items if item.proof == "send" and item.status is TodoStatus.COMPLETED
+        for ref in item.evidence_refs
+    ]
+    if len(deliveries) != len(set(deliveries)):
+        raise RunPlanError("each send requires a distinct delivery receipt")
     if sum(item.status is TodoStatus.IN_PROGRESS for item in resolved_items) > 1:
         raise RunPlanError("only one todo may be in_progress at a time")
 
@@ -383,6 +399,8 @@ def _validate_todo_terminal_fields(
     if (status is TodoStatus.COMPLETED and not evidence_refs
             and proof not in {USER_INPUT_EVIDENCE_REF, FINAL_RESPONSE_EVIDENCE_REF}):
         raise RunPlanError("completed todo requires at least one evidence_ref")
+    if status is TodoStatus.COMPLETED and proof == "send" and len(evidence_refs) != 1:
+        raise RunPlanError("each send requires one delivery receipt")
     if status is TodoStatus.BLOCKED and blocked_reason is None:
         raise RunPlanError("blocked todo requires blocked_reason")
 
@@ -430,4 +448,5 @@ __all__ = [
     "TodoProof",
     "TodoStatus",
     "apply_plan_mutation",
+    "new_run_reference",
 ]

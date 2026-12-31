@@ -8,10 +8,10 @@ import logging
 import time
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from magi_plugin_sdk.capability_tools import CapabilityContext, CapabilityTool, unavailable
@@ -40,6 +40,7 @@ class ToolDispatch:
 
     registration: ToolRegistration
     ledger: ToolEffectLedger | None
+    on_invoke: Callable[[], None] | None = field(default=None, compare=False, repr=False)
 
     @property
     def name(self) -> str:
@@ -401,6 +402,8 @@ class ToolRegistryExecutionMixin(ABC):
             with binding as projected:
                 if projected is None:
                     return unavailable()
+                if dispatch.on_invoke is not None:
+                    dispatch.on_invoke()
                 result = await tool.execute(parameters, projected)
                 deadline.remaining()
                 return await tool.after_execution(result, projected)

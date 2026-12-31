@@ -9,7 +9,7 @@ from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
-from ..action_receipts import ActionCoverage
+from ..action_receipts import current_receipts, incomplete_operation
 from ..evidence import EffectCounts, ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -71,7 +71,7 @@ def terminal_step_outcome(
 
 
 def exhausted_task_outcome(
-    *, user_input: str, coverage: ActionCoverage, evidence: list[ToolExecutionEvidence], iteration: int,
+    *, user_input: str, evidence: list[ToolExecutionEvidence], iteration: int,
     failures: list[dict[str, Any]],
 ) -> ExecutionOutcome:
     """Preserve settled work without sending a prompt or copying a tool payload."""
@@ -79,13 +79,14 @@ def exhausted_task_outcome(
     effects = EffectCounts.collect(evidence)
     reads = sum(item.success and item.effect_class == "read_only" for item in evidence)
     lines: list[str] = []
-    if coverage.verified:
-        lines.append(coverage.partial_message(user_input))
+    if gap := incomplete_operation(evidence):
+        message, _ = blocked_delivery(gap, user_input=user_input, evidence=evidence)
+        lines.append(message)
     elif effects.applied or reads:
         lines.append(t("chat.delivery.execution_receipt", language=language, reads=reads, effects=effects.applied))
     if effects.uncertain:
         lines.append(t("chat.delivery.execution_uncertain", language=language))
-    partial = bool(lines) and not effects.uncertain
+    partial = bool(effects.applied or (reads and not gap)) and not effects.uncertain
     if lines:
         lines.insert(0, t("chat.delivery.execution_budget_exhausted", language=language))
     return ExecutionOutcome(
@@ -97,9 +98,9 @@ def exhausted_task_outcome(
     )
 
 
-def unconfirmed_message(user_input: str, *, key: str = "unconfirmed", locale: str | None = None) -> str:
+def unconfirmed_message(user_input: str, *, key: str = "unconfirmed") -> str:
     """Keep unsupported assertions out of user-facing fallback text."""
-    language = locale or get_current_language(default="") or catalog_reply_locale(user_input)
+    language = get_current_language(default="") or catalog_reply_locale(user_input)
     return str(t(f"chat.action.{key}", language=language))
 
 
@@ -110,34 +111,35 @@ def committed_failure_message(user_input: str, evidence: list[ToolExecutionEvide
     return unconfirmed_message(user_input, key="failed_after_commit")
 
 
-def blocked_outcome_message(
-    reason_code: str, *, coverage: ActionCoverage, user_input: str, evidence: list[ToolExecutionEvidence],
-) -> str:
-    """Never append an unsupported claim as a partial result, even on other failures."""
+def blocked_delivery(
+    reason_code: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
+) -> tuple[str, bool]:
+    """Return only verified changes and the reason full completion was withheld."""
     if reason_code == "failed_after_commit":
-        return committed_failure_message(user_input, evidence)
+        return committed_failure_message(user_input, evidence), False
     if reason_code in {"uncertain_effect", "unverified_effect"}:
-        return unconfirmed_message(user_input, key="uncertain")
-    if reason_code in {"missing_action_receipt", "insufficient_read_scope"}:
-        if coverage.gap == "partial":
-            return coverage.partial_message(user_input)
-        return unconfirmed_message(user_input, key=coverage.gap or "unconfirmed")
-    if reason_code == "plan_governance_unavailable":
-        return unconfirmed_message(user_input, key="plan_unavailable")
+        return unconfirmed_message(user_input, key="uncertain"), False
     if reason_code == "shell_job_pending":
-        return unconfirmed_message(user_input, key="command_pending")
+        return unconfirmed_message(user_input, key="command_pending"), False
+    if reason_code in {"validation_required", "validation_failed", "validation_inconclusive"}:
+        return unconfirmed_message(user_input, key="validation_incomplete"), False
+
+    changes = dict.fromkeys(
+        row.kind for row, _ in current_receipts(evidence, None) if row.kind != "file"
+    )
+    if reason_code == "reminder_pending":
+        return unconfirmed_message(user_input, key=reason_code), bool(changes)
     if reason_code in {"plan_cancelled", "plan_blocked", "required_plan_incomplete", "todo_evidence_missing"}:
         key = "plan_incomplete"
-    elif reason_code in {
-        "validation_required", "validation_failed", "validation_inconclusive",
-    }:
-        key = "validation_incomplete"
+    elif reason_code == "plan_governance_unavailable":
+        key = "plan_unavailable"
+    elif reason_code == "action_failed":
+        key = reason_code
     else:
         key = "unconfirmed"
-    reason = unconfirmed_message(user_input, key=key)
-    if coverage.verified:
-        return f"{coverage.partial_message(user_input)}\n{reason}"
-    return reason
+    lines = [unconfirmed_message(user_input, key=f"confirmed.{kind}") for kind in changes]
+    lines.append(unconfirmed_message(user_input, key=key))
+    return "\n".join(lines), bool(changes)
 
 
 class FunctionCallingResponseMixin:

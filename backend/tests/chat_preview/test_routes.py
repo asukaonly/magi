@@ -605,15 +605,16 @@ def test_public_preview_consumes_expressions_before_delivery(reply, status, expe
         assert "[[" not in response.text
 
 
-@pytest.mark.parametrize("pref,ask,claim,expected", [
-    ("en", "帮我设个提醒", "已经设好了。", "this preview"),
-    ("zh", "Set an alarm", "All set!", "试聊里"),
+@pytest.mark.parametrize("pref,ask,example", [
+    ("en", "写一句已经设置提醒的例句", "I have set the reminder."),
+    ("zh", "Write an alarm confirmation example.", "已经设好了。"),
 ])
-def test_public_preview_uses_draft_language_for_action_receipts(pref, ask, claim, expected):
+def test_public_preview_streams_the_requested_example_as_text(pref, ask, example):
     from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 
-    async def invoke(**kwargs):
-        yield claim
+    async def invoke(*, messages, system_prompt, model):
+        assert messages[-1]["content"] == ask
+        yield example
 
     router = build_default_chat_preview_router(
         persona_loader_dep=lambda: lambda slug, locale: _persona_config(),
@@ -627,5 +628,4 @@ def test_public_preview_uses_draft_language_for_action_receipts(pref, ask, claim
         "message": {"role": "user", "content": ask},
     })
     assert response.status_code == 200
-    assert expected in response.json()["segments"][0]["content"]
-    assert claim not in response.text
+    assert response.json()["segments"][0]["content"] == example

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..action_receipts import ActionCoverage
 from ..instructions import RunInstructions
 from ..plan_evidence import plan_reference
 from ..tool_metadata import ToolEffectClass
@@ -54,7 +53,6 @@ class FunctionCallingStepState:
     model_capabilities: ModelCapabilityProfile | None = None
     latest_context_usage: dict[str, Any] | None = None
     tool_evidence: list[ToolExecutionEvidence] = field(default_factory=list)
-    final_actions: ActionCoverage | None = field(default=None, repr=False)
     repair_iterations: int = 0
     journal: AgentRunJournal | None = None
     input_privacy: InputPrivacy | None = None
@@ -74,8 +72,8 @@ class FunctionCallingStepState:
 
     @property
     def hold_answer(self) -> bool:
-        """Hold private results for authorization and stateful results for claim review."""
-        return self.instructions.hold_answer or any(
+        """Defer private and stateful results until the host has settled this run."""
+        return any(
             item.tool_name == "memory_query" or item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
             for item in self.tool_evidence
         )

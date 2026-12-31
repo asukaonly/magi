@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Awaitable, Callable
@@ -16,11 +15,9 @@ from ....core.tool_scope import scoped_tools
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
 from ....agent.turn_input import UserTurnInput
-from magi.agent.execution.instructions import RunInstructions
 from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome, FunctionCallingOrchestrator
 from magi.control.run_control import DetachSignal, RunControl, pre_poll_run_control
 from magi.i18n import catalog_reply_locale, get_current_language, t
-from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader, RunPlanSource
 from ....agent.execution.model_context_port import ModelContextPort
@@ -380,13 +377,7 @@ class AgentRunHandler:
 
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
-        # Only deliver guarded claims after the completion gate.
-        guarded = RunInstructions(request.context.latest_user_message).hold_answer
-        streaming_enabled = (
-            not guarded
-            and request.context.streaming_chat_enabled
-            and not request.admission.requires_memory_evidence
-        )
+        streaming_enabled = request.context.streaming_chat_enabled and not request.admission.requires_memory_evidence
         payload = request.context.user_payload
         turn_id = payload.turn_id if payload else None
         control: RunControl = request.context.control
@@ -396,10 +387,9 @@ class AgentRunHandler:
         control.detach_signal = DetachSignal() if trigger is not None else None
         try:
             await self._deps.notify_control_ready(request.context)
-            async with stream_scope(None) if guarded else nullcontext():
-                outcome = await self._execute_orchestrator_run(
-                    request, execution_workspace=execution_workspace, turn_id=turn_id, control=control,
-                )
+            outcome = await self._execute_orchestrator_run(
+                request, execution_workspace=execution_workspace, turn_id=turn_id, control=control,
+            )
         finally:
             control.detach_signal = None
 

@@ -278,8 +278,10 @@ async def test_proof_is_declared_once_and_cannot_be_relaxed_to_prose():
         **common, plan_id=None, expected_version=0, required=True,
         item_mutations=[{"content": "Descripción libre", "proof": "file_read", "target": "A.txt"}],
     )
-    for patch in ({"proof": "final_response"}, {"target": "B.txt"}, {"target": ""}):
+    for patch in ({"proof": "final_response"}, {"target": "B.txt"}, {"target": ""}, {"required": False}):
         with pytest.raises(RunPlanError, match="cannot change"):
             await store.mutate_run_plan(**common, plan_id=plan.plan_id, expected_version=plan.version,
                                         item_mutations=[{"id": plan.items[0].id, **patch}])
+    with pytest.raises(RunPlanError, match="cannot change"):
+        await store.mutate_run_plan(**common, plan_id=plan.plan_id, expected_version=plan.version, required=False)
     assert store.current_run_plan("s", run_id="r") == plan

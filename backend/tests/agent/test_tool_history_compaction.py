@@ -18,6 +18,7 @@ from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.model_context_port import ChatModelContextPort
 from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
 from magi.control.run_control import RunInputMessage
+from magi.control.run_plan import apply_plan_mutation
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
 from magi.tools.builtin.file_read_tool import FileReadTool
@@ -184,7 +185,7 @@ async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_targ
 
 
 @pytest.mark.asyncio
-async def test_followup_added_during_final_resets_stream_and_prevents_unverified_delivery():
+async def test_followup_during_final_resets_stream_without_guessing_the_new_intent():
     from magi.llm.streaming_events import get_stream_sink, stream_scope
 
     registry = ToolRegistry()
@@ -204,7 +205,7 @@ async def test_followup_added_during_final_resets_stream_and_prevents_unverified
             text = "Earlier answer."
         else:
             assert "Earlier answer." not in str(kwargs["messages"])
-            text = "我已打开文件。"
+            text = "请确认文件所在的目录。"
         return {"content": text, "assistant_message": {"role": "assistant", "content": text}}
 
     host._call_llm_with_tools = decide
@@ -213,9 +214,10 @@ async def test_followup_added_during_final_resets_stream_and_prevents_unverified
             turn=UserTurnInput(text="先等一下"), selected_tools=["file_read"], user_id="owner",
             session_id="s", turn_id="t1", control=control, system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
         ))
-    assert streamed == [True, False]
+    assert streamed == [True, True]
     assert any(call.args[0].kind == "text_reset" for call in sink.await_args_list)
-    assert outcome.status == "blocked" and "没能读到" in outcome.content and outcome.streaming_held
+    assert outcome.status == "completed" and outcome.content == "请确认文件所在的目录。"
+    assert not outcome.streaming_held
 
 
 @pytest.mark.asyncio
@@ -252,9 +254,16 @@ async def test_decline_and_steering_are_checkpointed_separately_from_repair_mess
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fallback", [False, True])
-@pytest.mark.parametrize("requested", [False, True])
-async def test_answer_candidates_stay_out_of_working_history_and_progress(fallback, requested):
-    draft = "I read notes.md, candidate-741." if requested else "candidate-741"
+@pytest.mark.parametrize("blocked_plan", [False, True])
+async def test_answer_candidates_stay_out_of_working_history_and_progress(fallback, blocked_plan):
+    draft = "I read notes.md, candidate-741."
+    plan = apply_plan_mutation(
+        None, session_id="s", run_id="t1", plan_id=None, expected_version=0, required=True, status=None,
+        item_mutations=[{
+            "content": "Read notes.md", "proof": "file_read", "target": "notes.md",
+            "status": "blocked", "blocked_reason": "File unavailable",
+        }],
+    ) if blocked_plan else None
     events, commits = [], []
     registry = ToolRegistry()
     registry.register(FileReadTool)
@@ -273,12 +282,13 @@ async def test_answer_candidates_stay_out_of_working_history_and_progress(fallba
     host._call_llm_without_tools = propose
     async with task_execution_budget_scope(max_llm_calls=1 if fallback else 3):
         result = await host.run(AgentRunRequest(
-            turn=UserTurnInput(text="Read notes.md" if requested else "Say hello"),
+            turn=UserTurnInput(text="Read notes.md"),
+            run_plan_reader=SimpleNamespace(current=lambda: plan),
             selected_tools=["file_read"], user_id="owner", session_id="s", turn_id="t1",
             system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
             model_context_port=SimpleNamespace(commit=commit),
         ))
-    assert result.status == ("blocked" if requested else "completed")
-    assert (draft in result.content) is not requested
+    assert result.status == ("blocked" if blocked_plan else "completed")
+    assert (draft in result.content) is not blocked_plan
     assert commits and "candidate-741" not in str(commits)
     assert "candidate-741" not in str(events)

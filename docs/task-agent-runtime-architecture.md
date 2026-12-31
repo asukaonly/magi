@@ -988,14 +988,13 @@ identity for budgeting, context consumption, planning and dispatch. Handoff
 requires its revision to match the checkpoint base revision. Resume restores
 that base as the execution revision, even after supplements. The instruction
 count drives compaction and its current revision
-travels with the provider decision, action requirements and tool evidence.
+travels with the provider decision and tool evidence.
 Model-facing text may join entries for display. Neither a line break nor a
 change of execution revision can create an additional owner input. Runtime
 repair instructions remain in working context but cannot become user-authored proof. An opt-out is
-inherited by following children. The current instruction revision determines
-claim checks and streaming holds even when the initial turn needed neither.
-After any stateful or uncertain tool attempt, final tokens wait for completion
-review. Ordinary and no-tools steps return answer candidates to the same gate.
+inherited by following children. After a private read or a stateful or
+uncertain tool attempt, final tokens wait for the release and completion
+checks. Owner wording does not decide streaming eligibility. Ordinary and no-tools steps return answer candidates to the same gate.
 Neither writes a standalone assistant draft to a Working Surface or publishes
 its text on a loop progress event. Native tool calls still require their
 assistant envelope. Only the visible-outcome transaction promotes the accepted
@@ -1435,12 +1434,17 @@ It enforces these current invariants:
   are reconcilable control-store writes, with no file verification obligation;
 - repair cannot exceed the configured budget.
 
-Before approval, compare the final proposal after hook changes to the active
-literal requirements. Do not dispatch a conflicting recipient, quoted body,
-destination, task or reminder. Bind a named file to the complete quoted
-literal or bare path token. An extension prefix or the tail of a long path
-cannot stand in for the target. This negative check never supplies missing
-authority. The invocation service binds authorized arguments after hooks and permission
+### Execution evidence
+
+The model interprets the owner's task, including examples, prohibitions,
+revisions, dates, recipients and whether to ask a question. Native tool
+arguments express a proposal. An explicit plan declares which results must
+be proven. The runtime never reconstructs either from prose. It checks for a
+new owner instruction before dispatch and preserves the version associated
+with every observation. Follow-ups can change the model's next decision but
+cannot move a registered deadline or authorize a past effect.
+
+The invocation service binds authorized arguments after hooks and permission
 checks to domain readbacks before settling the effect ledger. The host retains
 only the resulting action identities and confirmation state alongside private
 checkpoint evidence. Trace references and the ledger contain no action fields.
@@ -1456,121 +1460,30 @@ Reusing a delivery ID for changed arguments is also refused. Known failures
 before dispatch can be retried. A different message with its own ID, or a
 new task, requires a separate approval. A confirmed delivery remains an
 independent event even when a second send to the same recipient fails.
-Each dispatch key and each confirmed remote message can close only one
-delivery obligation. Checkpointed digests bind those identities without
-adding message bodies to public receipts. Match goals to evidence one to one,
-so a general goal cannot consume the only receipt for a more specific one.
-Number duplicate destinations in partial summaries by request order.
-This coalescing applies only to the registered delivery contract.
+A delivery key and a remote message can each prove one send. A replay
+cannot become independent proof by citing a different observation or by
+omitting the first receipt from the citation list.
 
-For direct file reads and saves, personal-task changes, reminders and sends,
-the host holds the reply until it has checked each requested action separately.
-Match a reminder request at its instruction boundary, preserving offsets when
-masking times. A report that somebody reminded the user creates no obligation.
-Identify the current action before interpreting a historical question. A
-question inside a future activity does not turn that request into a past
-event. Independent commands outside a draft use the same literal operands
-and withdrawals as standalone commands. Each independent prohibition also
-withdraws its own earlier request.
-Concrete paths, recipients, task IDs and requested status, quoted content and
-explicit titles, weekdays, calendar dates, elapsed durations, clocks and
-zones must match current-run evidence. Treat an ISO timestamp as one calendar
-expression when locating an instruction. Its offset and date belong to the
-same clock in both a proposal and a displayed receipt. Vague times cannot
-certify a precise instant. Only a quoted title operand or labeled title supplies a literal
-title. Leave the wording of an ordinary reminder to the model. Do not turn
-the words left after removing a command and a date into an equality check.
-A name quoted inside an activity need not be the title. Treat the body of
-a reminder or new task as future work. It does not require an immediate
-send, file access, record lookup or completion of the new task. Separate
-commands and prohibitions outside that body still apply. Within a new task's
-activity, only a reminder with an explicit clock or delay adds an independent
-notification requirement. A due day alone does not. A duration given
-alone in a correction replaces the previous delay. An elapsed trigger
-belongs to its own clause. Keep durations and dates in surrounding narrative
-and future activities outside that trigger. The first task operation governs
-the item even when its title describes another operation. In a displayed confirmation,
-compare clocks in the registered zone and allow sentence punctuation after
-a quoted title. Only the presentation has this latitude. The owner-specified
-title, approved arguments and stored fields must agree exactly.
+The authoritative component verifies the concrete mutation before projecting
+the result. File writes bind the path and verified content version. Personal
+task writes check the owner, target, version and submitted fields. Timestamps
+compare by instant with a separate timezone check. The scheduler compares the
+entire stored definition under its lock, before filtering private fields. An
+interval, disabled definition, manual run or removal can prove a schedule
+operation without proving registration of a one-time reminder. A task awaiting
+reminder synchronization is a committed task and an incomplete registration.
+It must not trigger another create. A reported write with no matching readback
+is uncertain. The host never reruns the write to obtain a better answer.
 
-At each decision, bind the accepted instruction version and digests of its individual
-objectives to the invocation evidence. A later correction cannot borrow a
-receipt for a newly introduced objective. An explicit withdrawal drops its
-corresponding obligation without requiring the cancelled action to execute.
-Dispatch and completion derive obligations and prohibitions from the same
-ordered instructions. Separate commands and explicitly separate quoted
-messages remain distinct inside a sentence. A quoted body cannot declare
-recipients or commands. Withdrawing a named target leaves the other targets
-in place. An unspecified later target cannot undo that restriction. A
-correction amends the latest matching objective and retains its independent
-constraints, including the date and time on a change of subject.
-The verified interaction clock available at dispatch takes precedence over
-the service clock. Later clock reads cannot move a settled relative deadline.
-Compare instants independently of their wire representation. A declared
-timezone is a separate constraint. Check an explicit schedule title against
-the stored title. Bind the background prompt to the authorized prompt, which
-can use different wording. A trigger-only update retains the stored prompt.
-The same policy applies to the cited evidence for a completed plan objective. Reading
-a different object, citing proposed prose and looking up an existing schedule
-cannot prove a change. An unverified proposal is discarded. A compound request
-can return a bounded account of verified and outstanding targets. The gate
-never repeats a write to obtain proof. A pending registration can prove the
-task was saved without proving its reminder was scheduled.
-
-Derive required actions once per immutable instruction revision. The final
-answer check, bounded reply and delivery status share one in-memory receipt
-assessment. A truthful limitation can be shown while its action remains
-unfulfilled. The assessment and its private targets never enter decision
-events or checkpoints.
-
-The language boundary recognizes common explicit Chinese and English requests,
-including compound requests. A direct file request binds the same literal
-path syntax used for receipt matching, including quoted names. Resolve named
-reads and saves against the invocation workspace frozen in the private receipt,
-including after resume. Another directory with the same suffix does not count.
-A reply may abbreviate the name of an already matched file. Attachment names
-are separate from workspace paths. A quoted read
-example, a question about an earlier action or a negated instruction does
-not establish an obligation. Distinguish the object of a reported action
-from the destination of a new instruction or prohibition. Use the same
-quoted literal boundaries for owner restrictions, read operands, action
-targets and proof. Preserve the exact quoted data, including line breaks,
-without promoting its words to new actions, claims or recipients. Split a
-negative follow-up outside quoted payloads so its targets cannot replace or
-expand the preceding obligation. Bind each operation to its own object,
-including in withdrawals. A coordinated “read and edit” can share a path.
-Reading personal records or an unnamed attachment before exporting a file
-does not require reading the destination as source material. The tool still
-checks its version before overwriting it. Keep filenames out of both the
-verb scan and the literal write contents. Repeated instructions for one
-literal path must all hold for its
-current revision. A permission qualifier with no path constrains the
-requested reads without demanding another file. Distinct targets and
-independent unnamed requests still require separate evidence. Questions,
-explanations and refusals can still be delivered. This does not establish the meaning of arbitrary prose or infer
-a recipient from a pronoun. These checks do not decide access or choose tools.
-
-The input vocabulary lives in `control/actions/`. It produces typed
-constraints for both the original request and independent assertions in the
-proposed reply. A comma or conjunction alone does not introduce another
-assertion. Keep a time with the action it qualifies unless the next phrase
-confirms its own action. Check each against the same private receipts. For a combined
-read and save confirmation, bind each named operand to the action that
-reports it. A matching path cannot substitute a write receipt for a read
-or prove a separate operation. An affirmative
-external-action claim needs proof even on a read-only request, after a
-negative instruction or beside a limitation. Check a single reminder's
-displayed date, time and explicit title together, including labeled lines after
-the confirmation. Repeated descriptions of the same state do not require
-new effects. For a list of reminders, check each reported trigger against a
-distinct registration. A shared heading does not require its own receipt. Omit quoted examples. An unsupported statement cannot erase
-an already verified request or cause another dispatch. Report the confirmed
-targets, omit conflicting details, and keep that response partial. Reject
-unsupported content without exposing invented destinations. Check unsettled
-effects and required verification before accepting any proposal. A
-clarification can be delivered without proof of completion, but the journal
-still accounts for the outstanding request.
+The registry marks the invocation immediately before entering the tool.
+Superseded proposals and validation or approval rejections remain in the
+trace but create no outstanding operation. The execution journal tracks
+failed writes separately from text delivery and read observations. A
+successful retry resolves the same command by its final authorized arguments
+or by the durable task request, action and item identity. A clock lookup, successful discovery or unrelated operation cannot
+resolve a failed write. A failed attempt without an effect remains visible in
+the ledger even after a successful retry. If a required plan cannot finish,
+delivery reports confirmed changes separately from the incomplete plan.
 
 For verified feedback on an assistant reply, the reply context carries the
 selected scope and the absence of any confirmed lasting change. Apply the
@@ -1579,21 +1492,15 @@ and dialogue. Feedback by itself neither buffers the reply nor edits its
 opening words. Model wording cannot grant a write, prove persistence or
 change scope. The post-turn review owns learning.
 
-Asking for wording the user can send creates no delivery obligation. The host
-still holds a message draft through completion to check for a delivery claim
-outside the proposed copy. A separate instruction to send it, or a claim that
-the assistant has sent it, requires matching current-run proof. Quoted wording
-does not establish a command to send or a delivery receipt.
-
-The same check withholds a standalone promise to inspect a file without a
-read receipt. A request to paste a missing line does not claim its content.
-A statement giving the line still needs proof alongside a limitation.
-On a record-lookup opt-out, an admission of uncertainty is
-valid, but a categorical denial of prior disclosure is unsupported. Empty
-personal-task results alone cannot establish an empty schedule or an absence
-of prior conversations. Chat holds these guarded responses through completion
-and returns a scope-limited explanation on rejection. These checks cannot
-authorize another read, execute an action or bypass the model's tool policy.
+Prose can explain results but cannot create a receipt. The completion gate
+checks actual operations, required plans, job exits and validation evidence.
+It neither classifies example dialogue as an action nor certifies the factual
+accuracy of free text. A response without a tool invocation or declared
+execution requirement has a text delivery and zero confirmed operations.
+The preview capability is chat only. Its prompt states that limitation and
+its transport exposes no executable tool channel. Measure omitted calls,
+incorrect intent and unsupported narration in model evaluations. Test
+authorization, effects, attribution and validation deterministically.
 
 Every rejected proposal retains its underlying evidence or plan reason. The
 completion gate evaluates that evidence first, then applies the remaining
@@ -1611,11 +1518,11 @@ repair, advance its counter or inject an instruction for an unfunded step.
 
 A run can finish the loop without fulfilling its task. The terminal receipt
 records loop status, stop reason, delivery, resumability and counts of ledger
-outcomes separately. A completed delivery requires both a completed loop and
-fulfilled work. When an explicit action is missing, partial delivery requires
-a settled receipt for another requested action. Reading the clock or discovering
-tools cannot count as part of a reminder. The ledger tracks applied effects, known no-effect failures and
-unresolved attempts independently of successful reads. Only a completed
+outcomes separately. For a failed operation, partial delivery requires a
+confirmed change. A saved task awaiting notification registration is partial.
+Control-plan bookkeeping remains in the ledger and does not increment the
+business effect counts. An uncertain attempt still blocks the entire result.
+Only a completed
 delivery or a separate successful launch acknowledgement can be stored as a
 successful answer. When a suspended run reaches chat without a handoff,
 it is blocked. An unconfirmed detach is a failed handoff. Neither enters
@@ -1959,16 +1866,22 @@ The model uses `todo_write` when a user-visible plan materially helps execution.
 The runtime owns plan ID, version, transition validation, and optimistic
 concurrency. A new item declares a single result type in `proof`. Its `content`
 is display text in any language. Neither the evidence type nor the `target`,
-once supplied, may change. A pending item may complete directly with proof.
+once supplied, may change. A required plan or item cannot become optional
+through a patch. A pending item may complete directly with proof. A new
+task, reminder or schedule can cite one creation receipt without copying
+a generated object ID. Existing objects require a matching ID.
 A rejected mutation has no effect and leaves the previous version editable.
 
 When `todo_write` is available, each eligible observation exposes its host
 `evidence_ref` and the result types and targets it can support. Completion
 checks cited IDs from earlier decisions against the current run at mutation
-and again at delivery. File reads require continuous displayed coverage of
+and again at delivery. Plan, item and observation references are opaque
+alphabetic tokens that pass through the same privacy filter as tool content.
+File reads require continuous displayed coverage of
 the identified revision, excerpts need a displayed range, and attachment
 IDs are separate from workspace paths. A task mutation proves a task change.
-Only a synchronized notification proves a reminder. A generic observation
+Only a synchronized notification or enabled one-shot registration proves
+a reminder. Schedule changes have their own proof. A generic observation
 names the tool and cannot replace a domain receipt. Text references identify
 actual owner input or a nonempty final response without requiring a fabricated
 tool citation. They cannot discharge an execution item. A description is never parsed to infer a proof or target.
@@ -1977,6 +1890,7 @@ Important invariants:
 
 - at most one item is `in_progress`;
 - completed required items cite current-run evidence;
+- distinct sends require distinct verified deliveries;
 - blocked items carry a reason;
 - cancellation marks the run-owned active plan cancelled;
 - the completion gate reads the current `RunPlan`, not model prose.

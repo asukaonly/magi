@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
 
 import pytest
 
@@ -25,7 +24,6 @@ def bind(name, args, **data):
 def test_one_write_proves_task_and_synchronized_reminder_and_keeps_private_details_out_of_refs():
     receipts = bind("personal_task_update", ARGS, item=ITEM, reminders_pending=False)
     assert [r.kind for r in receipts if r.confirmed] == ["task", "reminder"]
-    assert receipts[1].instant == datetime.fromisoformat(STAMP).timestamp()
     record = ToolExecutionEvidence("personal_task_update", True, "external_write", "reconcilable",
                                    action_receipts=receipts)
     assert ToolExecutionEvidence.from_dict(json.loads(json.dumps(record.to_dict()))) == record
@@ -57,23 +55,36 @@ def test_progress_cannot_claim_an_existing_reminder_or_a_different_task():
     assert not bind("personal_task_update", delete, deleted_ids=["two"])[0].confirmed
 
 
-def test_schedule_requires_matching_trigger_user_session_and_prompt():
-    command = {"action": "add", "schedule": {"target": {"prompt": "打电话"},
-        "trigger": {"trigger_type": "once", "config": {"run_at": STAMP}}}}
-    origin = {"user_id": "owner", "session_id": "s", "owner_kind": "agent_created"}
-    payload = {"prompt": "打电话", "kind": "agent_task"}
-    trigger = {"trigger_type": "once", "config": {"run_at": datetime.fromisoformat(STAMP).timestamp()}}
-    schedule = dict(schedule_id="agent-task:one", enabled=True, target_payload=payload, trigger=trigger, metadata=origin)
-    assert bind("schedule", command, schedule=schedule)[0].confirmed
-    assert not bind("schedule", {"action": "get"}, schedule=schedule)
-    assert not bind("schedule", {**command, "schedule_id": "two"}, schedule=schedule)[0].confirmed
-    assert bind("schedule", {**command, "schedule_id": "one"}, schedule=schedule)[0].confirmed
-    retime = {"action": "update", "schedule_id": schedule["schedule_id"], "patch": {"trigger": trigger}}
-    assert bind("schedule", retime, schedule=schedule)[0].confirmed
-    assert not bind("schedule", retime, schedule={**schedule, "target_payload": {"kind": "agent_task"}})[0].confirmed
-    for changes in ({"enabled": False}, {"trigger": {}}, {"metadata": {**origin, "session_id": "other"}},
-                    {"target_payload": {**payload, "prompt": "other"}}, {"trigger": {**trigger, "config": {"run_at": 1}}}):
-        assert not bind("schedule", command, schedule={**schedule, **changes})[0].confirmed
+def test_schedule_requires_a_verified_mutation_even_when_the_definition_is_private():
+    trigger = {"trigger_type": "once", "config": {"run_at": STAMP}}
+    spec = {"trigger": trigger, "target": {"prompt": "Call"}}
+    command = {"action": "add", "schedule_id": "one", "schedule": spec}
+    record = {"schedule_id": "agent-task:one", "enabled": True}
+    data = {"schedule": record, "readback_verified": True}
+    change, reminder = bind("schedule", command, **data)
+    assert change.confirmed and change.kind == "schedule"
+    assert reminder.confirmed and reminder.target == record["schedule_id"]
+    assert not bind("schedule", {"action": "get"}, **data)
+    assert not bind("schedule", command, schedule=record)[0].confirmed
+    assert not bind("schedule", {**command, "schedule_id": "two"}, **data)[0].confirmed
+    retime = {"action": "update", "schedule_id": record["schedule_id"], "patch": {"trigger": trigger}}
+    assert bind("schedule", retime, **data)[1].confirmed
+    assert not bind("schedule", command, readback_verified=True, schedule={**record, "enabled": False})[0].confirmed
+
+
+@pytest.mark.parametrize("op", ["add", "update", "remove", "run"])
+def test_schedule_changes_are_not_automatically_reminders(op):
+    identity = "agent-task:one"
+    command = {"action": op, "schedule_id": identity}
+    if op in {"add", "update"}:
+        command["schedule" if op == "add" else "patch"] = {"enabled": False}
+        data = {"schedule": {"schedule_id": identity, "enabled": False}, "readback_verified": True}
+    elif op == "remove":
+        data = {"schedule_id": identity, "removed": True}
+    else:
+        data = {"schedule_id": identity, "result": {"success": True}}
+    assert [row.kind for row in bind("schedule", command, **data) if row.confirmed] == ["schedule"]
+    assert not any(row.confirmed for row in bind("schedule", {**command, "schedule_id": "wrong"}, **data))
 
 
 def test_reads_bind_managed_identity_or_canonical_authorized_path(tmp_path):
@@ -106,4 +117,4 @@ def test_utc_serialization_of_the_same_instant_preserves_the_declared_timezone()
     item = {**ITEM, "remind_at": "2031-01-01T02:00:00Z"}
     task, reminder = bind("personal_task_update", ARGS, item=item, reminders_pending=False)
     assert task.confirmed and reminder.confirmed
-    assert reminder.instant == datetime.fromisoformat(STAMP).timestamp() and reminder.zone == "Asia/Shanghai"
+    assert task.target == reminder.target == ITEM["id"]

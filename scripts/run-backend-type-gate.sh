@@ -194,8 +194,8 @@ BOUNDARY_TARGETS=(
   magi/agent/execution/completion_gate.py magi/agent/execution/completion_policy.py
   magi/agent/execution/context_fingerprint.py magi/agent/execution/contracts.py
   magi/agent/execution/evidence.py magi/agent/execution/journal.py
-  magi/control/actions magi/agent/execution/action_receipts.py
-  magi/agent/execution/action_proposal.py magi/agent/execution/action_binding.py
+  magi/control/run_plan.py magi/agent/execution/plan_evidence.py
+  magi/agent/execution/action_receipts.py magi/agent/execution/action_binding.py
   magi/agent/execution/instructions.py magi/agent/execution/memory_proposal.py
   magi/agent/execution/local_tool_rendering.py magi/agent/execution/model_capabilities.py
   magi/agent/execution/model_context_port.py magi/agent/execution/reasoning.py

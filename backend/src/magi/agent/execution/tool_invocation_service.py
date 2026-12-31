@@ -25,7 +25,7 @@ from magi.runtime_trace import build_root_span_id, build_trace_id, normalize_tur
 from magi.tools.effect_ledger import ToolEffectIntent, ToolEffectLedger, ToolEffectState
 
 from .action_binding import RECEIPT_TOOLS, ToolEffectReceipt, bind_actions
-from .tool_metadata import ToolCapabilityMetadata, declared_capability
+from .tool_metadata import ToolCapabilityMetadata, ToolEffectClass, declared_capability
 
 logger = logging.getLogger(__name__)
 _SUMMARY_LIMIT = 500
@@ -210,11 +210,16 @@ class ToolInvocationService:
                 span.set_attributes(_initial_span_attributes(call, ctx, runtime))
                 try:
                     authorized = deepcopy(dict(call.args))
-                    if ctx.effect_receipt is not None:
-                        ctx.effect_receipt.dispatched_arguments = authorized
-                    target = ToolDispatch(entry, effect_attempt.ledger if effect_attempt is not None else None)
+
+                    def mark_invoked() -> None:
+                        if ctx.effect_receipt is not None:
+                            ctx.effect_receipt.dispatched_arguments = authorized
+
+                    target = ToolDispatch(entry, effect_attempt.ledger if effect_attempt else None, mark_invoked)
+                    # Loss of contact with the registry is uncertain even if
+                    # the invocation signal has not yet reached this caller.
                     dispatched = True
-                    result = await self._tool_registry.execute(target, deepcopy(dict(call.args)), ctx.execution_context)
+                    result = await self._tool_registry.execute(target, deepcopy(authorized), ctx.execution_context)
                     if call.name in RECEIPT_TOOLS:
                         actions = bind_actions(
                             call.name, authorized, success=(
@@ -225,12 +230,12 @@ class ToolInvocationService:
                         )
                         if ctx.effect_receipt is not None:
                             ctx.effect_receipt.actions = actions
-                        if call.name in EXTERNAL_SEND_NAMES and result.success and not any(
+                        if result.success and metadata.effect_class is not ToolEffectClass.READ_ONLY and not any(
                             action.confirmed for action in actions
                         ):
                             result = ToolResult(
                                 success=False, operation_status="uncertain", error_code="TOOL_EFFECT_UNCERTAIN",
-                                error="Delivery was not confirmed for this recipient and session. Do not resend.",
+                                error="The result did not confirm the authorized operation. Reconcile before retrying.",
                             )
                     await finish_cleanup(_finish_effect_from_result(effect_attempt, result))
                     snapshot = _build_tool_execution_snapshot(result, runtime)

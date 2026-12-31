@@ -16,7 +16,6 @@ from magi.runtime_trace.ids import tool_span_id
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 from ..memory_proposal import InputBasis, UnverifiedInput, verify_proposal
-from ..action_proposal import consistent_with_request
 from ..child_context import ChildLaunchContext
 from ..child_result import ForegroundDelivery
 from magi.agent.execution.action_binding import ToolEffectReceipt
@@ -272,15 +271,6 @@ class _RegisteredToolExecutor:
             guarded = self._apply_worker_guardrails(final_request)
             if isinstance(guarded, ToolCallResult):
                 return ToolResult(success=False, error=guarded.error, error_code=guarded.error_code)
-            if not consistent_with_request(
-                request.tool_name, guarded, instructions=request.instructions,
-                evidence=request.evidence, workspace=request.workspace_root,
-            ):
-                return ToolResult(
-                    success=False,
-                    error_code="ACTION_REQUEST_MISMATCH",
-                    error="The proposed change conflicts with the current request. Verify the target and parameters.",
-                )
             try:
                 basis = await self._bind_memory_input(request, guarded, context)
             except UnverifiedInput as exc:

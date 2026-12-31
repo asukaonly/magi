@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .action_receipts import action_coverage
+from .action_receipts import incomplete_operation
 from .instructions import RunInstructions
 from .completion_policy import CompletionPolicy
 from .plan_evidence import PlanEvidence
@@ -118,6 +118,14 @@ class CompletionGate:
                 evidence_refs=refs,
             )
 
+        if gap := incomplete_operation(evidence):
+            return CompletionDecision(
+                outcome=CompletionOutcome.BLOCKED,
+                reason_code=gap,
+                observations=("An operation has no confirmed result. Do not repeat a committed change.",),
+                evidence_refs=refs,
+            )
+
         plan_decision = _evaluate_required_plan(
             run_plan,
             evidence=evidence,
@@ -187,23 +195,8 @@ class CompletionGate:
                 evidence_refs=refs,
             )
 
-        actions = action_coverage(instructions, evidence, reply=final_response)
-        if gap := actions.gap:
-            read_scope = gap in {"tasks_only", "history"}
-            return CompletionDecision(
-                outcome=CompletionOutcome.BLOCKED,
-                actions=actions,
-                reason_code="insufficient_read_scope" if read_scope else "missing_action_receipt",
-                observations=(
-                    "The available record scope does not support this conclusion."
-                    if read_scope else "No matching confirmed action receipt was available.",
-                ),
-                evidence_refs=refs,
-            )
-
         return CompletionDecision(
             outcome=CompletionOutcome.COMPLETE,
-            actions=actions,
             reason_code="evidence_satisfied",
             evidence_refs=refs,
         )

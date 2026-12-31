@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from .action_receipts import ActionCoverage
+from typing import Any
 
 
 class CompletionOutcome(str, Enum):
@@ -123,7 +120,6 @@ class CompletionDecision:
     observations: tuple[str, ...] = ()
     evidence_refs: tuple[EvidenceRef, ...] = ()
     reasoning_helpful: bool = False
-    actions: ActionCoverage | None = field(default=None, repr=False, compare=False)
 
     @property
     def repairable(self) -> bool:

@@ -11,6 +11,13 @@
   },
   "chat": {
     "action": {
+      "confirmed": {
+        "save": "文件已保存。",
+        "task": "任务变更已保存。",
+        "reminder": "提醒已注册。",
+        "schedule": "定时操作已生效。",
+        "send": "消息已送达。"
+      },
       "plan_unavailable": "我暂时无法读取任务计划，没能核实每一步的完成情况。",
       "command_pending": "命令还没有返回最终结果。请先检查运行状态，避免重复执行。",
       "plan_incomplete": "我还没能核实计划中所有必做步骤是否都已完成。",
@@ -18,19 +25,9 @@
       "refresh_failed": "设置已经保存，但运行中的服务刷新失败。请先核对当前生效的配置。",
       "validation_incomplete": "最新改动还没通过全部必要检查，请先核验再使用。",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
-      "verified": "已核实 {verified}。",
-      "verified_with_conflict": "已核实 {verified}。其余细节无法核实，已省略。",
-      "kind_file": "读文件",
-      "kind_save": "保存文件",
-      "kind_task": "更新任务",
-      "kind_reminder": "设置提醒",
-      "kind_send": "发送消息",
-      "partial": "已核实 {verified}。还没核实 {missing}，请先别当作全部完成。",
-      "file": "我没能读到这个文件。可以把文件上传到这里，或贴出相关内容。",
-      "history": "我现在不能确定，也没法断定你以前有没有说过。",
-      "tasks_only": "这次查的待办里没找到匹配项。其他安排我还不能确认。",
-      "unconfirmed": "我没拿到这次操作的成功确认，请先别当作已经办好了。",
-      "preview": "试聊里我没法实际执行，这件事还没办。"
+      "reminder_pending": "任务已保存，提醒还在等待注册。",
+      "action_failed": "有操作未完成，请先检查失败的步骤。",
+      "unconfirmed": "我没拿到这次操作的成功确认，请先别当作已经办好了。"
     },
     "forget": {
       "withdrawn": "已撤回 {count} 条相关的原始记忆。",

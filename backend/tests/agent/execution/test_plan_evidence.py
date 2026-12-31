@@ -50,14 +50,19 @@ def test_tool_reference_cannot_change_proof_kind_or_alias_another_call():
     assert not verify("task", "one", ("other",))
     assert not verify("reminder", "one", ("task",))
     assert not verify("task", "two", ("task",))
-    assert not verify("task", "", ("task",))
+    assert verify("task", "", ("task",))
+    assert not verify("task", "personal_task_update", ("task",))
+    update = replace(operation, evidence_id="new", action_receipts=(ActionReceipt("task", "one", "update", True),))
+    latest = PlanEvidence.for_dispatch([operation, update], "")
+    assert not latest("task", "", ("task",))
+    assert not latest("task", "", ("new",))
+    assert latest("task", "one", ("new",))
     assert verify("final_response", "", ("task",))
     assert not verify("final_response", "", ("unseen",))
     assert not verify("final_response", "one", ("final_response",))
     assert not PlanEvidence.for_dispatch([operation, replace(operation, tool_call_id="replay")], "")(
         "task", "one", ("task",)
     )
-
 
 
 def test_host_exposes_only_eligible_references_and_recorded_targets():
@@ -80,3 +85,26 @@ def test_host_exposes_only_eligible_references_and_recorded_targets():
     state.selected_tool_names = ["file_read"]
     state.observe(result, message)
     assert state.messages[-1] == message
+
+
+def test_model_can_cite_exact_references_even_when_surrounding_text_is_redacted():
+    from magi.agent.execution.function_calling.llm import _redact_messages_for_cloud_egress
+    from magi.agent.execution.plan_evidence import plan_reference
+    from magi.control.run_plan import apply_plan_mutation
+
+    plan = apply_plan_mutation(
+        None, session_id="s", run_id="r", plan_id=None, expected_version=0, required=True, status=None,
+        item_mutations=[{"content": "Read A.txt", "target": "A.txt", "proof": "file_read"}],
+    )
+    item = plan.items[0]
+    observed = ToolExecutionEvidence(
+        "file_read", True, "read_only", "read_only", action_receipts=page("a", end=10).action_receipts,
+    )
+    # This test card used to collide with numeric substrings in machine identifiers.
+    content = plan_reference(observed) + json.dumps(plan.to_dict()) + "\n4111111111111111"
+    messages, changed = _redact_messages_for_cloud_egress([{"role": "tool", "content": content}])
+    ref, record, protected = messages[0]["content"].splitlines()
+    assert changed and protected == "[REDACTED_CARD]"
+    assert json.loads(record)["plan_id"] == plan.plan_id
+    assert json.loads(record)["items"][0]["id"] == item.id
+    assert PlanEvidence.for_dispatch([observed], "")(item.proof, item.target, (json.loads(ref)["evidence_ref"],))

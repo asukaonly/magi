@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 import json
+from pathlib import Path
 from typing import Any
 
 from ....utils.model_context_messages import ModelContextItemKind, build_runtime_message
-from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 from ..action_binding import ActionReceipt
-from magi.control.actions.requirements import requested_actions
 from ..evidence import ToolExecutionEvidence
 
 
@@ -59,23 +58,25 @@ def with_instruction_coverage(
     return annotate(data)
 
 
-def requested_child_reads(
-    reads: tuple[ActionReceipt, ...], delivery: Any, user_input: str, workspace: str | None,
+def current_child_reads(
+    reads: tuple[ActionReceipt, ...], delivery: Any, workspace: str | None,
 ) -> tuple[ActionReceipt, ...]:
-    """Bind child observations to exact parent targets, never to a basename alone."""
+    """Accept a private full read in the parent's workspace from a current child."""
     children = child_payloads(delivery)
-    if not children or any(child.get("requires_review") is not False for child in children):
+    if not workspace or not children or any(child.get("requires_review") is not False for child in children):
         return ()
-    targets = {
-        resolve_path_from_workspace(goal.target, workspace=workspace)
-        for goal in requested_actions(user_input) if goal.kind == "file" and goal.target
-    }
+    root = Path(workspace).resolve()
     # Siblings have no observation order. Conflicting versions need a fresh read.
+    eligible = [
+        row for row in reads
+        if row.kind == "file" and row.operation == "file_read" and row.confirmed
+        and row.version and row.offset == 0 and row.complete
+        and Path(row.target).is_absolute() and Path(row.target).resolve().is_relative_to(root)
+    ]
     revisions: dict[str, set[str]] = {}
-    for read in reads:
-        if read.target in targets:
-            revisions.setdefault(read.target, set()).add(read.version)
-    return tuple(read for read in reads if len(revisions.get(read.target, ())) == 1)
+    for row in eligible:
+        revisions.setdefault(row.target, set()).add(row.version)
+    return tuple(row for row in eligible if len(revisions[row.target]) == 1)
 
 
 def missed_child_instructions(evidence: Sequence[ToolExecutionEvidence], version: int) -> str:

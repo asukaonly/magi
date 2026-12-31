@@ -14,7 +14,9 @@ from _shared.run_inputs import scripted_control
 from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.action_binding import ActionReceipt
 from magi.agent.execution.child_result import ForegroundDelivery
-from magi.agent.execution.function_calling.child_instructions import requested_child_reads
+from magi.agent.execution.function_calling.child_instructions import current_child_reads
+from magi.agent.execution.function_calling.run_journal import FunctionCallingRunJournal
+from magi.agent.execution.plan_evidence import PlanEvidence
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.runtime_tools import AgentTool
@@ -113,7 +115,17 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
         query = "Save the file west.txt."
     if case == "vague":
         query = "Read the file."
-    with patch.object(LLMProviderBridge, "chat_with_tools", provider):
+    deliveries = []
+    record = FunctionCallingRunJournal.record_terminal
+
+    async def capture(self, state, outcome, **kwargs):
+        if state.run_id == "parent":
+            deliveries.extend(state.tool_evidence)
+        return await record(self, state, outcome, **kwargs)
+
+    with patch.object(LLMProviderBridge, "chat_with_tools", provider), patch.object(
+        FunctionCallingRunJournal, "record_terminal", capture,
+    ):
         outcome = await host.run(AgentRunRequest(
             turn=UserTurnInput(text=query), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
             selected_tools=["agent", "file_read"], user_id="owner", control=control, session_id="session",
@@ -143,12 +155,21 @@ async def test_parent_can_rely_only_on_current_observed_child_file_reads(tmp_pat
             )
             assert report.data["child_run_id"] == state.child_run_id
             assert not isinstance(report, ForegroundDelivery)
-    if case in {"single", "parallel", "serial"}:
-        assert outcome.succeeded and outcome.content == "ALPHA"
+    assert outcome.content == "ALPHA" and len(deliveries) == 1
+    child, = deliveries
+    refs = (child.evidence_id,)
+    proof = PlanEvidence.for_dispatch(deliveries, query)
+    assert not proof("save", "result.txt", refs) and not proof("save", "west.txt", refs)
+    if case in {"partial", "mixed", "fabricated", "wrong_revision", "prefix"}:
+        assert not child.action_receipts
+        assert not proof("file_read", "west.txt", refs)
+    elif case in {"other", "same_name"}:
+        assert not proof("file_read", "west.txt", refs)
+        assert proof("file_read", proposals[0], refs)
     else:
-        assert outcome.status == "blocked" and outcome.failure_reason == "missing_action_receipt"
-        if case == "read_save":
-            assert "west.txt" in outcome.content and "result.txt" in outcome.content
+        assert outcome.succeeded
+        assert all(proof("file_read", path, refs) for path in paths)
+
 
 def test_only_one_current_revision_can_be_used_and_private_proof_never_roundtrips(tmp_path):
     west = ActionReceipt("file", str(tmp_path / "west.txt"), "file_read", True, version="v1", complete=True)
@@ -157,10 +178,11 @@ def test_only_one_current_revision_can_be_used_and_private_proof_never_roundtrip
     result = ForegroundDelivery.completed({"requires_review": False}, reads)
     assert str(tmp_path) not in result.model_dump_json()
     assert not ForegroundDelivery.model_validate(result.model_dump()).observed_reads
-    query = "Read west.txt and east.txt."
-    assert requested_child_reads(reads, result.data, query, str(tmp_path)) == (east,)
-    assert not requested_child_reads(reads, {"requires_review": True}, query, str(tmp_path))
-    assert not requested_child_reads(reads, {}, query, str(tmp_path))
+    outside = replace(east, target=str(tmp_path.parent / "elsewhere" / "east.txt"))
+    assert current_child_reads((*reads, outside), result.data, str(tmp_path)) == (east,)
+    assert not current_child_reads(reads, {"requires_review": True}, str(tmp_path))
+    assert not current_child_reads(reads, {}, str(tmp_path))
+    assert not current_child_reads(reads, result.data, None)
 
 
 @pytest.mark.parametrize("counts,settlement", [
