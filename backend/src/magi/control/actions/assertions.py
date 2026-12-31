@@ -258,7 +258,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
     claims: list[ActionGoal] = []
     details: list[ActionGoal] = []
     single_reminder = sum(g.kind == "reminder" for g in goals) == 1
-    success = bool(_DONE.search(masked) or _RETRY.search(masked))
+    general_claim = bool(_DONE.search(masked) or _RETRY.search(masked))
     limitation = False
     for clause, inherited in _assertion_parts(reply, masked):
         outside = mask_quoted(clause, fill=" ").strip()
@@ -267,7 +267,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
         limited = bool(_NEGATIVE.search(outside))
         limitation |= limited
         if "file" in requested and _DATA_ANSWER.search(outside) and not limited:
-            success = True
+            general_claim = True
         positives = [inherited] if inherited else [kind for kind in _SUBJECT if _positive(kind, outside, requested)]
         if single_reminder and not limited and not positives:
             if detail := _reminder_detail(clause, outside):
@@ -276,7 +276,6 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
             targets = explicit_targets(kind, clause)
             if kind == "file" and kind not in requested and not targets:
                 continue
-            success = True
             for target in targets or ("",):
                 goal = ActionGoal.parse(kind, clause, target, targets=targets)
                 if single_reminder and kind == "reminder":
@@ -295,6 +294,6 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
                 for target in targets or ("",):
                     claims.append(ActionGoal.parse(kind, reply, target, targets=targets))
     return AssertionReview(
-        claims=tuple(claims), limitation=limitation and not (success or claims or details),
-        denial=bool(_DENIAL.search(masked)), details=tuple(details),
+        claims=tuple(claims), details=tuple(details), limitation=limitation and not general_claim,
+        denial=not (claims or details) and bool(_DENIAL.search(masked)),
     )

@@ -1180,6 +1180,34 @@ def test_claim_of_a_saved_task_needs_a_receipt_even_when_asking_about_the_time()
     answer = "已新建任务「交预算」。明天几点提醒你？"
     assert receipt_gap(question, answer, []) == "unconfirmed"
     assert receipt_gap(question, "明天几点提醒你？", []) is None
+    proof = _receipt(item={**ITEM, "title": "交预算", "remind_at": None})
+    coverage = action_coverage(RunInstructions(question), [proof], reply=answer)
+    assert coverage.gap is None
+    assert [g.kind for g in coverage.verified] == ["task"]
+    assert [g.kind for g in coverage.missing] == ["reminder"]
+    assert receipt_gap(question, "已新建任务「别的事」。明天几点提醒你？", [proof]) == "partial"
+    assert receipt_gap(question, "已新建任务，已设置提醒。还有别的事吗？", [proof]) == "partial"
+    assert receipt_gap(question, "搞定了。还需要什么？", [proof]) == "partial"
+
+
+@pytest.mark.asyncio
+async def test_confirmed_progress_and_a_clarification_are_deliverable_as_partial():
+    from magi.agent.execution.function_calling.run_journal import FunctionCallingRunJournal
+
+    question = "新建任务，明天提醒我交预算，具体时间先问我。"
+    reply = "已新建任务「交预算」。明天几点提醒你？"
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="system", tools=[], instructions=RunInstructions(question),
+        tool_evidence=[_receipt(item={**ITEM, "title": "交预算", "remind_at": None})],
+    )
+    outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+        state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=reply),
+        run_input=AgentRunRequest(turn=UserTurnInput(text=question), selected_tools=[], user_id="owner",
+                                  system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT),
+    )
+    terminal = await FunctionCallingRunJournal(object()).record_terminal(state, outcome)
+    assert terminal.content == reply
+    assert terminal.delivery_status == "partial" and not terminal.succeeded
 
 
 def test_clock_and_description_stay_with_their_own_claim():

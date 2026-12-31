@@ -186,7 +186,7 @@ class ActionCoverage:
     def gap(self) -> str | None:
         if self.read_scope:
             return self.read_scope
-        if self.limitation or not (self.missing or self.disputed_details):
+        if not self.disputed_details and (self.limitation or not self.missing):
             return None
         if self.verified:
             return "partial"
@@ -253,11 +253,6 @@ def action_coverage(
         ActionCheck(goal, available[assigned[i]][1].evidence_id if i in assigned else None)
         for i, goal in enumerate(goals)
     ]
-    if review.limitation:
-        if not review.denial or not any(check.evidence_id and check.goal.kind != "file" for check in checks):
-            return ActionCoverage(tuple(checks), limitation=True, read_scope=scope)
-        # Avoid denying an already verified mutation or inviting a duplicate.
-        return ActionCoverage(tuple(checks), disputed_details=True, read_scope=scope)
     # Check the answer independently. A claim about an already requested
     # action must cite one of the receipts that actually proved that request.
     by_kind = {g.kind for g in goals}
@@ -276,7 +271,13 @@ def action_coverage(
             checks.append(ActionCheck(ActionGoal(claim.kind), None))
         else:
             disputed = True
-    return ActionCoverage(tuple(checks), disputed_details=disputed, read_scope=scope)
+    # A clarification may leave requests open, but must prove every affirmative claim.
+    if review.denial and any(c.evidence_id and c.goal.kind != "file" for c in checks):
+        disputed = True
+    return ActionCoverage(
+        tuple(checks), disputed_details=disputed, read_scope=scope,
+        limitation=review.limitation and len(claimed) == len(review.claims),
+    )
 
 
 def _only_empty_tasks(evidence: list[ToolExecutionEvidence]) -> bool:
