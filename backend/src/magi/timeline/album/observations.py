@@ -64,6 +64,29 @@ class Observation:
     origin: Origin = "other"
     genre: str | None = None
     section: Section | None = None
+    album_key: str | None = None
+    disc: int | None = None
+    position: int | None = None
+
+
+def single_navigation(provenance: dict[str, object], count: int | None) -> bool:
+    """Do not count merged bursts, frames, redirects or reloads as independent visits."""
+    if count not in (None, 1) or provenance.get("merged_visit_count", 1) != 1:
+        return False
+    if provenance.get("navigation") in ("reload", "redirect", "subframe", "start"):
+        return False
+    raw = provenance.get("transition")
+    if raw is None or raw == "":
+        return True
+    try:
+        transition = int(str(raw))
+    except ValueError:
+        return False
+    return not (transition & 0xC0000000) and transition & 0xFF not in {3, 4, 6, 8}
+
+
+def _position(value: object) -> int | None:
+    return value if type(value) is int and 0 < value < 10000 else None
 
 
 def music_source(event: Event) -> bool:
@@ -175,12 +198,26 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
     fields: dict[str, str] = {}
     for facet in declared_source_facets(event):
         name, value = facet.facet_name, facet.text_value
-        if value and name in {"music.track_id", "music.artist_id", "browser.url", "music.genre"}:
+        if value and name in {
+            "music.track_id",
+            "music.artist_id",
+            "music.album_id",
+            "browser.url",
+            "music.genre",
+            "music.origin",
+            "music.metadata_status",
+            "browser.navigation",
+            "browser.page_key",
+        }:
             if fields.setdefault(name, value) != value:
                 return None
     key, stamp, source = event["event_id"], event["timestamp"], event["source"]
     day = datetime.fromtimestamp(stamp, zone).date()
     if browser:
+        if not single_navigation(prov, facts.visit_count):
+            return None
+        if fields.get("browser.navigation", prov.get("navigation")) != prov.get("navigation"):
+            return None
         profile = prov.get("profile")
         url = prov.get("canonical_url")
         if not isinstance(profile, str) or not profile.strip() or not isinstance(url, str):
@@ -191,6 +228,10 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
         if not identity or (facts.title and sensitive_label(facts.title)):
             return None
         kind, subject, name, page, version, section = identity
+        if exact := fields.get("browser.page_key"):
+            if prov.get("page_key") != exact or not re.fullmatch("[a-f0-9]{64}", exact):
+                return None
+            page = digest([page, exact])
         observation = Observation(
             key,
             stamp,
@@ -204,6 +245,11 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
             section=section,
         )
     else:
+        if (
+            prov.get("metadata_status") == "missing"
+            or fields.get("music.metadata_status") == "missing"
+        ):
+            return None
         track = fields.get("music.track_id")
         if not track or not facts.title or not _plain(facts.title):
             return None
@@ -224,12 +270,22 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
             else digest(["track", track])
         )
         raw_origin = prov.get("play_source")
+        typed_origin = fields.get("music.origin", prov.get("origin"))
+        if typed_origin != prov.get("origin", typed_origin):
+            return None
         origin: Origin = "other"
-        if raw_origin in ("userfm", "fm", "radio", "autoplay"):
+        if raw_origin in ("userfm", "fm", "radio", "autoplay", "queue") or typed_origin in (
+            "radio",
+            "personal_fm",
+            "queue",
+        ):
             origin = "radio"
         elif raw_origin in ("search", "artist", "album"):
             origin = raw_origin
         genre = fields.get("music.genre")
+        album_id = fields.get("music.album_id")
+        if album_id and str(prov.get("album_id", "")) != album_id:
+            return None
         observation = Observation(
             key,
             stamp,
@@ -242,6 +298,9 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
             facts.title,
             origin,
             genre if _plain(genre) else None,
+            album_key=digest(["album", album_id]) if album_id else None,
+            disc=_position(prov.get("disc_number")),
+            position=_position(prov.get("track_number")),
         )
     # Aggregates are the same in both arms. A display-only original must not even
     # contribute an occurrence count, a date or a baseline to a model-eligible group.

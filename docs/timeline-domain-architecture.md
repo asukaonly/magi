@@ -2,6 +2,13 @@
 
 ## Monthly album selection
 
+Passive groups ignore merged browser bursts, subframes, reloads and redirect
+chains as evidence of a return. The exact page key takes precedence over a
+shared canonical path when available. A confirmed single-day sequence on one
+album and disc cannot by itself qualify as an artist discovery. Unnamed
+updates do not provide music labels. Git operations cannot enter the generic
+activity selector or be sent to its model.
+
 The calendar's bounded overview is an activity sample, never a complete set of
 owner expressions. The album reads notes, opted-in owner turns and attributed
 imports separately through PersonalHistory. Confirmed experience members and

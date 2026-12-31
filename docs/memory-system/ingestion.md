@@ -278,6 +278,31 @@ barriers in one batch. A blocked revision must not trigger enrichment. The
 NetEase metadata callback receives an explicit host approval only for an
 allowed item. Its optional Last.fm service still requires separate opt-in.
 
+### Source observations used in a personal review
+
+The host keeps source facts on the existing L1 revision. A new plugin package
+changes future captures and explicit range rereads. It does not backfill a
+live library. Check the coverage of each source before interpreting omissions.
+
+- NetEase pairs a track ID and normalized update time before a bounded lookup
+  in the local track caches. This is a latest update, even when a duration is
+  available. A missing title yields a restricted observation and a metadata
+  gap. An exact reread with a title revises the same source object. The capture
+  timestamp dates the enrichment. The cache version, metadata source, playback
+  origin, album, disc and track number are optional. Never invent a play count.
+- Chrome retains the separate visit ID and predecessor. Its exact page key
+  includes profile, target, query and fragment. A visual burst may contain
+  several distinct pages. Only a recognized URL form supplies typed search
+  terms or both directions endpoints. The title and local navigation URL have
+  separate permissions. A title alone cannot establish a page identity.
+- Git device collectors and the receiver must agree on the version 2
+  `git_activity.session` declaration. Only the selected repository and full
+  reflog targets supply commit metadata. Author time, committer time and
+  local version tags describe the observed target. The original occurrence
+  time is the local operation. A tag at capture establishes neither tag
+  creation time nor publication. Unresolved targets leave a gap and still
+  retain the action. The review keeps Git local.
+
 ### Searchable source details
 
 A compact timeline summary and a retrievable fact serve different readers.

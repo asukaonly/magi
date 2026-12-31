@@ -106,10 +106,30 @@ def _links(rows: list[Observation], kind: Kind) -> tuple[Link, ...]:
     return tuple(options)
 
 
+def album_sequence(rows: list[Observation]) -> bool:
+    """Check the observed track order without claiming the listener started a queue."""
+    if len(rows) < 2 or not rows[0].album_key or not rows[0].disc:
+        return False
+    return all(
+        a.stream == b.stream
+        and a.album_key == b.album_key
+        and a.disc == b.disc
+        and a.position is not None
+        and b.position == a.position + 1
+        and a.timestamp < b.timestamp
+        and a.day == b.day
+        and a.origin != "search"
+        and b.origin != "search"
+        for a, b in pairwise(rows)
+    )
+
+
 def _group(rows: list[Observation], kind: Kind, subject: str, title: str) -> Group | None:
     if len(rows) < 2:
         return None
     rows.sort(key=lambda r: (r.timestamp, r.event_id))
+    if kind in ("music", "genre") and album_sequence([r for r in rows if r.origin != "radio"]):
+        return None
     count = len(rows)
     days = len({r.day for r in rows})
     distinct = len({r.object_id for r in rows})

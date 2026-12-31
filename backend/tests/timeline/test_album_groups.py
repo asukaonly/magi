@@ -84,6 +84,68 @@ def test_browser_uses_only_structural_facts_within_one_profile():
         older, page("b", instant(9), "owner/map/releases/tag/v1.0.1", profile="else")
     )
     assert not grouped(older, page("b", instant(9), "other/map/releases/tag/v1.0.1"))
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("navigation", "reload"),
+        ("navigation", "redirect"),
+        ("merged_visit_count", 2),
+        ("transition", str(0x20000008)),
+        ("transition", str(-1610612736)),
+        ("transition", "bad"),
+    ],
+)
+def test_automatic_navigation_and_merged_history_do_not_make_return_visits(field, value):
+    record = page("visit", instant(2), "owner/map/issues")
+    record.metadata_json["activity_snapshot"]["provenance"][field] = value
+    assert project(record) is None
+
+
+def test_verified_album_order_and_radio_do_not_make_listening_highlights():
+    tracks = [song(f"ordered{i}", instant(10, 9 + i), f"Title {i}") for i in range(3)]
+    for i, row in enumerate(tracks):
+        row.metadata_json["source_facets"].append({"name": "music.album_id", "text": "17"})
+        row.metadata_json["activity_snapshot"]["provenance"].update(
+            album_id=17,
+            track_number=i + 1,
+            disc_number=1,
+        )
+    assert not grouped(*tracks)
+    last = tracks[-1].metadata_json["activity_snapshot"]["provenance"]
+    last["play_source"] = "search"
+    assert len(grouped(*tracks)) == 1
+    last["origin"] = "personal_fm"
+    assert not grouped(*tracks)
+    last["metadata_status"] = "missing"
+    assert project(tracks[-1]) is None
+
+
+def test_restricted_git_summaries_cannot_become_generic_model_picks():
+    from magi.timeline.album.selection import candidate
+
+    event = dict(
+        song("action", instant(1), "Message").to_dict(),
+        correction_status="uncorrected",
+        source="git_activity",
+        metadata_json={},
+    )
+    assert (
+        candidate(
+            event,
+            owner=event["user_id"],
+            zone=ZONE,
+            include_chat=True,
+            saved=True,
+            experience_id="one",
+        )
+        is None
+    )
+
+
+def test_passive_web_grant_and_document_visits():
+    older = page("a", instant(8), "owner/map/releases/tag/v1.0.0")
     assert (
         observation(dict(older.to_dict(), correction_status="uncorrected"), ZONE, web=False) is None
     )

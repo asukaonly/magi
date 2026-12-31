@@ -121,7 +121,12 @@ def candidate(
     experience_id: str | None,
 ) -> Pick | None:
     """Decide display and model eligibility independently on a governed original."""
-    if not personal_record(event) or is_browser(event) or music_source(event):
+    if (
+        not personal_record(event)
+        or is_browser(event)
+        or music_source(event)
+        or event["source"] == "git_activity"
+    ):
         return None
     source = event["source"]
     image = source_photo(event)
