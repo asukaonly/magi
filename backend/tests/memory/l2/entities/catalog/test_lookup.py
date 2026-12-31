@@ -3,6 +3,8 @@ recall projection layer (Phase 5)."""
 
 from __future__ import annotations
 
+import sqlite3
+
 import aiosqlite
 import pytest
 
@@ -14,7 +16,7 @@ async def test_returns_only_entries_with_non_empty_canonical_name(tmp_path):
     db_path = tmp_path / "catalog.sqlite"
     async with aiosqlite.connect(db_path) as db:
         await db.execute(
-            "CREATE TABLE entity_catalog (" " entity_id TEXT PRIMARY KEY, canonical_name TEXT)"
+            "CREATE TABLE entity_catalog (" " entity_id TEXT PRIMARY KEY, canonical_name TEXT, entity_type TEXT DEFAULT 'topic')"
         )
         await db.execute(
             "CREATE TABLE entity_identity_redirects (source_entity_id TEXT PRIMARY KEY, target_entity_id TEXT)"
@@ -41,12 +43,8 @@ async def test_returns_only_entries_with_non_empty_canonical_name(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_handles_missing_table_gracefully(tmp_path):
-    """If the catalog table doesn't exist (fresh deploy / corrupted state),
-    return an empty dict rather than crashing the recall pipeline."""
+async def test_missing_schema_is_distinct_from_an_unknown_entity(tmp_path):
     db_path = tmp_path / "empty.sqlite"
-    async with aiosqlite.connect(db_path) as db:
-        await db.commit()  # creates empty DB, no tables
-
-    result = await get_canonical_names(str(db_path), ["x"])
-    assert result == {}
+    db_path.touch()
+    with pytest.raises(sqlite3.OperationalError):
+        await get_canonical_names(str(db_path), ["x"])

@@ -30,9 +30,9 @@ def _chinese_display_language():
 def test_public_assertion_search_and_review_share_fact_display(tmp_path, monkeypatch):
     db_path = str(tmp_path / "memory.db")
     with sqlite3.connect(db_path) as db:
-        db.execute("CREATE TABLE entity_catalog (entity_id TEXT, canonical_name TEXT)")
+        db.execute("CREATE TABLE entity_catalog (entity_id TEXT, canonical_name TEXT, entity_type TEXT DEFAULT 'topic')")
         db.execute("CREATE TABLE entity_identity_redirects (source_entity_id TEXT PRIMARY KEY, target_entity_id TEXT)")
-        db.execute("INSERT INTO entity_catalog VALUES ('food:opaque', '草莓')")
+        db.execute("INSERT INTO entity_catalog (entity_id, canonical_name) VALUES ('food:opaque', '草莓')")
     assertion = {
         "assertion_id": "assert-strawberry", "entity_id": "user:local_user", "entity_type": "user",
         "trait_family": "preference_profile", "trait_name": "preference.affinity", "trait_value": "like",
@@ -92,9 +92,9 @@ def test_public_assertion_search_and_review_share_fact_display(tmp_path, monkeyp
 def test_public_relation_list_keeps_canonical_names_and_visibility_query(tmp_path, monkeypatch, include_inactive):
     db_path = str(tmp_path / "memory.db")
     with sqlite3.connect(db_path) as db:
-        db.execute("CREATE TABLE entity_catalog (entity_id TEXT, canonical_name TEXT)")
+        db.execute("CREATE TABLE entity_catalog (entity_id TEXT, canonical_name TEXT, entity_type TEXT DEFAULT 'topic')")
         db.execute("CREATE TABLE entity_identity_redirects (source_entity_id TEXT PRIMARY KEY, target_entity_id TEXT)")
-        db.executemany("INSERT INTO entity_catalog VALUES (?, ?)", [
+        db.executemany("INSERT INTO entity_catalog (entity_id, canonical_name) VALUES (?, ?)", [
             ("user:local_user", "用户"), ("food:opaque", "草莓"),
         ])
     relation = {

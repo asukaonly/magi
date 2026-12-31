@@ -125,7 +125,10 @@ interpretation; removing them requires historical/timezone semantic validation.
 
 All persisted entity references are opaque. Ingestion and graph/assertion writes
 never rewrite an ID prefix to match a proposed category. Workers, snapshots,
-and episode hints read current categories from the catalog. An explicit model
+and episode hints read current categories from the catalog. Episode previews
+preserve each requested reference and resolve names and categories together
+through catalog redirects. They omit unresolved identities. A catalog read
+failure must remain distinguishable from a successful empty result. An explicit model
 reference must exist; it cannot mint a catalog ID. Existing catalog identity
 and classification are preserved during ordinary extraction. A stale cache
 entry cannot recreate a missing identity. Only an approved new entity receives

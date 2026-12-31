@@ -22,6 +22,7 @@ class MemoryContextRepository(Protocol):
 class MemoryPresentationRepository(Protocol):
     """Return public values after applying authoritative forgetting policies."""
 
+    async def get_entity_labels(self, entity_ids: Iterable[str]) -> dict[str, tuple[str, str]]: ...
     async def get_canonical_names(self, entity_ids: Iterable[str]) -> dict[str, str]: ...
     async def decorate_assertions(
         self, assertions: Sequence[Mapping[str, Any]]

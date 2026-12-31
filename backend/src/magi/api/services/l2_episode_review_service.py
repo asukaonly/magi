@@ -20,8 +20,7 @@ from magi.memory.l2.episodes.presentation import (
 from magi.memory.l2.episodes.read_model import (
     attach_episode_entity_previews,
     fetch_l1_events_by_ids,
-    get_unified_layer,
-    serialize_episode_event_previews as build_episode_event_previews,
+    serialize_episode_event_previews,
 )
 from magi.memory.l2.consolidation_schedule import (
     SCHEDULE_ID_L2_CONSOLIDATE,
@@ -343,7 +342,7 @@ class L2EpisodeReviewService:
         self,
         items: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        l3_store = get_unified_layer(self._memory, "l3")
+        l3_store = self._memory.l3
         for item in items:
             episode_summary = None
             episode_id = str(item.get("episode_id") or "").strip()
@@ -353,14 +352,8 @@ class L2EpisodeReviewService:
                 )
             item["episode_summary"] = episode_summary
             item.update(build_episode_display_fields(item, episode_summary))
-        await attach_episode_entity_previews(self._memory, items)
+        await attach_episode_entity_previews(self._l2, items)
         return items
-
-    async def serialize_episode_event_previews(
-        self,
-        event_memberships: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        return await build_episode_event_previews(self._memory, event_memberships)
 
     async def regenerate_episode_summary(
         self,
@@ -368,8 +361,8 @@ class L2EpisodeReviewService:
         episode: dict[str, Any],
         event_memberships: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        l1_store = get_unified_layer(self._memory, "l1")
-        l3_store = get_unified_layer(self._memory, "l3")
+        l1_store = self._memory.l1
+        l3_store = self._memory.l3
         if l1_store is None or l3_store is None:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -437,9 +430,9 @@ class L2EpisodeReviewService:
         episode_summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         episode = dict(episode)
-        await attach_episode_entity_previews(self._memory, [episode])
+        await attach_episode_entity_previews(self._l2, [episode])
         if episode_summary is None:
-            l3_store = get_unified_layer(self._memory, "l3")
+            l3_store = self._memory.l3
             if l3_store is not None:
                 episode_summary = serialize_episodic_summary(
                     await l3_store.get_episodic_summary_by_episode_id(
@@ -447,7 +440,7 @@ class L2EpisodeReviewService:
                     )
                 )
         display_fields = build_episode_display_fields(episode, episode_summary)
-        events = await self.serialize_episode_event_previews(event_memberships)
+        events = await serialize_episode_event_previews(self._memory.l1, event_memberships)
         inferred = await self._l2.list_tom_assertions(
             evidence_event_ids=[row["event_id"] for row in events],
         )
@@ -466,8 +459,8 @@ class L2EpisodeReviewService:
         current_memberships: list[dict[str, Any]],
         limit: int,
     ) -> list[dict[str, Any]]:
-        l1_store = get_unified_layer(self._memory, "l1")
-        if l1_store is None or not hasattr(l1_store, "query_events"):
+        l1_store = self._memory.l1
+        if l1_store is None:
             return []
         episode_id = str(episode.get("episode_id") or "")
         current_event_ids = {
@@ -518,10 +511,7 @@ class L2EpisodeReviewService:
         episode: dict[str, Any],
         event_memberships: list[dict[str, Any]],
     ) -> dict[str, Any] | None:
-        if (
-            get_unified_layer(self._memory, "l1") is None
-            or get_unified_layer(self._memory, "l3") is None
-        ):
+        if self._memory.l1 is None or self._memory.l3 is None:
             return None
         try:
             return await self.regenerate_episode_summary(
@@ -539,7 +529,7 @@ class L2EpisodeReviewService:
     ) -> dict[str, Any]:
         episode = await self._get_episode_or_404(episode_id)
         memberships = await self._l2.list_episode_events(episode_id=episode_id)
-        events = await self.serialize_episode_event_previews(memberships)
+        events = await serialize_episode_event_previews(self._memory.l1, memberships)
         if len(events) < 2:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -626,7 +616,7 @@ class L2EpisodeReviewService:
             if item.get("event_id")
         ]
         updates: dict[str, Any] = {"source_event_count": len(event_ids)}
-        events = await fetch_l1_events_by_ids(self._memory, event_ids)
+        events = await fetch_l1_events_by_ids(self._memory.l1, event_ids)
         timestamps = [
             float(timestamp)
             for event in events

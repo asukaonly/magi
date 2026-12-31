@@ -9,13 +9,16 @@ from ..assertion_display import decorate_assertion_display
 from ..corrections import history
 from ..corrections.models import CorrectionTargetKind, MemoryCorrection
 from ..corrections.repository import MemoryCorrectionRepository
-from ..entities.catalog.lookup import get_canonical_names
+from ..entities.catalog.lookup import get_canonical_names, get_entity_labels
 
 
 class SqliteMemoryPresentationRepository:
     def __init__(self, db_path: str) -> None:
         self._db_path = db_path
         self._corrections = MemoryCorrectionRepository(db_path)
+
+    async def get_entity_labels(self, entity_ids: Iterable[str]) -> dict[str, tuple[str, str]]:
+        return await get_entity_labels(self._db_path, entity_ids)
 
     async def get_canonical_names(self, entity_ids: Iterable[str]) -> dict[str, str]:
         return await get_canonical_names(self._db_path, entity_ids)

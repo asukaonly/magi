@@ -22,7 +22,10 @@ async def _seed_entity_catalog(db_path: str, rows: list[tuple[str, str]]) -> Non
     async with aiosqlite.connect(db_path) as db:
         await db.execute(
             "CREATE TABLE IF NOT EXISTS entity_catalog ("
-            " entity_id TEXT PRIMARY KEY, canonical_name TEXT)"
+            " entity_id TEXT PRIMARY KEY, canonical_name TEXT, entity_type TEXT DEFAULT 'topic')"
+        )
+        await db.execute(
+            "CREATE TABLE entity_identity_redirects (source_entity_id TEXT PRIMARY KEY, target_entity_id TEXT)"
         )
         if rows:
             await db.executemany(

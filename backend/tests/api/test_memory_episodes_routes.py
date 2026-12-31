@@ -290,90 +290,51 @@ def test_episode_detail_returns_display_fields_summary_and_hydrated_events(app_w
     )
 
 
-def test_episode_detail_hydrates_real_l1_events_and_entity_names(app_with_mock_memory):
+async def test_episode_detail_reads_only_catalog_labels_and_resolves_redirects(app_with_mock_memory, tmp_path):
+    from httpx import ASGITransport, AsyncClient
+
+    from _shared.memory_stores import build_memory_store
+    from _shared.timeline import add_timeline_event
+    from magi.core.sqlite import sqlite_connection_async
+    from magi.memory.unified_store import MemoryStoreTuning
+
     app, build_patcher = app_with_mock_memory
-    l2 = MagicMock()
-    l2.get_episode = AsyncMock(
-        return_value={
-            "episode_id": "ep1",
-            "status": "active",
-            "time_start": 1,
-            "time_end": 2,
-            "primary_entity_ids": ["software:gmail", "media:8ab2042a42e5", "user:local_user"],
-            "user_label": None,
-            "user_note": None,
-        }
+    memory = build_memory_store(
+        persist_dir=str(tmp_path), enable_l0=False, enable_l3=False, enable_l4=False,
+        tuning=MemoryStoreTuning(enable_l1_vectors=False, enable_l2_vectors=False),
     )
-    l2.list_episode_events = AsyncMock(
-        return_value=[
-            {
-                "episode_id": "ep1",
-                "event_id": "e1",
-                "membership_role": "member",
-                "membership_confidence": 0.8,
-                "added_at": 3,
-            }
+    await memory.initialize(start_workers=False)
+    try:
+        await add_timeline_event(memory, "e1", source="chrome_history", content="Checked Gmail.")
+        await memory.l2_entity_catalog.upsert_entity(
+            entity_id="software:gmail", canonical_name="Gmail", entity_type="software",
+        )
+        await memory.l2_entity_catalog.upsert_entity(
+            entity_id="entity:new", canonical_name="A New Name", entity_type="person",
+        )
+        async with sqlite_connection_async(memory.memory_db_path) as db:
+            await db.execute(
+                "INSERT INTO entity_identity_redirects VALUES ('topic:old', 'entity:new', 'merge')"
+            )
+            await db.commit()
+        await memory.l2.create_episode(
+            episode_id="ep1", time_start=1000, time_end=2000, status="active",
+            primary_entity_ids=["software:gmail", "topic:old", "person:not_a_name", "user:local_user"],
+        )
+        await memory.l2.add_episode_events(episode_id="ep1", event_ids=["e1"])
+        with build_patcher(memory):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.get("/api/memory/l2/episodes/ep1")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["events"][0]["content_preview"] == "Checked Gmail."
+        assert body["events"][0]["source"] == "chrome_history"
+        assert body["primary_entities"] == [
+            {"id": "software:gmail", "name": "Gmail", "type": "software"},
+            {"id": "topic:old", "name": "A New Name", "type": "person"},
         ]
-    )
-    l2.list_tom_assertions = AsyncMock(return_value=[])
-
-    class FetchOnlyL1:
-        def __init__(self) -> None:
-            self.calls: list[list[str]] = []
-
-        async def fetch_events(self, event_ids, **_kwargs):
-            self.calls.append(list(event_ids))
-            return [
-                {
-                    "event_id": "e1",
-                    "timestamp": 1.5,
-                    "event_type": "SOURCE_EVENT",
-                    "source": "chrome_history",
-                    "content": "Chrome 浏览 Gmail：iKuuu VPN 流量重置通知。",
-                }
-            ]
-
-    class EntityCatalog:
-        def __init__(self) -> None:
-            self.calls: list[list[str]] = []
-
-        async def list_entities(self, *, limit, entity_ids=None, **_kwargs):
-            self.calls.append(list(entity_ids or []))
-            return [
-                {
-                    "entity_id": "software:gmail",
-                    "canonical_name": "Gmail",
-                    "entity_type": "software",
-                },
-                {
-                    "entity_id": "media:8ab2042a42e5",
-                    "canonical_name": "张雪峰快跑",
-                    "entity_type": "media",
-                },
-            ][:limit]
-
-    l1 = FetchOnlyL1()
-    catalog = EntityCatalog()
-    unified = MemoryApiStub()
-    unified.l2 = l2
-    unified.l3 = None
-    unified.l1 = l1
-    unified.l2_entity_catalog = catalog
-
-    with build_patcher(unified):
-        client = TestClient(app)
-        r = client.get("/api/memory/l2/episodes/ep1")
-
-    assert r.status_code == 200
-    body = r.json()
-    assert body["events"][0]["content_preview"] == "Chrome 浏览 Gmail：iKuuu VPN 流量重置通知。"
-    assert body["events"][0]["source"] == "chrome_history"
-    assert body["primary_entities"] == [
-        {"id": "software:gmail", "name": "Gmail", "type": "software"},
-        {"id": "media:8ab2042a42e5", "name": "张雪峰快跑", "type": "media"},
-    ]
-    assert l1.calls == [["e1"]]
-    assert catalog.calls == [["software:gmail", "media:8ab2042a42e5", "user:local_user"]]
+    finally:
+        await memory.shutdown()
 
 
 def test_rejected_episode_inference_is_hidden(tmp_path):

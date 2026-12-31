@@ -2,71 +2,45 @@
 
 from __future__ import annotations
 
-import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from magi.memory.l2.episodes.presentation import serialize_l1_event_preview
 from magi.memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
-from magi.memory.l2.entities.catalog.lookup import get_canonical_names
 
 
-def get_unified_layer(unified_memory: Any, name: str) -> Any:
-    return getattr(unified_memory, name, None)
-
-
-def get_optional_method(obj: Any, name: str) -> Any | None:
-    method = getattr(obj, name, None)
-    return method if callable(method) else None
-
-
-def ordered_non_empty_strings(items: Any) -> list[str]:
-    values: list[str] = []
-    seen: set[str] = set()
-    for item in items or []:
-        value = str(item or "").strip()
-        if not value or value in seen:
-            continue
-        values.append(value)
-        seen.add(value)
-    return values
+if TYPE_CHECKING:
+    from magi.memory.l1.event_store import L1EventStore
+    from magi.memory.l2.store import L2CognitionStore
 
 
 async def fetch_l1_events_by_ids(
-    unified_memory: Any,
+    l1: L1EventStore | None,
     event_ids: list[str],
 ) -> list[dict[str, Any]]:
-    l1_store = get_unified_layer(unified_memory, "l1")
-    if l1_store is None or not event_ids:
+    if l1 is None or not event_ids:
         return []
-    fetch_events = get_optional_method(l1_store, "fetch_events")
-    if fetch_events is not None:
-        return await fetch_events(
-            event_ids,
-            l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
-        )
-    return []
+    return await l1.fetch_events(
+        event_ids,
+        l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES),
+    )
 
 
 async def attach_episode_entity_previews(
-    unified_memory: Any,
+    l2: L2CognitionStore,
     items: list[dict[str, Any]],
 ) -> None:
-    entity_ids = ordered_non_empty_strings(
-        entity_id
-        for item in items
-        for entity_id in item.get("primary_entity_ids") or []
-    )
-    previews_by_id = await lookup_primary_entity_previews(unified_memory, entity_ids)
-    for item in items:
+    memberships = [list(dict.fromkeys(item.get("primary_entity_ids") or [])) for item in items]
+    ids = list(dict.fromkeys(key for members in memberships for key in members))
+    labels = await l2.presentation.get_entity_labels(ids) if ids else {}
+    for item, members in zip(items, memberships, strict=True):
         item["primary_entities"] = [
-            previews_by_id[entity_id]
-            for entity_id in ordered_non_empty_strings(item.get("primary_entity_ids"))
-            if entity_id in previews_by_id
+            {"id": key, "name": labels[key][0], "type": labels[key][1]}
+            for key in members if key in labels
         ]
 
 
 async def serialize_episode_event_previews(
-    unified_memory: Any,
+    l1: L1EventStore | None,
     event_memberships: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     event_ids = [
@@ -74,7 +48,7 @@ async def serialize_episode_event_previews(
         for item in event_memberships
         if item.get("event_id")
     ]
-    hydrated_events = await fetch_l1_events_by_ids(unified_memory, event_ids)
+    hydrated_events = await fetch_l1_events_by_ids(l1, event_ids)
     l1_events_by_id = {
         str(item.get("event_id") or ""): item
         for item in hydrated_events
@@ -90,63 +64,3 @@ async def serialize_episode_event_previews(
         float(item.get("timestamp") or item.get("added_at") or 0.0),
     ))
     return events
-
-
-async def lookup_primary_entity_previews(
-    unified_memory: Any,
-    entity_ids: list[str],
-) -> dict[str, dict[str, str]]:
-    if not entity_ids:
-        return {}
-
-    records: list[dict[str, Any]] = []
-    catalog = get_unified_layer(unified_memory, "l2_entity_catalog")
-    list_entities = get_optional_method(catalog, "list_entities")
-    if list_entities is not None:
-        records = await list_entities(limit=len(entity_ids), entity_ids=entity_ids)
-
-    if not records:
-        l2_store = get_unified_layer(unified_memory, "l2")
-        db_path = str(getattr(l2_store, "db_path", "") or "")
-        if db_path:
-            names = await get_canonical_names(db_path, entity_ids)
-            records = [
-                {
-                    "entity_id": entity_id,
-                    "canonical_name": name,
-                    "entity_type": _entity_type_from_id(entity_id),
-                }
-                for entity_id, name in names.items()
-            ]
-
-    by_id = {str(item.get("entity_id") or ""): item for item in records if item.get("entity_id")}
-    previews: dict[str, dict[str, str]] = {}
-    for entity_id in entity_ids:
-        record = by_id.get(entity_id) or {}
-        name = str(record.get("canonical_name") or "").strip() or _fallback_entity_name(entity_id)
-        if not name:
-            continue
-        previews[entity_id] = {
-            "id": entity_id,
-            "name": name,
-            "type": str(record.get("entity_type") or _entity_type_from_id(entity_id) or ""),
-        }
-    return previews
-
-
-def _entity_type_from_id(entity_id: str) -> str:
-    if ":" not in entity_id:
-        return ""
-    return entity_id.split(":", 1)[0]
-
-
-def _fallback_entity_name(entity_id: str) -> str:
-    if entity_id in {"user", "user:local_user", "local_user"}:
-        return ""
-    value = entity_id.split(":", 1)[1] if ":" in entity_id else entity_id
-    value = value.strip()
-    if not value:
-        return ""
-    if re.fullmatch(r"[0-9a-fA-F]{10,}", value) or re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{12,}", value):
-        return ""
-    return value.replace("-", " ").replace("_", " ")
