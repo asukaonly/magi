@@ -21,6 +21,7 @@ def test_build_pyinstaller_command_includes_required_hidden_imports(tmp_path: Pa
     (backend_root / "configs").mkdir(parents=True)
     (backend_root / "personalities").mkdir(parents=True)
     (backend_root / "src" / "magi" / "db" / "migrations" / "chat").mkdir(parents=True)
+    (backend_root / "src" / "magi" / "i18n" / "locales").mkdir(parents=True)
     (repo_root / "plugins" / "core-tools").mkdir(parents=True)
     (repo_root / "skills").mkdir(parents=True)
 
@@ -68,6 +69,7 @@ def test_build_pyinstaller_command_includes_required_hidden_imports(tmp_path: Pa
             (backend_root / "configs", "configs"),
             (backend_root / "personalities", "personalities"),
             (backend_root / "src" / "magi" / "db" / "migrations", "magi/db/migrations"),
+            (backend_root / "src" / "magi" / "i18n" / "locales", "magi/i18n/locales"),
             (repo_root / "plugins" / "core-tools", "plugins/core-tools"),
             (repo_root / "skills", "skills"),
         ]
@@ -88,6 +90,17 @@ def test_project_checker_is_included_in_desktop_resources() -> None:
     entries = build_packaged_data_entries()
     assert any(
         source.name == "_typescript_check.cjs" and destination == "magi/tools/builtin"
+        for source, destination in entries
+    )
+
+
+def test_backend_i18n_locales_are_included_in_desktop_resources() -> None:
+    entries = build_packaged_data_entries()
+    assert any(
+        source.name == "locales"
+        and (source / "zh-CN.json").is_file()
+        and (source / "en.json").is_file()
+        and destination == "magi/i18n/locales"
         for source, destination in entries
     )
 

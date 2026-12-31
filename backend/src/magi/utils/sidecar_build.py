@@ -113,6 +113,10 @@ def build_packaged_data_entries(
     if migrations_path.exists():
         entries.append((migrations_path, "magi/db/migrations"))
 
+    locales_path = resolved_backend_root / "src" / "magi" / "i18n" / "locales"
+    if locales_path.exists():
+        entries.append((locales_path, "magi/i18n/locales"))
+
     project_checker = resolved_backend_root / "src" / "magi" / "tools" / "builtin" / "_typescript_check.cjs"
     if project_checker.exists():
         entries.append((project_checker, "magi/tools/builtin"))
