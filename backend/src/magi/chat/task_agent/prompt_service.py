@@ -88,9 +88,9 @@ class ChatPromptService:
             if note and reply_context.is_explicit_reply and reply_context.role == "assistant":
                 lines.extend([
                     note,
-                    "Respond to the situation again, applying the feedback now. "
-                    "No lasting change is confirmed. Do not claim to remember or save it, "
-                    "promise future behavior, or narrate the settings.",
+                    "Apply the feedback now. No lasting change is confirmed. "
+                    "In your own voice, do not claim to remember or save it or promise future behavior. "
+                    "Preserve requested wording in authored text.",
                 ])
                 return "\n".join(lines)
             lines.extend(

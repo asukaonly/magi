@@ -18,7 +18,6 @@ from ....llm.streaming_events import (
 from ...turn_input import UserTurnInput
 from magi.control.run_control import CancellationRaised, RetractRaised, RunControl, pre_poll_run_control
 from ..completion_gate import CompletionGate
-from ..feedback_claims import requires_feedback_review, without_feedback_promises
 from ..context_fingerprint import stable_hash
 from magi.runtime_trace.run_events import AgentRunEventType
 from magi.utils.model_context_messages import (
@@ -285,7 +284,6 @@ class FunctionCallingLoopRunner:
                 current_turn_id=run_input.turn_id,
             ),
         )
-        state.review_feedback = run_input.execution_preset == "chat" and requires_feedback_review(run_input.reply_context)
         state.run_id = run_input.run_id
         state.step_limit = task_step_limit(run_input.max_iterations)
         state.owner_id = run_input.user_id
@@ -533,8 +531,6 @@ class FunctionCallingLoopRunner:
             ),
         )
         if decision.outcome is CompletionOutcome.COMPLETE:
-            if state.review_feedback:
-                step_outcome.content = without_feedback_promises(step_outcome.content)
             return terminal_step_outcome(state, step_outcome)
         await emit_stream_event(
             LLMStreamEvent(

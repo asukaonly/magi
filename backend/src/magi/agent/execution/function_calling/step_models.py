@@ -64,12 +64,11 @@ class FunctionCallingStepState:
     run_plan_reader: RunPlanReader | None = None
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
-    review_feedback: bool = False
 
     @property
     def hold_answer(self) -> bool:
         """Hold private results for authorization and stateful results for claim review."""
-        return self.review_feedback or requires_claim_review(self.instructions.text) or any(
+        return requires_claim_review(self.instructions.text) or any(
             item.tool_name == "memory_query" or item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
             for item in self.tool_evidence
         )

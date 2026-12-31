@@ -10,7 +10,6 @@
     "internal_server_error": "Internal server error"
   },
   "chat": {
-    "feedback_received": "I hear you.",
     "action": {
       "plan_unavailable": "I couldn't read the task plan to verify that each step was complete.",
       "command_pending": "The command has no final result yet. Check its status before running it again.",

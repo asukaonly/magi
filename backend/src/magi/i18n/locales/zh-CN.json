@@ -10,7 +10,6 @@
     "internal_server_error": "服务器内部错误"
   },
   "chat": {
-    "feedback_received": "嗯，听到了。",
     "action": {
       "plan_unavailable": "我暂时无法读取任务计划，没能核实每一步的完成情况。",
       "command_pending": "命令还没有返回最终结果。请先检查运行状态，避免重复执行。",

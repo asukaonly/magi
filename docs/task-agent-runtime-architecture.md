@@ -1523,12 +1523,12 @@ effects and required verification before accepting any proposal. A
 clarification can be delivered without proof of completion, but the journal
 still accounts for the outstanding request.
 
-Explicit, verified feedback on an assistant message also holds the reply
-until completion. Post-turn learning has no receipt yet. The host removes
-recognized opening claims that feedback was saved or promised for future
-turns, retaining the response to the situation. If only the claim remains,
-it acknowledges receipt in the reply language. The check does not grant
-permission to write memory or change feedback scope.
+For verified feedback on an assistant reply, the reply context carries the
+selected scope and the absence of any confirmed lasting change. Apply the
+feedback to the current reply. Preserve authored text, including quotations
+and dialogue. Feedback by itself neither buffers the reply nor edits its
+opening words. Model wording cannot grant a write, prove persistence or
+change scope. The post-turn review owns learning.
 
 Asking for wording the user can send creates no delivery obligation. The host
 still holds a message draft through completion to check for a delivery claim
