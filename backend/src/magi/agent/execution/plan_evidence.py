@@ -38,6 +38,18 @@ class PlanEvidence:
             refs.add(USER_INPUT_EVIDENCE_REF)
         return cls(tuple(evidence), frozenset(refs))
 
+    def bind_target(self, proof: str, target: str, refs: tuple[str, ...]) -> str | None:
+        """Resolve a new object once, then persist its identity with the item."""
+        if not target and proof in {"task", "reminder", "schedule"} and len(refs) == 1:
+            created = {
+                row.target for item in self.tools if item.evidence_id == refs[0]
+                for row in item.action_receipts if row.kind == proof and row.operation in {"create", "add"}
+            }
+            if len(created) != 1:
+                return None
+            target = created.pop()
+        return target if self(proof, target, refs) else None
+
     def __call__(self, proof: str, target: str, refs: tuple[str, ...]) -> bool:
         cited = [item for item in self.tools if item.evidence_id in refs]
         if len(cited) != len(refs) or {item.evidence_id for item in cited} != set(refs):
@@ -50,14 +62,7 @@ class PlanEvidence:
             return False
         if proof == "tool":
             return bool(target) and target not in RECEIPT_TOOLS and all(item.tool_name == target for item in cited)
-        if not target:
-            # Creation allocates its own identity. The observation already
-            # identifies that exact object, including its current revision.
-            return proof in {"task", "reminder", "schedule"} and len(refs) == 1 and any(
-                row.kind == proof and row.operation in {"create", "add"} and row.target
-                for row, _ in current_receipts(self.tools, refs)
-            )
-        if not all(
+        if not target or not all(
             any(_matches(proof, target, row) for row in item.action_receipts) for item in cited
         ):
             return False

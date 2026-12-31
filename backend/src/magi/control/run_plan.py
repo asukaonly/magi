@@ -19,6 +19,8 @@ TodoProof = Literal[
     "save", "send", "task", "reminder", "schedule", "tool",
 ]
 
+_OPERATION_PROOFS = frozenset({"task", "reminder", "schedule", "save", "send"})
+
 
 def new_run_reference(kind: Literal["plan", "item", "obs"]) -> str:
     """Issue opaque references that round-trip through the normal privacy filter."""
@@ -75,7 +77,7 @@ class TodoItem:
     created_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     updated_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
 
-    def to_dict(self) -> dict[str, Any]:
+    def observation(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "content": self.content,
@@ -85,8 +87,6 @@ class TodoItem:
             "required": self.required,
             "evidence_refs": list(self.evidence_refs),
             "blocked_reason": self.blocked_reason,
-            "created_at_ms": self.created_at_ms,
-            "updated_at_ms": self.updated_at_ms,
         }
 
     @classmethod
@@ -180,17 +180,13 @@ class RunPlan:
     created_at_ms: int
     updated_at_ms: int
 
-    def to_dict(self) -> dict[str, Any]:
+    def observation(self) -> dict[str, Any]:
         return {
             "plan_id": self.plan_id,
-            "run_id": self.run_id,
-            "session_id": self.session_id,
             "version": self.version,
             "required": self.required,
             "status": self.status.value,
-            "items": [item.to_dict() for item in self.items],
-            "created_at_ms": self.created_at_ms,
-            "updated_at_ms": self.updated_at_ms,
+            "items": [item.observation() for item in self.items],
         }
 
     @classmethod
@@ -273,12 +269,13 @@ def apply_plan_mutation(
         items[new_item.id] = new_item
 
     resolved_items = tuple(items.values())
-    deliveries = [
-        ref for item in resolved_items if item.proof == "send" and item.status is TodoStatus.COMPLETED
+    operations = [
+        (item.proof, ref) for item in resolved_items
+        if item.proof in _OPERATION_PROOFS and item.status is TodoStatus.COMPLETED
         for ref in item.evidence_refs
     ]
-    if len(deliveries) != len(set(deliveries)):
-        raise RunPlanError("each send requires a distinct delivery receipt")
+    if len(operations) != len(set(operations)):
+        raise RunPlanError("each operation of the same kind requires a distinct receipt")
     if sum(item.status is TodoStatus.IN_PROGRESS for item in resolved_items) > 1:
         raise RunPlanError("only one todo may be in_progress at a time")
 
@@ -399,8 +396,8 @@ def _validate_todo_terminal_fields(
     if (status is TodoStatus.COMPLETED and not evidence_refs
             and proof not in {USER_INPUT_EVIDENCE_REF, FINAL_RESPONSE_EVIDENCE_REF}):
         raise RunPlanError("completed todo requires at least one evidence_ref")
-    if status is TodoStatus.COMPLETED and proof == "send" and len(evidence_refs) != 1:
-        raise RunPlanError("each send requires one delivery receipt")
+    if status is TodoStatus.COMPLETED and proof in _OPERATION_PROOFS and len(evidence_refs) != 1:
+        raise RunPlanError("each operation requires one receipt")
     if status is TodoStatus.BLOCKED and blocked_reason is None:
         raise RunPlanError("blocked todo requires blocked_reason")
 

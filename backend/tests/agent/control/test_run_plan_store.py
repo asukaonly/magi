@@ -4,6 +4,9 @@ import sqlite3
 
 import pytest
 
+from magi.agent.execution.action_binding import ActionReceipt
+from magi.agent.execution.evidence import ToolExecutionEvidence
+from magi.agent.execution.plan_evidence import PlanEvidence
 from magi.control.run_plan import RunPlanError, RunPlanVersionConflict, TodoStatus
 from magi.control.session_store import ControlSessionStore
 from _shared.db_schema import apply_chain_schema
@@ -42,7 +45,9 @@ async def test_run_plan_mutations_are_versioned_and_runtime_assigns_ids() -> Non
         run_id="run-1",
         plan_id=created.plan_id,
         expected_version=1,
-        verify_item=lambda proof, target, refs: (proof, target, refs) == ("tool", "verify", ("evidence-1",)),
+        bind_target=PlanEvidence.for_dispatch([
+            ToolExecutionEvidence("verify", True, "read_only", "read_only", evidence_id="evidence-1"),
+        ], "").bind_target,
         item_mutations=[
             {
                 "id": created.items[0].id,
@@ -190,9 +195,6 @@ async def test_run_cancel_marks_owned_plan_and_items_cancelled() -> None:
 
 @pytest.mark.asyncio
 async def test_unknown_reference_is_rejected_before_durable_terminal_transition():
-    from magi.agent.execution.evidence import ToolExecutionEvidence
-    from magi.agent.execution.plan_evidence import PlanEvidence
-    from magi.agent.execution.action_binding import ActionReceipt
 
     store = ControlSessionStore()
     await store.initialize()
@@ -213,7 +215,7 @@ async def test_unknown_reference_is_rejected_before_durable_terminal_transition(
 
     async def close(refs):
         return await store.mutate_run_plan(
-            **common, plan_id=created.plan_id, expected_version=created.version, verify_item=verify,
+            **common, plan_id=created.plan_id, expected_version=created.version, bind_target=verify.bind_target,
             item_mutations=[{"id": created.items[0].id, "status": "completed", "evidence_refs": refs}],
         )
 
@@ -285,3 +287,40 @@ async def test_proof_is_declared_once_and_cannot_be_relaxed_to_prose():
     with pytest.raises(RunPlanError, match="cannot change"):
         await store.mutate_run_plan(**common, plan_id=plan.plan_id, expected_version=plan.version, required=False)
     assert store.current_run_plan("s", run_id="r") == plan
+
+
+@pytest.mark.asyncio
+async def test_creation_binds_identity_and_plan_cannot_close_over_stale_proof(tmp_path):
+    path = tmp_path / "runtime.db"
+    apply_chain_schema("runtime_trace", path)
+    store = ControlSessionStore(db_path=path)
+    await store.initialize()
+    task = ToolExecutionEvidence(
+        "personal_task_update", True, "external_write", "reconcilable",
+        action_receipts=(ActionReceipt("task", "one", "create", True),
+                         ActionReceipt("reminder", "one", "create", True)),
+    )
+    first = await store.mutate_run_plan(
+        "s", run_id="r", required=True, plan_id=None, expected_version=0,
+        item_mutations=[
+            {"content": proof, "proof": proof, "status": "completed", "evidence_refs": [task.evidence_id]}
+            for proof in ("task", "reminder")
+        ] + [{"content": "Explain", "proof": "final_response"}],
+        bind_target=PlanEvidence.for_dispatch([task], "").bind_target,
+    )
+    assert [item.target for item in first.items] == ["one", "one", ""]
+    restored = ControlSessionStore(db_path=path)
+    await restored.initialize()
+    assert restored.current_run_plan("s", run_id="r") == first
+    deleted = ToolExecutionEvidence(
+        "personal_task_update", True, "external_write", "reconcilable",
+        action_receipts=(ActionReceipt("task", "one", "delete", True),
+                         ActionReceipt("reminder", "one", "delete", False)),
+    )
+    with pytest.raises(RunPlanError, match="evidence"):
+        await restored.mutate_run_plan(
+            "s", run_id="r", plan_id=first.plan_id, expected_version=first.version,
+            item_mutations=[{"id": first.items[-1].id, "status": "completed"}],
+            bind_target=PlanEvidence.for_dispatch([task, deleted], "").bind_target,
+        )
+    assert restored.current_run_plan("s", run_id="r") == first

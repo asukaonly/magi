@@ -99,14 +99,16 @@ async def test_todo_write_updates_canonical_plan_and_rejects_invalid_mutation() 
 
         plan = store.current_run_plan("sid-B", run_id="run-1")
         assert plan is not None
-        assert plan.to_dict() == result.data
+        assert set(result.data) == {"plan_id", "version", "required", "status", "items"}
+        assert result.data["plan_id"] == plan.plan_id
+        assert [item["id"] for item in result.data["items"]] == [item.id for item in plan.items]
+        assert all("created_at_ms" not in item and "updated_at_ms" not in item for item in result.data["items"])
         assert plan.version == 1
         assert plan.required is True
         assert [item.status.value for item in plan.items] == ["pending", "in_progress"]
         assert store.current_run_plan("other", run_id="run-1") is None
         assert store.current_run_plan("sid-B", run_id="other") is None
 
-        before = plan.to_dict()
         invalid = await tool.execute(
             {
                 "plan_id": plan.plan_id,
@@ -117,7 +119,7 @@ async def test_todo_write_updates_canonical_plan_and_rejects_invalid_mutation() 
         )
         assert not invalid.success
         assert "in_progress" in invalid.error
-        assert store.current_run_plan("sid-B", run_id="run-1").to_dict() == before
+        assert store.current_run_plan("sid-B", run_id="run-1") == plan
 
 
 @pytest.mark.asyncio

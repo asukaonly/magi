@@ -445,18 +445,22 @@ def _evaluate_required_plan(
 
     verify_item = PlanEvidence(tuple(evidence), frozenset(text_refs))
     ungrounded = [
-        item.id
+        item
         for item in plan.items
         if item.required
         and item.status is TodoStatus.COMPLETED
         and not verify_item(item.proof, item.target, item.evidence_refs)
     ]
     if ungrounded:
+        # A closed plan cannot accept a replacement citation. Only missing
+        # final text can still be supplied by another generation.
+        repairable = all(item.proof == FINAL_RESPONSE_EVIDENCE_REF for item in ungrounded)
         return CompletionDecision(
-            outcome=CompletionOutcome.CONTINUE,
+            outcome=CompletionOutcome.CONTINUE if repairable else CompletionOutcome.BLOCKED,
             reason_code="todo_evidence_missing",
             observations=(
-                "Provide the declared text or the matching evidence_ref and target for each required item.",
+                "Supply the declared final text." if repairable else
+                "The closed plan no longer has current evidence for every required item.",
             ),
             evidence_refs=refs,
         )

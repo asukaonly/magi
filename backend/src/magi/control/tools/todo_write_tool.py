@@ -101,12 +101,12 @@ class TodoWriteTool(Tool):
                 required=mutation.required,
                 status=mutation.status,
                 item_mutations=[item.model_dump(mode="json", exclude_none=True) for item in mutation.items],
-                verify_item=context.verify_plan_item,
+                bind_target=context.bind_plan_target,
             )
         except (ControlSessionClearedError, RunPlanError) as exc:
             return _rejected(str(exc))
         logger.info("todo_write.mutated", session_id=sid, run_id=run_id, plan_id=plan.plan_id, version=plan.version)
-        return ToolResult(success=True, data=plan.to_dict())
+        return ToolResult(success=True, data=plan.observation())
 
 
 __all__ = ["TodoWriteTool"]

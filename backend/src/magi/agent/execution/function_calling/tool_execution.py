@@ -148,7 +148,7 @@ def _prepare_registered_tool_execution_request(
         allow_memory_lookup=allow_memory_lookup,
         input_source=source,
         evidence=evidence,
-        verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
+        bind_plan_target=plan_evidence.bind_target if plan_evidence is not None else None,
         recall_dialogue=_recall_dialogue(recent_messages) if tool_name == "memory_query" else (),
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,

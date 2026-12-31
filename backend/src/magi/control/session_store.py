@@ -23,11 +23,12 @@ import uuid
 import aiosqlite
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from magi.core.operation_barrier import AsyncOperationBarrier
+from magi.core.tool_context import PlanTargetBinder
 from magi.core.sqlite import sqlite_connection_async
 
 from .ask_contracts import AskState
@@ -37,6 +38,7 @@ from .persistence.asks import SqliteAskRepository
 from .persistence.ask_deliveries import SqliteAskDeliveryRepository
 
 from .run_plan import (
+    PlanStatus,
     RunPlan,
     RunPlanError,
     RunPlanVersionConflict,
@@ -264,7 +266,7 @@ class ControlSessionStore:
         required: bool | None = None,
         status: str | None = None,
         item_mutations: Iterable[dict[str, Any]] = (),
-        verify_item: Callable[[str, str, tuple[str, ...]], bool] | None = None,
+        bind_target: PlanTargetBinder | None = None,
     ) -> RunPlan:
         """Apply one optimistic, versioned plan mutation."""
         normalized_session_id = str(session_id or "").strip()
@@ -286,14 +288,20 @@ class ControlSessionStore:
                     item_mutations=item_mutations,
                 )
                 previous = {item.id: item for item in current.items} if current else {}
+                settled = []
                 for item in plan.items:
-                    if item.status is not TodoStatus.COMPLETED or previous.get(item.id) == item:
-                        continue
-                    if verify_item is None or not verify_item(item.proof, item.target, item.evidence_refs):
-                        raise RunPlanError(
-                            "Each completed item must cite matching current-run evidence. "
-                            "Cite the matching evidence_ref and target. Text needs no ID."
-                        )
+                    if item.status is TodoStatus.COMPLETED and (
+                        plan.status is PlanStatus.COMPLETED or previous.get(item.id) != item
+                    ):
+                        target = bind_target(item.proof, item.target, item.evidence_refs) if bind_target else None
+                        if target is None:
+                            raise RunPlanError(
+                                f"Missing current {item.proof} evidence for {item.id}. "
+                                "Use the matching evidence_ref and target. Text needs no ID."
+                            )
+                        item = replace(item, target=target)
+                    settled.append(item)
+                plan = replace(plan, items=tuple(settled))
                 await self._persist_run_plan(plan)
                 entry.run_plans[normalized_run_id] = plan
                 return plan
@@ -338,7 +346,7 @@ class ControlSessionStore:
     async def _persist_run_plan(self, plan: RunPlan) -> None:
         if self._db_path is None:
             return
-        payload = json.dumps(plan.to_dict(), ensure_ascii=False, separators=(",", ":"))
+        payload = json.dumps(asdict(plan), ensure_ascii=False, separators=(",", ":"))
         async with sqlite_connection_async(self._db_path, profile="hot_write") as db:
             await db.execute(
                 """

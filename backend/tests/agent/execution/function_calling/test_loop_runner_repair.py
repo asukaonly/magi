@@ -313,13 +313,13 @@ def test_memory_answers_wait_for_the_final_release_check():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cap", [0, 1, 2, 3])
-async def test_ungrounded_required_todo_reports_repair_exhaustion_once(cap: int) -> None:
+async def test_unfinished_required_todo_reports_repair_exhaustion_once(cap: int) -> None:
     from magi.control.run_plan import apply_plan_mutation
 
     plan = apply_plan_mutation(
         None, session_id="s1", run_id="r1", plan_id=None, expected_version=0,
         required=True, status=None, item_mutations=[
-            {"content": "Check the file", "proof": "file_read", "status": "completed", "evidence_refs": ["other-run"]},
+            {"content": "Check the file", "proof": "file_read", "target": "A.txt", "status": "in_progress"},
         ],
     )
     request = AgentRunRequest(
@@ -337,13 +337,13 @@ async def test_ungrounded_required_todo_reports_repair_exhaustion_once(cap: int)
         state=state, run_input=request,
         step_outcome=FunctionCallingStepOutcome(status="completed", iteration=cap + 1, content="DONE"),
     )
-    assert result.status == "blocked" and result.failure_reason == "todo_evidence_missing"
+    assert result.status == "blocked" and result.failure_reason == "required_plan_incomplete"
     assert "DONE" not in result.content
     assert [e.event_type for e in state.journal.events] == [
         AgentRunEventType.COMPLETION_REQUESTED, AgentRunEventType.COMPLETION_REJECTED,
         AgentRunEventType.REPAIR_EXHAUSTED,
     ]
     rejection, exhausted = state.journal.events[1:]
-    assert rejection.payload["reason_code"] == exhausted.payload["reason_code"] == "todo_evidence_missing"
+    assert rejection.payload["reason_code"] == exhausted.payload["reason_code"] == "required_plan_incomplete"
     assert not rejection.payload["repairable"]
     assert exhausted.payload["repair_iterations"] == cap

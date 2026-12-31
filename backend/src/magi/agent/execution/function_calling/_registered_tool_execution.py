@@ -160,7 +160,7 @@ class _RegisteredToolExecutor:
                 partial(self._host._resolve_permission_gateway().may_request_tool, session_id=request.session_id)
                 if request.tool_name in {"find-relevant-tools", "get-capabilities"} else None
             ),
-            verify_plan_item=request.verify_plan_item,
+            bind_plan_target=request.bind_plan_target,
             before_dispatch=self._host.dispatch_check,
             allow_memory_lookup=request.allow_memory_lookup,
             recall_dialogue=request.recall_dialogue,

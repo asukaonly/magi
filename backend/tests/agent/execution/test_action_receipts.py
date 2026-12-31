@@ -185,14 +185,15 @@ async def test_full_file_proof_requires_every_displayed_range_from_one_revision(
 
 
 @pytest.mark.parametrize("refs", [["a"], ["a", "b"]])
-def test_two_sends_cannot_reuse_one_receipt_even_for_the_same_recipient(refs):
+@pytest.mark.parametrize("proof", ["send", "save", "task", "reminder", "schedule"])
+def test_two_operations_cannot_reuse_one_receipt_even_for_the_same_target(proof, refs):
     from magi.control.run_plan import RunPlanError, apply_plan_mutation
 
-    item = {"content": "Send", "proof": "send", "target": "Lee", "status": "completed"}
+    item = {"content": "Operation", "proof": proof, "target": "one", "status": "completed"}
     plan = dict(
         current=None, session_id="s", run_id="r", plan_id=None, expected_version=0, required=True, status=None,
     )
-    with pytest.raises(RunPlanError, match="delivery receipt"):
+    with pytest.raises(RunPlanError, match="receipt"):
         apply_plan_mutation(**plan, item_mutations=[
             {**item, "evidence_refs": ["a"]}, {**item, "evidence_refs": refs},
         ])

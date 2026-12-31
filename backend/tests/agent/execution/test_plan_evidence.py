@@ -50,12 +50,13 @@ def test_tool_reference_cannot_change_proof_kind_or_alias_another_call():
     assert not verify("task", "one", ("other",))
     assert not verify("reminder", "one", ("task",))
     assert not verify("task", "two", ("task",))
-    assert verify("task", "", ("task",))
+    assert verify.bind_target("task", "", ("task",)) == "one"
+    assert not verify("task", "", ("task",))
     assert not verify("task", "personal_task_update", ("task",))
     update = replace(operation, evidence_id="new", action_receipts=(ActionReceipt("task", "one", "update", True),))
     latest = PlanEvidence.for_dispatch([operation, update], "")
-    assert not latest("task", "", ("task",))
-    assert not latest("task", "", ("new",))
+    assert latest.bind_target("task", "", ("task",)) is None
+    assert latest.bind_target("task", "", ("new",)) is None
     assert latest("task", "one", ("new",))
     assert verify("final_response", "", ("task",))
     assert not verify("final_response", "", ("unseen",))
@@ -100,8 +101,10 @@ def test_model_can_cite_exact_references_even_when_surrounding_text_is_redacted(
     observed = ToolExecutionEvidence(
         "file_read", True, "read_only", "read_only", action_receipts=page("a", end=10).action_receipts,
     )
-    # This test card used to collide with numeric substrings in machine identifiers.
-    content = plan_reference(observed) + json.dumps(plan.to_dict()) + "\n4111111111111111"
+    # This real epoch in milliseconds can also be mistaken for a card number.
+    plan = replace(plan, created_at_ms=1798729140002, items=(replace(item, updated_at_ms=1798729140002),))
+    content = plan_reference(observed) + json.dumps(plan.observation()) + "\n4111111111111111"
+    assert "1798729140002" not in content
     messages, changed = _redact_messages_for_cloud_egress([{"role": "tool", "content": content}])
     ref, record, protected = messages[0]["content"].splitlines()
     assert changed and protected == "[REDACTED_CARD]"

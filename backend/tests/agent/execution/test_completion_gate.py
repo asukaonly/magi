@@ -447,7 +447,8 @@ def test_completed_required_todo_must_reference_current_run_evidence() -> None:
     assert accepted.outcome is CompletionOutcome.COMPLETE
 
 
-def test_plan_completion_rejects_failed_and_governance_only_evidence() -> None:
+@pytest.mark.parametrize("ref", ["todo-evidence", "failed-evidence"])
+def test_plan_completion_rejects_failed_and_governance_only_evidence(ref) -> None:
     plan = apply_plan_mutation(
         None,
         session_id="session-1",
@@ -460,7 +461,7 @@ def test_plan_completion_rejects_failed_and_governance_only_evidence() -> None:
             {
                 "content": "Make the requested change", "proof": "save", "target": "a",
                 "status": "completed",
-                "evidence_refs": ["todo-evidence", "failed-evidence"],
+                "evidence_refs": [ref],
             }
         ],
     )
@@ -486,7 +487,7 @@ def test_plan_completion_rejects_failed_and_governance_only_evidence() -> None:
         run_plan=plan,
     )
 
-    assert decision.outcome is CompletionOutcome.CONTINUE
+    assert decision.outcome is CompletionOutcome.BLOCKED
     assert decision.reason_code == "todo_evidence_missing"
 
 

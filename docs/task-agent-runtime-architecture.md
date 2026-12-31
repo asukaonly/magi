@@ -1869,14 +1869,22 @@ is display text in any language. Neither the evidence type nor the `target`,
 once supplied, may change. A required plan or item cannot become optional
 through a patch. A pending item may complete directly with proof. A new
 task, reminder or schedule can cite one creation receipt without copying
-a generated object ID. Existing objects require a matching ID.
+a generated object ID. The host persists that ID with the item. Existing
+objects require a matching ID. Two operations of the same kind require
+distinct receipts. A single verified mutation can prove both task creation
+and notification registration.
 A rejected mutation has no effect and leaves the previous version editable.
 
 When `todo_write` is available, each eligible observation exposes its host
 `evidence_ref` and the result types and targets it can support. Completion
 checks cited IDs from earlier decisions against the current run at mutation
-and again at delivery. Plan, item and observation references are opaque
+and again at delivery. Closing the plan rechecks all completed items,
+including those unchanged in the closing patch. A closed plan with stale
+operation evidence cannot be repaired by changing the answer. Plan, item
+and observation references are opaque
 alphabetic tokens that pass through the same privacy filter as tool content.
+Session and run identities and bookkeeping timestamps stay in local storage.
+The tool returns only the fields needed to inspect and patch the plan.
 File reads require continuous displayed coverage of
 the identified revision, excerpts need a displayed range, and attachment
 IDs are separate from workspace paths. A task mutation proves a task change.
