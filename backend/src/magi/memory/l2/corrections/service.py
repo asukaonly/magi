@@ -11,14 +11,12 @@ from typing import Any
 
 import aiosqlite
 
+from magi import config
+
 from ....core.sqlite import sqlite_connection_async
 from ...source_event_governance import (
     source_event_time_range_block_ids,
     source_event_tombstone_ids,
-)
-from ..assertions.settings import (
-    USER_REJECTED_CONFIDENCE,
-    assertion_float_setting,
 )
 from ..assertions.support import link_assertion_evidence
 from ..graph_conflicts import GraphConflictRule
@@ -870,10 +868,7 @@ async def _deactivate_original_assertion(
     now: float,
 ) -> None:
     if command.correction_kind == CorrectionKind.RECORD_ERROR:
-        rejected_confidence = assertion_float_setting(
-            "user_rejected_confidence",
-            USER_REJECTED_CONFIDENCE,
-        )
+        rejected_confidence = config.get_config().agent.memory.l2.assertion.user_rejected_confidence
         await db.execute(
             """
             UPDATE tom_trait_assertions

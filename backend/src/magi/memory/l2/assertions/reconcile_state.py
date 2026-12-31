@@ -5,11 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict
 
-from .settings import (
-    CONTRADICTED_CONFIDENCE_CEILING,
-    USER_REJECTED_CONFIDENCE,
-    assertion_float_setting,
-)
+from magi import config
 
 
 def is_assertion_expired(assertion: Dict[str, Any], *, now: float | None = None) -> bool:
@@ -33,14 +29,9 @@ def engagement_value(value: str) -> float:
 
 
 def contradicted_confidence(*, current_confidence: float, hint_confidence: float, action: str) -> float:
-    ceiling = assertion_float_setting(
-        "contradicted_confidence_ceiling",
-        CONTRADICTED_CONFIDENCE_CEILING,
-    )
-    floor = min(
-        ceiling,
-        assertion_float_setting("user_rejected_confidence", USER_REJECTED_CONFIDENCE),
-    )
+    policy = config.get_config().agent.memory.l2.assertion
+    ceiling = policy.contradicted_confidence_ceiling
+    floor = min(ceiling, policy.user_rejected_confidence)
     base = current_confidence * ceiling
     if action == "mark_conflicted":
         return round(max(floor, min(base, ceiling)), 4)

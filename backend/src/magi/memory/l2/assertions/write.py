@@ -11,6 +11,8 @@ from typing import Any, Dict
 
 import aiosqlite
 
+from magi import config
+
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ..batch_models import L2ProjectionLease
@@ -46,11 +48,6 @@ from .candidate_normalization import (
     coerce_assertion_expires_at,
     normalize_assertion_candidate,
     same_value_lifecycle_candidate,
-)
-from .settings import (
-    CONTRADICTED_CONFIDENCE_CEILING,
-    USER_CONFIRMED_CONFIDENCE_FLOOR,
-    assertion_float_setting,
 )
 from .source_tier import source_tier
 from .state_machine import compute_confidence, derive_validation_state
@@ -678,7 +675,7 @@ class AssertionWriter:
             WHERE assertion_id = ?
             """,
             (
-                confirmed_at, assertion_float_setting("user_confirmed_confidence_floor", USER_CONFIRMED_CONFIDENCE_FLOOR),
+                confirmed_at, config.get_config().agent.memory.l2.assertion.user_confirmed_confidence_floor,
                 candidate["source_domain"], now, now, result.assertion_id,
             ),
         )
@@ -1057,10 +1054,7 @@ class AssertionWriter:
         merge_context: AssertionMergeContext,
         now: float,
     ) -> _AssertionWriteResult:
-        contradicted_ceiling = assertion_float_setting(
-            "contradicted_confidence_ceiling",
-            CONTRADICTED_CONFIDENCE_CEILING,
-        )
+        contradicted_ceiling = config.get_config().agent.memory.l2.assertion.contradicted_confidence_ceiling
         confidence = min(
             contradicted_ceiling,
             max(0.15, float(existing["confidence_score"]) * contradicted_ceiling),

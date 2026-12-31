@@ -9,6 +9,8 @@ from typing import Any
 
 import aiosqlite
 
+from magi import config
+
 from ..assertion_family_policy import get_assertion_family_policy
 from ..claims.outcomes import ClaimTargetOutcomeContext, append_claim_target_outcomes_on_connection
 from ..claims.route_selection import (
@@ -31,7 +33,6 @@ from .promotion import (
     PromotionHorizon,
     evaluate_assertion_promotion,
 )
-from .settings import momentary_ttl_seconds
 from .source_event_forgetting import has_independent_assertion_authority
 from .state_machine import compute_confidence, derive_validation_state
 from .subdomain import classify_memory_subdomain
@@ -403,7 +404,7 @@ def _promotion_after_forget(
     if trait_name in {"annoyance", "irritation", "frustration"}:
         baseline_scope = "momentary"
         baseline_decay = "fast_decay"
-        baseline_ttl = momentary_ttl_seconds()
+        baseline_ttl = config.get_config().agent.memory.l2.assertion.momentary_ttl_seconds
     else:
         baseline_scope = policy.default_temporal_scope if policy is not None else None
         baseline_decay = policy.default_decay_policy if policy is not None else None

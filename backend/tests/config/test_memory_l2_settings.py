@@ -301,68 +301,42 @@ def test_l2_settings_exclude_automatic_experience_promotion():
     assert not any(key.startswith("experience_seed_llm") for key in settings)
 
 
-def test_l2_assertion_config_defaults_match_module_constants():
-    from magi.memory.l2.assertions.state_machine import (
-        CONFIDENCE_BASE,
-        CONFIDENCE_CEILING,
-        CONFIDENCE_SLOPE,
-        CORROBORATED_CONFIDENCE_FLOOR,
-        CORROBORATED_EVIDENCE_COUNT,
-        CONTRADICTED_CONFIDENCE_CEILING,
-        EXPIRED_CONFIDENCE_CEILING,
-        STABLE_EVIDENCE_COUNT,
-        STABLE_CONFIDENCE_FLOOR,
-        STABLE_TIME_SPAN_HOURS,
-        TEMPORARY_CORROBORATED_CONFIDENCE_FLOOR,
-        TENTATIVE_CONFIDENCE_CEILING,
-        USER_CONFIRMED_CONFIDENCE_FLOOR,
-        USER_REJECTED_CONFIDENCE,
-    )
-    from magi.memory.l2.assertions.settings import (
-        ENGAGEMENT_TTL_SECONDS,
-        GROUP_SENTIMENT_TTL_SECONDS,
-        MOMENTARY_TTL_SECONDS,
-        MOOD_TTL_SECONDS,
-        STRESS_TTL_SECONDS,
-    )
-
-    assertion = AppConfig().agent.memory.l2.assertion
-
-    assert assertion.confidence_base == CONFIDENCE_BASE
-    assert assertion.confidence_slope == CONFIDENCE_SLOPE
-    assert assertion.confidence_ceiling == CONFIDENCE_CEILING
-    assert assertion.stable_evidence_count == STABLE_EVIDENCE_COUNT
-    assert assertion.stable_time_span_hours == STABLE_TIME_SPAN_HOURS
-    assert assertion.corroborated_evidence_count == CORROBORATED_EVIDENCE_COUNT
-    assert assertion.user_rejected_confidence == USER_REJECTED_CONFIDENCE
-    assert assertion.user_confirmed_confidence_floor == USER_CONFIRMED_CONFIDENCE_FLOOR
-    assert assertion.expired_confidence_ceiling == EXPIRED_CONFIDENCE_CEILING
-    assert assertion.contradicted_confidence_ceiling == CONTRADICTED_CONFIDENCE_CEILING
-    assert assertion.stable_confidence_floor == STABLE_CONFIDENCE_FLOOR
-    assert (
-        assertion.temporary_corroborated_confidence_floor == TEMPORARY_CORROBORATED_CONFIDENCE_FLOOR
-    )
-    assert assertion.corroborated_confidence_floor == CORROBORATED_CONFIDENCE_FLOOR
-    assert assertion.tentative_confidence_ceiling == TENTATIVE_CONFIDENCE_CEILING
-    assert assertion.momentary_ttl_seconds == MOMENTARY_TTL_SECONDS
-    assert assertion.mood_ttl_seconds == MOOD_TTL_SECONDS
-    assert assertion.stress_ttl_seconds == STRESS_TTL_SECONDS
-    assert assertion.engagement_ttl_seconds == ENGAGEMENT_TTL_SECONDS
-    assert assertion.group_sentiment_ttl_seconds == GROUP_SENTIMENT_TTL_SECONDS
-
-
-def test_compute_confidence_falls_back_without_config(monkeypatch):
+def test_assertion_confidence_uses_one_validated_config_per_decision(monkeypatch):
     import magi.config
+    from magi.memory.l2.assertions.state_machine import compute_confidence, derive_validation_state
+
+    cfg = AppConfig()
+    reads = 0
+
+    def load():
+        nonlocal reads
+        reads += 1
+        return cfg
+
+    monkeypatch.setattr(magi.config, "get_config", load)
+    assert compute_confidence(3) == 0.8
+    assert reads == 1
+    state = derive_validation_state(
+        current_state="tentative", current_confidence=0.3, evidence_count=3,
+        time_span_hours=24, trait_name="mood",
+    )
+    assert state == ("stable", 0.82, "temporary_state")
+    assert reads == 2
+
+
+def test_invalid_assertion_config_cannot_silently_change_lifetimes(monkeypatch):
+    import magi.config
+    from magi.memory.l2.assertion_family_policy import get_assertion_family_policy
     from magi.memory.l2.assertions.state_machine import compute_confidence
 
-    def _boom() -> object:
-        raise RuntimeError("no config bound")
+    def unavailable():
+        raise ValueError("Invalid policy")
 
-    monkeypatch.setattr(magi.config, "get_config", _boom)
-
-    # Default curve: 0.3 + 0.25*(n-1), capped at 0.95.
-    assert compute_confidence(1) == 0.3
-    assert compute_confidence(3) == 0.8
+    monkeypatch.setattr(magi.config, "get_config", unavailable)
+    with pytest.raises(ValueError, match="Invalid policy"):
+        get_assertion_family_policy("mood")
+    with pytest.raises(ValueError, match="Invalid policy"):
+        compute_confidence(1)
 
 
 def test_compute_confidence_reads_config_override(monkeypatch):

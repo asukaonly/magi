@@ -6,6 +6,8 @@ import ast
 import json
 from typing import Any
 
+from magi import config
+
 from ...context_scope.models import normalize_context_scope
 from ..assertion_family_policy import get_assertion_family_policy
 from ..corrections.fingerprints import (
@@ -20,7 +22,6 @@ from ..storage.utils import (
     normalize_store_entity_ref,
     normalize_store_entity_type,
 )
-from .settings import momentary_ttl_seconds
 
 
 def canonicalize_trait_value(value: Any) -> str:
@@ -98,7 +99,7 @@ def coerce_assertion_expires_at(
         return float(value)
     normalized_trait_name = trait_name.strip().lower()
     if target_entity_id and normalized_trait_name in MOMENTARY_TRAITS:
-        return anchor_at + momentary_ttl_seconds()
+        return anchor_at + config.get_config().agent.memory.l2.assertion.momentary_ttl_seconds
     policy = get_assertion_family_policy(trait_family)
     if policy is not None and policy.default_ttl_seconds is not None:
         return anchor_at + policy.default_ttl_seconds

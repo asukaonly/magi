@@ -10,6 +10,8 @@ from typing import Any, Dict, Optional, cast
 
 import aiosqlite
 
+from magi import config
+
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ..batch_models import L2ProjectionLease
@@ -27,11 +29,6 @@ from ..retrieval.assertions import AssertionQueries
 from ..retrieval.shadow_conflicts import ShadowConflictVersion
 from ..storage.database import CognitionDatabase
 from ..storage.rows import assertion_row_to_dict
-from .settings import (
-    CONFIDENCE_CEILING,
-    USER_CONFIRMED_CONFIDENCE_FLOOR,
-    assertion_float_setting,
-)
 from .snapshots import SnapshotMaterializer
 
 logger = get_logger(__name__)
@@ -455,17 +452,7 @@ async def _confirm_current(
     assertion_id = existing["assertion_id"]
     current_confidence = float(existing["confidence_score"])
     current_state = str(existing["validation_state"])
-    confidence_ceiling = assertion_float_setting(
-        "confidence_ceiling",
-        CONFIDENCE_CEILING,
-    )
-    new_confidence = max(
-        min(confidence_ceiling, current_confidence + 0.20),
-        assertion_float_setting(
-            "user_confirmed_confidence_floor",
-            USER_CONFIRMED_CONFIDENCE_FLOOR,
-        ),
-    )
+    new_confidence = _confirmed_confidence(current_confidence)
     new_state = "stable" if current_state != "contradicted" else current_state
 
     await db.execute(
@@ -586,7 +573,7 @@ async def _promote_shadow_assertion(
     db: aiosqlite.Connection,
     context: _ShadowConflictContext,
 ) -> float:
-    new_confidence = _confirmed_shadow_confidence(context.current_confidence)
+    new_confidence = _confirmed_confidence(context.current_confidence)
     await db.execute(
         """
         UPDATE tom_trait_assertions
@@ -609,17 +596,11 @@ async def _promote_shadow_assertion(
     return new_confidence
 
 
-def _confirmed_shadow_confidence(current_confidence: float) -> float:
-    confidence_ceiling = assertion_float_setting(
-        "confidence_ceiling",
-        CONFIDENCE_CEILING,
-    )
+def _confirmed_confidence(current_confidence: float) -> float:
+    policy = config.get_config().agent.memory.l2.assertion
     return max(
-        min(confidence_ceiling, current_confidence + 0.20),
-        assertion_float_setting(
-            "user_confirmed_confidence_floor",
-            USER_CONFIRMED_CONFIDENCE_FLOOR,
-        ),
+        min(policy.confidence_ceiling, current_confidence + 0.20),
+        policy.user_confirmed_confidence_floor,
     )
 
 
