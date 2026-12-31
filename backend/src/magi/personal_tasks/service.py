@@ -5,22 +5,37 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
 from ..core.logger import get_logger
 
-from .models import ItemPatch, MutationResult, TaskMutation, TaskNotFoundError, TaskReference
+from .models import ItemPatch, MutationResult, PersonalItem, TaskMutation, TaskNotFoundError, TaskReference
 from .store import PersonalTaskStore
 from .watch_models import WatchMutation, WatchMutationResult
 
 logger = get_logger(__name__)
 
 
+@dataclass(slots=True, repr=False)
+class ReminderRegistration:
+    """One mutation's receipt, independent of other tasks in a repair pass."""
+
+    item: PersonalItem
+    confirmed: bool = False
+
+    def matches(self, item: PersonalItem) -> bool:
+        return (
+            self.item.user_id == item.user_id and self.item.id == item.id
+            and self.item.reminder_revision == item.reminder_revision and self.item.remind_at == item.remind_at
+        )
+
+
 class PersonalTaskService:
     def __init__(self, store: PersonalTaskStore) -> None:
         self.store = store
         self.lock = asyncio.Lock()
-        self.on_changed: Callable[[], Awaitable[None]] | None = None
+        self.on_changed: Callable[[ReminderRegistration | None], Awaitable[None]] | None = None
         self._clearing = False
         self._generation = 0
 
@@ -92,9 +107,10 @@ class PersonalTaskService:
             return await self.store.mutate_watch(user_id, command, start_after=start_after, source_bindings=source_bindings)
 
     async def _after_commit(self, user_id: str, result: MutationResult) -> MutationResult:
+        receipt = ReminderRegistration(result.item) if result.item and result.item.remind_at else None
         if self.on_changed:
             try:
-                await self.on_changed()
+                await self.on_changed(receipt)
             except Exception:
                 # The mutation is already durable. Reconciliation retries independently;
                 # never report a committed change as a failed write.
@@ -106,6 +122,10 @@ class PersonalTaskService:
             except TaskNotFoundError:
                 result.deleted_ids = [result.item.id]
                 result.item = None
+        item = result.item
+        if item and item.remind_at:
+            delivered = item.reminder_revision > 0 and item.reminder_delivered_revision == item.reminder_revision
+            result.reminders_pending = not (delivered or (receipt and receipt.confirmed and receipt.matches(item)))
         return result
 
     @asynccontextmanager

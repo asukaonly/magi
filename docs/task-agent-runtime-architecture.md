@@ -1782,8 +1782,12 @@ verification and replanning decisions stay in the runtime.
 `runtime_personal_tasks` starts after migrations. The composition-owned
 `runtime_personal_task_reminders` module registers two existing-scheduler target
 types: a one-shot reminder and a periodic reconciliation pass. Reminders are
-identified by item ID and reminder revision. Delivery rechecks current item and
-parent state, deduplicates against durable notifications, and suppresses stale
+identified by item ID and reminder revision. The repair pass confirms the
+changed item's exact schedule through the scheduler. A paused project can
+synchronize without registering a child reminder. An unrelated failure in
+the same pass cannot invalidate a confirmed registration. A delivery for
+the same revision already satisfies the reminder. Delivery rechecks current
+item and parent state, deduplicates against durable notifications, and suppresses stale
 work after completion, cancellation or deletion. Reminders more than five
 minutes late are not bulk-delivered after recovery; the page shows undelivered
 past reminders. Notification refresh failure never turns a committed item

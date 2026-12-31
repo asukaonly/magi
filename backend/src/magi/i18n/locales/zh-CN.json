@@ -25,7 +25,7 @@
       "refresh_failed": "设置已经保存，但运行中的服务刷新失败。请先核对当前生效的配置。",
       "validation_incomplete": "最新改动还没通过全部必要检查，请先核验再使用。",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
-      "reminder_pending": "任务已保存，提醒还在等待注册。",
+      "reminder_pending": "任务已保存，暂时无法确认提醒已生效。",
       "action_denied": "有一步未获授权，没有执行。",
       "action_failed": "有操作未完成，请先检查失败的步骤。",
       "unconfirmed": "我没拿到这次操作的成功确认，请先别当作已经办好了。"

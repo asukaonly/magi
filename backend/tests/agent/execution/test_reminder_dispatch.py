@@ -20,6 +20,7 @@ from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.notifications.store import NotificationStore, get_notification_store
 from magi.control.run_plan import apply_plan_mutation
+from magi.personal_tasks.models import ItemPatch, TaskMutation
 from magi.personal_tasks.service import PersonalTaskService
 from magi.personal_tasks.store import PersonalTaskStore
 from magi.personal_tasks.tools import PersonalTaskUpdateTool
@@ -141,7 +142,7 @@ def _reminder_call(tool, due, schedule_id=None):
     return ToolCall(id="water", name=tool, arguments=args)
 
 
-async def _run_reminder(paths, tool, *, schedule_id=None, plan=None, rejected_first=False):
+async def _run_reminder(paths, tool, *, schedule_id=None, plan=None, rejected_first=False, parent_id=None):
     registry = ToolRegistry()
     registry.bind_tool_effect_ledger(BackgroundTaskStore(db_path=str(paths.background_tasks_db_path)))
     registry.register(CurrentTimeTool)
@@ -158,6 +159,8 @@ async def _run_reminder(paths, tool, *, schedule_id=None, plan=None, rejected_fi
         elif len(observations) <= 1 + rejected_first:
             now = datetime.fromisoformat(observations[0].data["local_datetime"])
             call = _reminder_call(tool, now + timedelta(minutes=5), schedule_id)
+            if parent_id:
+                call.arguments["fields"]["parent_id"] = parent_id
             if rejected_first and len(observations) == 1:
                 call = ToolCall(id="bad", name=tool, arguments={**call.arguments, "unexpected": 1})
         else:
@@ -252,7 +255,7 @@ async def test_task_can_commit_while_notification_registration_is_pending(
 ):
     tasks, scheduler = reminder_runtime
 
-    async def unavailable():
+    async def unavailable(receipt):
         raise RuntimeError("Scheduler temporarily unavailable")
 
     monkeypatch.setattr(tasks, "on_changed", unavailable)
@@ -261,6 +264,58 @@ async def test_task_can_commit_while_notification_registration_is_pending(
     assert result.effects.applied == 1 and CONFIRMATION not in result.content
     assert (await tasks.store.query("local_user", view="all")).total == 1
     assert all(row.trigger.trigger_type is not TriggerType.ONCE for row in await scheduler.repository.list_schedules())
+
+
+@pytest.mark.asyncio
+async def test_paused_project_sync_does_not_prove_registration(reminder_runtime, runtime_paths_with_schema):
+    tasks, scheduler = reminder_runtime
+    parent = await tasks.mutate("local_user", TaskMutation(
+        action="create", request_id="project", fields=ItemPatch(kind="project", title="Paused", status="waiting"),
+    ), actor="user")
+    result, _ = await _run_reminder(runtime_paths_with_schema, "personal_task_update", parent_id=parent.item.id)
+    assert (await tasks.store.query("local_user", view="all")).total == 2
+    assert not any(s.trigger.trigger_type is TriggerType.ONCE for s in await scheduler.repository.list_schedules())
+    assert result.partially_delivered and result.failure_reason == "reminder_pending"
+    assert CONFIRMATION not in result.content
+
+
+@pytest.mark.asyncio
+async def test_replayed_task_rechecks_the_actual_schedule_definition(reminder_runtime):
+    tasks, scheduler = reminder_runtime
+    due = datetime.now().astimezone() + timedelta(hours=1)
+    command = TaskMutation(action="create", request_id="first", fields=ItemPatch(title="Tea", remind_at=due.isoformat()))
+    saved = await tasks.mutate("local_user", command, actor="user")
+    (prior,) = [r for r in await scheduler.repository.list_schedules() if r.target_key == saved.item.id]
+    await scheduler.schedule(replace(prior, enabled=False))
+    replay = await tasks.mutate("local_user", command, actor="user")
+    assert replay.replayed and not replay.reminders_pending
+    assert (await scheduler.repository.get_schedule(prior.schedule_id)).same_configuration_as(prior)
+
+
+@pytest.mark.asyncio
+async def test_unrelated_registration_failure_cannot_disprove_current_reminder(
+    reminder_runtime, runtime_paths_with_schema, monkeypatch,
+):
+    tasks, scheduler = reminder_runtime
+    register = scheduler.schedule_once
+
+    async def register_one(**kwargs):
+        if kwargs["target_key"] == blocked.item.id:
+            raise RuntimeError("Unrelated reminder could not be registered")
+        return await register(**kwargs)
+
+    later = datetime.now().astimezone() + timedelta(hours=1)
+    blocked = await tasks.mutate("local_user", TaskMutation(
+        action="create", request_id="other", fields=ItemPatch(title="Other", remind_at=later.isoformat()),
+    ), actor="user")
+    for row in await scheduler.repository.list_schedules():
+        if row.target_key == blocked.item.id:
+            await scheduler.unschedule(row.schedule_id)
+    monkeypatch.setattr(scheduler, "schedule_once", register_one)
+    result, now = await _run_reminder(runtime_paths_with_schema, "personal_task_update")
+    (saved,) = [row for row in await scheduler.repository.list_schedules() if row.trigger.trigger_type is TriggerType.ONCE]
+    assert saved.target_key != blocked.item.id and saved.trigger.config["run_at"] == now.timestamp() + 300
+    assert result.succeeded and result.content == CONFIRMATION
 
 
 @pytest.mark.asyncio

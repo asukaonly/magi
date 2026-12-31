@@ -141,6 +141,20 @@ async def test_delivery_is_once_and_delete_removes_dismissed_notification(
 
 
 @pytest.mark.asyncio
+async def test_edit_after_delivery_does_not_request_another_registration(personal_service, reminders):
+    module, clock, scheduled = reminders
+    item = await create_reminder(personal_service, clock)
+    clock["now"] += 61
+    await module._fire(SimpleNamespace(schedule=next(iter(scheduled.values()))))
+    change = await personal_service.mutate("local_user", TaskMutation(
+        request_id="edit", action="update", item_id=item.id, expected_version=item.version,
+        fields=ItemPatch(title="Called"),
+    ), actor="user")
+    assert not change.reminders_pending
+    module._scheduler.schedule_once.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_retime_completion_and_missed_deadline_do_not_send_old_alerts(
     personal_service, reminders
 ):

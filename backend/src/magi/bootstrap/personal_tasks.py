@@ -11,7 +11,7 @@ from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..notifications.service import _emit_notification_added_signal
 from ..notifications.store import NotificationRow, get_notification_store
 from ..personal_tasks.models import PersonalItem, TaskNotFoundError
-from ..personal_tasks.service import get_personal_task_service
+from ..personal_tasks.service import ReminderRegistration, get_personal_task_service
 from ..personal_tasks.store import time_epoch
 from ..scheduler.contracts import (
     ScheduledExecutionContext,
@@ -79,13 +79,13 @@ class PersonalTaskRemindersModule(LifecycleModule):
                 return False
         return True
 
-    async def reconcile(self) -> None:
+    async def reconcile(self, receipt: ReminderRegistration | None = None) -> None:
         """Repair desired reminders after commits or crashes without a second queue."""
         async with self._sync_lock, self._service.lock:
             if self._stopping:
                 return
             try:
-                await self._repair_reminders()
+                await self._repair_reminders(receipt)
                 if not self._hourly_repair_registered:
                     await self._register_hourly_repair()
             except Exception:
@@ -126,7 +126,7 @@ class PersonalTaskRemindersModule(LifecycleModule):
         )
         self._hourly_repair_registered = True
 
-    async def _repair_reminders(self) -> None:
+    async def _repair_reminders(self, receipt: ReminderRegistration | None) -> None:
         registration_error: Exception | None = None
         items = {item.id: item for item in await self._service.store.reminder_items()}
         schedules = {
@@ -151,7 +151,8 @@ class PersonalTaskRemindersModule(LifecycleModule):
                 and item.reminder_delivered_revision != item.reminder_revision
             ):
                 schedule_id = f"{_PREFIX}{item.id}:{item.reminder_revision}"
-                if schedule_id not in schedules or item.reminder_synced_revision != item.reminder_revision:
+                requested = receipt if receipt and receipt.matches(item) else None
+                if requested or schedule_id not in schedules or item.reminder_synced_revision != item.reminder_revision:
                     try:
                         await self._scheduler.schedule_once(
                             schedule_id=schedule_id,
@@ -174,6 +175,8 @@ class PersonalTaskRemindersModule(LifecycleModule):
                         if registration_error is None:
                             registration_error = exc
                         continue
+                    if requested:
+                        requested.confirmed = True
             if item.reminder_synced_revision != item.reminder_revision:
                 await self._service.store.mark_reminder(item)
         notifications = await asyncio.to_thread(
