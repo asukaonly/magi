@@ -7,7 +7,6 @@ formatting, text truncation, finding aggregation, and asset manifests.
 
 from __future__ import annotations
 
-import time
 from datetime import datetime, tzinfo
 from typing import Any
 
@@ -21,7 +20,7 @@ def _local_tz() -> tzinfo:
 # Timestamp formatting
 # ---------------------------------------------------------------------------
 
-def format_timestamp(ts: float | None, *, now: float | None = None) -> str:
+def format_timestamp(ts: float | None) -> str:
     """Unix epoch → ``'2026-05-06 Tue 22:54'`` in system local timezone."""
     if ts is None:
         return ""
@@ -53,29 +52,6 @@ def format_time_range(
     if s and e and s != e:
         return f"{s} ~ {e}"
     return s or e
-
-
-def format_relative(ts: float | None, *, now: float | None = None) -> str:
-    """Unix epoch → ``'3 天前'`` / ``'2 小时前'``."""
-    if ts is None:
-        return ""
-    ref = now if now is not None else time.time()
-    delta = ref - ts
-    if delta < 0:
-        return ""
-    if delta < 3600:
-        minutes = max(int(delta / 60), 1)
-        return f"{minutes} 分钟前"
-    if delta < 86400:
-        hours = int(delta / 3600)
-        return f"{hours} 小时前"
-    days = int(delta / 86400)
-    if days <= 30:
-        return f"{days} 天前"
-    months = int(days / 30)
-    if months <= 12:
-        return f"{months} 个月前"
-    return format_date(ts)
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timezone
-import re
 from typing import Any
 
 from magi.config.models import LLMScenario, ThinkingDepth
@@ -52,33 +51,6 @@ def format_l2_context(
         if text:
             blocks.append(f"- [assertion] {text}")
     return "\n".join(blocks) if blocks else "(no knowledge graph context)"
-
-
-def is_counting_or_aggregation_question(question: str) -> bool:
-    """Detect questions that require multi-step counting, aggregation, or temporal math."""
-    lowered = str(question or "").lower()
-    return bool(
-        re.search(
-            r"\bhow many\b|\btotal\b|\bcombined\b|\ball together\b|\bsum\b|\baverage\b|\bhow old\b|\bhow long\b|\bhow much faster\b|\bhow much older\b",
-            lowered,
-        )
-    )
-
-
-def is_temporal_reasoning_question(question: str) -> bool:
-    """Detect questions that benefit from step-by-step temporal reasoning."""
-    lowered = str(question or "").lower()
-    return bool(
-        re.search(
-            r"\bhow many days\b|\bhow many weeks\b|\bhow many months\b|\bhow long ago\b|"
-            r"\bdays? ago\b|\bweeks? ago\b|\bmonths? ago\b|\byears? ago\b|"
-            r"\bmost recent\b|\bhappened first\b|\bwhich came first\b|"
-            r"\bwhat day\b|\bwhat date\b|\bbefore or after\b|"
-            r"\bfirst\b.{1,30}\bor\b.{1,30}\b(?:last|later|second)\b|"
-            r"\blast\b.{1,30}\btime\b.{1,30}\b(?:did|was|were)\b",
-            lowered,
-        )
-    )
 
 
 async def synthesize_eval_answer(

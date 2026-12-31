@@ -8,7 +8,6 @@ from magi.memory.recall_rendering import (
     aggregate_by_statement,
     build_asset_manifest,
     format_date,
-    format_relative,
     format_time_range,
     format_timestamp,
     truncate_statement,
@@ -55,40 +54,6 @@ class TestFormatTimeRange:
 
         monkeypatch.setattr(recall_rendering, "_local_tz", lambda: timezone.utc)
         assert format_time_range(start, end) == expected
-
-
-class TestFormatRelative:
-    @pytest.mark.parametrize(
-        "elapsed,expected",
-        [
-            (None, ""),
-            (-1, ""),
-            (0, "1 分钟前"),
-            (59, "1 分钟前"),
-            (60, "1 分钟前"),
-            (119, "1 分钟前"),
-            (120, "2 分钟前"),
-            (300, "5 分钟前"),
-            (3599, "59 分钟前"),
-            (3600, "1 小时前"),
-            (7200, "2 小时前"),
-            (86399, "23 小时前"),
-            (86400, "1 天前"),
-            (432000, "5 天前"),
-            (2592000, "30 天前"),
-            (2678400, "1 个月前"),
-            (31104000, "12 个月前"),
-            (33696000, "1970-01-11"),
-        ],
-    )
-    def test_relative_time_uses_exact_values_at_unit_boundaries(self, monkeypatch, elapsed, expected):
-        from datetime import timezone
-        from magi.memory import recall_rendering
-
-        monkeypatch.setattr(recall_rendering, "_local_tz", lambda: timezone.utc)
-        now = 34560000.0
-        timestamp = None if elapsed is None else now - elapsed
-        assert format_relative(timestamp, now=now) == expected
 
 
 class TestTruncateStatement:
