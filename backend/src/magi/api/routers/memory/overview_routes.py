@@ -242,30 +242,7 @@ async def get_memory_statistics():
             detail=memory_t("memory.errors.system_uninitialized", "Memory system not initialized"),
         )
 
-    async def _zero() -> int:
-        return 0
-
-    l1_coro = unified_memory.l1.count_events() if unified_memory.l1 else _zero()
-    l2_rel_coro = unified_memory.l2.count_relationships() if unified_memory.l2 else _zero()
-    l2_tom_coro = unified_memory.l2.count_tom_assertions() if unified_memory.l2 else _zero()
-    l3_coro = unified_memory.l3.count_summaries() if unified_memory.l3 else _zero()
-    l4_coro = unified_memory.l4.count_skills() if unified_memory.l4 else _zero()
-
-    l1_count, l2_rel_count, l2_tom_count, l3_count, l4_count = await asyncio.gather(
-        l1_coro,
-        l2_rel_coro,
-        l2_tom_coro,
-        l3_coro,
-        l4_coro,
-    )
-    return await build_layer_statistics(
-        unified_memory=unified_memory,
-        l1_count=l1_count,
-        l2_relation_count=l2_rel_count,
-        l2_assertion_count=l2_tom_count,
-        l3_count=l3_count,
-        l4_count=l4_count,
-    )
+    return await build_layer_statistics(unified_memory)
 
 
 @memory_router.delete("/clear", response_model=ClearMemoryResponseModel)
@@ -640,9 +617,9 @@ async def _clear_memory_layers_with_portability_boundary(
         primary_failure = None
         primary_traceback = None
     deferred_residual_failure = (
-        residual_clear_failure is not None and chat_clear_committed and counts is not None
+        residual_clear_failure if chat_clear_committed and counts is not None else None
     )
-    if primary_failure is not None and not deferred_residual_failure:
+    if primary_failure is not None and deferred_residual_failure is None:
         if isinstance(primary_failure, MemoryPortabilityError):
             raise HTTPException(
                 status_code=primary_failure.status_code,
@@ -690,8 +667,8 @@ async def _clear_memory_layers_with_portability_boundary(
         full_clear_transaction_id,
     )
 
-    if deferred_residual_failure:
-        raise residual_clear_failure
+    if deferred_residual_failure is not None:
+        raise deferred_residual_failure
 
     if warnings:
         raise RuntimeError(

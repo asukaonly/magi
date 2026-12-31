@@ -26,7 +26,10 @@ Event identity, causation and trace linkage come from the published envelope.
 The memory statistics and dashboard endpoints expose a read-only
 `integration` snapshot when the subscriber is running. It counts subscriptions,
 events received, processed, skipped or failed, L1 writes and filters, and L4
-updates. Projection worker progress and layer totals have their own readers.
+updates. The dashboard shares its totals with the statistics endpoint and
+its queue counts with background polling. Disabled layers contribute zero.
+An enabled store owns its counters. Missing readers and failed queries must
+remain visible instead of being reported as an empty queue.
 
 All data entering durable memory is normalized into the `MemoryEvent` defined in [backend/src/magi/memory/event_contracts.py](../../backend/src/magi/memory/event_contracts.py).
 

@@ -184,13 +184,11 @@ async def finalize_eval_replay(body: EvalFinalizeReplayRequest):
         )
 
     l2_projection_batch_count = 0
-    if body.flush_l2_projection_jobs and hasattr(
-        unified_memory, "flush_l2_projection_jobs"
-    ):
+    if body.flush_l2_projection_jobs:
         l2_projection_batch_count = await unified_memory.flush_l2_projection_jobs()
 
     l2_edge_embedding_count = 0
-    if body.drain_l2_edge_embeddings and hasattr(unified_memory, "drain_l2_edge_embeddings"):
+    if body.drain_l2_edge_embeddings:
         l2_edge_embedding_count = await unified_memory.drain_l2_edge_embeddings()
 
     summaries: Dict[str, Any] = {}
@@ -200,16 +198,13 @@ async def finalize_eval_replay(body: EvalFinalizeReplayRequest):
                 period_type=period_type, period_end=body.summary_as_of,
             )
 
-    l2_pipeline_stats = (
-        dict(unified_memory.get_l2_pipeline_stats())
-        if hasattr(unified_memory, "get_l2_pipeline_stats")
-        else {}
-    )
-    if hasattr(unified_memory, "get_l2_projection_backlog"):
-        l2_pipeline_stats["projection_backlog"] = await unified_memory.get_l2_projection_backlog()
+    l2_pipeline_stats = {
+        **unified_memory.get_l2_pipeline_stats(),
+        "projection_backlog": await unified_memory.get_l2_projection_backlog(),
+    }
     return {
         "summaries": summaries,
-        "l2_projection_batch_count": int(l2_projection_batch_count or 0),
-        "l2_edge_embedding_count": int(l2_edge_embedding_count or 0),
+        "l2_projection_batch_count": l2_projection_batch_count,
+        "l2_edge_embedding_count": l2_edge_embedding_count,
         "l2_pipeline_stats": l2_pipeline_stats,
     }

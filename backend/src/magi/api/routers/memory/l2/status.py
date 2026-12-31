@@ -1,40 +1,18 @@
 """L2 status response helpers for the memory API."""
 from __future__ import annotations
 
-from typing import Any, Mapping
+import asyncio
+from typing import TYPE_CHECKING, Any, Mapping
 
 from ..helpers import build_embedding_pending, build_l2_pending_breakdown
+from ..post_turn_status import with_post_turn_processing
+
+if TYPE_CHECKING:
+    from magi.memory.unified_store import UnifiedMemoryStore
 
 
 def default_projection_backlog() -> dict[str, int]:
     return {"pending": 0, "claimed": 0, "completed": 0, "failed": 0}
-
-
-def empty_l2_statistics_response() -> dict[str, Any]:
-    return {
-        "is_running": False,
-        "relation_count": 0,
-        "assertion_count": 0,
-        "extract_enqueued": 0,
-        "extract_active": 0,
-        "extract_completed": 0,
-        "extract_failed": 0,
-        "extract_skipped": 0,
-        "reconcile_enqueued": 0,
-        "reconcile_active": 0,
-        "reconcile_completed": 0,
-        "reconcile_failed": 0,
-        "snapshot_enqueued": 0,
-        "snapshot_active": 0,
-        "snapshot_completed": 0,
-        "snapshot_failed": 0,
-        "relations_written": 0,
-        "assertions_written": 0,
-        "extract_by_evidence_class": {},
-        "skip_by_reason": {},
-        "projection_backlog": default_projection_backlog(),
-        "db_path": None,
-    }
 
 
 def build_l2_statistics_response(
@@ -71,49 +49,28 @@ def build_l2_statistics_response(
     }
 
 
-def empty_l2_pending_response() -> dict[str, Any]:
-    return {"is_running": False, **build_l2_pending_breakdown({}, default_projection_backlog())}
-
-
-def build_l2_pending_payload(
-    *,
-    pipeline_stats: Mapping[str, Any],
-    projection_backlog: Mapping[str, Any],
-) -> dict[str, int]:
-    return build_l2_pending_breakdown(dict(pipeline_stats), dict(projection_backlog))
-
-
-def build_l2_pending_response(
-    *,
-    pipeline_stats: Mapping[str, Any],
-    projection_backlog: Mapping[str, Any],
+async def read_background_pending(
+    memory: UnifiedMemoryStore | None, *, include_total: bool = False,
 ) -> dict[str, Any]:
-    return {
-        "is_running": bool(pipeline_stats.get("is_running", False)),
-        **build_l2_pending_payload(
-            pipeline_stats=pipeline_stats,
-            projection_backlog=projection_backlog,
-        ),
-    }
-
-
-def build_embedding_pending_from_store(store: Any) -> dict[str, Any]:
-    if store is None or not hasattr(store, "get_statistics"):
-        return build_embedding_pending(None)
-    return build_embedding_pending(store.get_statistics())
-
-
-def empty_background_pending_response() -> dict[str, Any]:
-    return build_background_pending_response(
-        l2_pending=build_l2_pending_payload(
-            pipeline_stats={},
-            projection_backlog=default_projection_backlog(),
-        ),
-        l2_edge_pending={"pending": 0},
-        l1_pending=build_embedding_pending(None),
-        l3_pending=build_embedding_pending(None),
-        l4_pending=build_embedding_pending(None),
+    """Read one backlog for both polling and dashboard presentation."""
+    if memory is None:
+        pipeline, projection, edges = {}, default_projection_backlog(), {"pending": 0}
+        l1 = l3 = l4 = None
+    else:
+        pipeline = memory.get_l2_pipeline_stats()
+        projection, edges = await asyncio.gather(
+            memory.get_l2_projection_backlog(), memory.get_l2_edge_embedding_backlog(),
+        )
+        l1, l3, l4 = memory.l1, memory.l3, memory.l4
+    backlog = build_background_pending_response(
+        l2_pending=build_l2_pending_breakdown(pipeline, projection),
+        l2_edge_pending=edges,
+        l1_pending=build_embedding_pending(l1.get_statistics() if l1 else None),
+        l3_pending=build_embedding_pending(l3.get_statistics() if l3 else None),
+        l4_pending=build_embedding_pending(l4.get_statistics() if l4 else None),
+        include_total=include_total,
     )
+    return await with_post_turn_processing(backlog)
 
 
 def build_background_pending_response(
@@ -123,16 +80,11 @@ def build_background_pending_response(
     l1_pending: Mapping[str, Any],
     l3_pending: Mapping[str, Any],
     l4_pending: Mapping[str, Any],
+    include_total: bool = False,
 ) -> dict[str, Any]:
-    all_idle = (
-        int(l2_pending.get("projection_failed", 0)) == 0
-        and int(l2_pending["extract_pending"]) == 0
-        and int(l2_pending["reconcile_pending"]) == 0
-        and int(l2_pending["snapshot_pending"]) == 0
-        and int(l2_edge_pending.get("pending", 0)) == 0
-        and int(l1_pending["pending"]) == 0
-        and int(l3_pending["pending"]) == 0
-        and int(l4_pending["pending"]) == 0
+    total = (
+        l2_pending["extract_pending"] + l2_pending["reconcile_pending"] + l2_pending["snapshot_pending"]
+        + l2_edge_pending["pending"] + l1_pending["pending"] + l3_pending["pending"] + l4_pending["pending"]
     )
     return {
         "l2": dict(l2_pending),
@@ -140,5 +92,6 @@ def build_background_pending_response(
         "l1_embeddings": dict(l1_pending),
         "l3_embeddings": dict(l3_pending),
         "l4_embeddings": dict(l4_pending),
-        "all_idle": all_idle,
+        "all_idle": total == 0 and l2_pending["projection_failed"] == 0,
+        **({"total_pending": total} if include_total else {}),
     }

@@ -165,7 +165,7 @@ async def test_queue_rejects_invalid_selection_before_reset(l2_store_with_schema
 def test_terminal_failures_are_not_reported_as_idle():
     result = build_background_pending_response(
         l2_pending=build_l2_pending_breakdown({}, {'failed': 3}),
-        l2_edge_pending={}, l1_pending=build_embedding_pending(None),
+        l2_edge_pending={"pending": 0}, l1_pending=build_embedding_pending(None),
         l3_pending=build_embedding_pending(None), l4_pending=build_embedding_pending(None))
     assert result['all_idle'] is False
     assert result['l2']['projection_failed'] == 3

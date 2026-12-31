@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Query, status
 
@@ -15,42 +14,14 @@ from magi.memory.l2.profile_protection import is_private_trait
 
 from . import dependencies
 from .helpers import CANONICAL_SELF_ENTITY_ID, memory_t
-from .l2.status import (
-    build_background_pending_response,
-    build_embedding_pending_from_store,
-    build_l2_pending_payload,
-    default_projection_backlog,
-)
+from .l2.status import read_background_pending
 from .router import memory_router
-from .post_turn_status import with_post_turn_processing
-from .statistics import build_layer_statistics
+from .statistics import build_layer_statistics, zero_count
 
-
-@dataclass(frozen=True)
-class _DashboardStores:
-    unified_memory: Any
-    l1: Any
-    l2: Any
-    l3: Any
-    l4: Any
-
-
-@dataclass(frozen=True)
-class _DashboardSnapshot:
-    l1_count: int
-    l2_relation_count: int
-    l2_assertion_count: int
-    l3_count: int
-    l4_count: int
-    projection_backlog: dict[str, Any]
-    source_counts: list[dict[str, Any]]
-    pending_count: int
-    pending_items: list[dict[str, Any]]
-    l1_today_count: int
-    l2_today_assertion_count: int
-    l3_today_count: int
-    l2_edge_backlog: dict[str, Any]
-    pipeline_stats: dict[str, Any]
+if TYPE_CHECKING:
+    from magi.memory.l1.event_store import L1EventStore
+    from magi.memory.l2.store import L2CognitionStore
+    from magi.memory.unified_store import UnifiedMemoryStore
 
 
 def _start_of_local_today() -> float:
@@ -68,38 +39,51 @@ def _project_source_count(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _default_projection_backlog() -> dict[str, int]:
-    return default_projection_backlog()
-
-
-async def _zero() -> int:
-    return 0
-
-
-async def _empty_list() -> list[dict[str, Any]]:
-    return []
-
-
-async def _default_l2_edge_backlog() -> dict[str, int]:
-    return {"pending": 0}
-
-
-def _total_processing_pending(backlog: dict[str, Any]) -> int:
-    l2 = dict(backlog.get("l2") or {})
-    l2_edge_embeddings = dict(backlog.get("l2_edge_embeddings") or {})
-    layers = [
-        dict(backlog.get("l1_embeddings") or {}),
-        dict(backlog.get("l3_embeddings") or {}),
-        dict(backlog.get("l4_embeddings") or {}),
-    ]
-    return max(
-        int(l2.get("extract_pending", 0))
-        + int(l2.get("reconcile_pending", 0))
-        + int(l2.get("snapshot_pending", 0))
-        + int(l2_edge_embeddings.get("pending", 0))
-        + sum(int(layer.get("pending", 0) or 0) for layer in layers),
-        0,
+async def _sources(l1: L1EventStore | None) -> list[dict[str, Any]]:
+    if l1 is None:
+        return []
+    rows = await l1.summarize_event_sources(
+        cognition_eligible=True, exclude_retention_class=RetentionClass.DISPOSABLE.label,
     )
+    return [_project_source_count(row) for row in rows]
+
+
+async def _preview(l2: L2CognitionStore | None, limit: int, offset: int) -> dict[str, Any]:
+    total = 0
+    items: list[dict[str, Any]] = []
+    if l2 is not None:
+        filters: dict[str, Any] = {
+            "entity_id": CANONICAL_SELF_ENTITY_ID, "entity_type": "user", "pending_group": "preview",
+            "include_expired": False, "include_inactive": False,
+        }
+        total, rows = await asyncio.gather(
+            l2.count_tom_assertions(**filters),
+            l2.list_tom_assertions(**filters, limit=limit, offset=offset),
+        )
+        # The store filters before pagination. Enforce privacy at the public boundary as well.
+        items = await decorate_assertion_display(
+            l2.db_path, [row for row in rows if not is_private_trait(str(row.get("trait_name") or ""))],
+        )
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+async def _today(memory: UnifiedMemoryStore) -> dict[str, int | None]:
+    start = _start_of_local_today()
+    l1, l2, l3 = memory.l1, memory.l2, memory.l3
+    events, assertions, summaries = await asyncio.gather(
+        l1.count_events(start_time=start) if l1 else zero_count(),
+        l2.count_tom_assertions(
+            temporal_clause=("first_inferred_at >= ?", [start]), include_expired=False, include_inactive=False,
+        ) if l2 else zero_count(),
+        l3.count_summaries(start_time=start) if l3 else zero_count(),
+    )
+    return {
+        "stored_records": events + assertions + summaries,
+        "l1_events": events,
+        "l2_assertions": assertions,
+        "l3_summaries": summaries,
+        "disk_usage_bytes": None,
+    }
 
 
 @memory_router.get("/dashboard")
@@ -107,216 +91,26 @@ async def get_memory_dashboard(
     pending_limit: int = Query(default=8, ge=1, le=500),
     pending_offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
-    """Return the user-facing memory overview dashboard read model."""
-    stores = _resolve_dashboard_stores()
-    snapshot = await _collect_dashboard_snapshot(stores, pending_limit, pending_offset)
-    response = await _build_dashboard_response(stores, snapshot, pending_limit)
-    response["processing_backlog"] = await with_post_turn_processing(response["processing_backlog"])
-    response["pending_assertions"]["offset"] = pending_offset
-    return response
-
-
-def _resolve_dashboard_stores() -> _DashboardStores:
-    unified_memory = dependencies._resolve_unified_memory()
-    if not unified_memory:
+    """Read the same layer totals and live worker status shown by their dedicated endpoints."""
+    memory = dependencies._resolve_unified_memory()
+    if memory is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=memory_t("memory.errors.system_uninitialized", "Memory system not initialized"),
         )
-    return _DashboardStores(
-        unified_memory=unified_memory,
-        l1=getattr(unified_memory, "l1", None),
-        l2=getattr(unified_memory, "l2", None),
-        l3=getattr(unified_memory, "l3", None),
-        l4=getattr(unified_memory, "l4", None),
+    statistics, today, sources, preview, backlog = await asyncio.gather(
+        build_layer_statistics(memory),
+        _today(memory),
+        _sources(memory.l1),
+        _preview(memory.l2, pending_limit, pending_offset),
+        read_background_pending(memory, include_total=True),
     )
-
-
-async def _collect_dashboard_snapshot(
-    stores: _DashboardStores,
-    pending_limit: int,
-    pending_offset: int = 0,
-) -> _DashboardSnapshot:
-    unified_memory = stores.unified_memory
-    l1 = stores.l1
-    l2 = stores.l2
-    l3 = stores.l3
-    l4 = stores.l4
-    subject_id = CANONICAL_SELF_ENTITY_ID
-    today_start = _start_of_local_today()
-    pipeline_stats = (
-        unified_memory.get_l2_pipeline_stats()
-        if hasattr(unified_memory, "get_l2_pipeline_stats")
-        else {}
-    )
-    totals, today, backlogs, source_counts, pending_count, pending_items = await asyncio.gather(
-        asyncio.gather(
-            l1.count_events() if l1 else _zero(),
-            l2.count_relationships() if l2 else _zero(),
-            l2.count_tom_assertions() if l2 else _zero(),
-            l3.count_summaries() if l3 else _zero(),
-            l4.count_skills() if l4 else _zero(),
-        ),
-        asyncio.gather(
-            l1.count_events(start_time=today_start) if l1 else _zero(),
-            _l2_today_assertion_count_coro(l2, today_start),
-            l3.count_summaries(start_time=today_start) if l3 else _zero(),
-        ),
-        asyncio.gather(
-            _projection_backlog_coro(unified_memory),
-            _l2_edge_backlog_coro(unified_memory),
-        ),
-        _source_counts_coro(l1),
-        _pending_assertion_count_coro(l2, subject_id=subject_id),
-        _pending_assertion_items_coro(l2, pending_limit, pending_offset, subject_id=subject_id),
-    )
-    l1_count, l2_rel_count, l2_assertion_count, l3_count, l4_count = totals
-    l1_today_count, l2_today_assertion_count, l3_today_count = today
-    projection_backlog, l2_edge_backlog = backlogs
-    if l2:
-        # Keep the privacy boundary even if an external store returns an unexpected row.
-        pending_items = await decorate_assertion_display(
-            getattr(l2, "db_path", None),
-            [item for item in pending_items if not is_private_trait(str(item.get("trait_name") or ""))],
-        )
-    return _DashboardSnapshot(
-        l1_count=l1_count,
-        l2_relation_count=l2_rel_count,
-        l2_assertion_count=l2_assertion_count,
-        l3_count=l3_count,
-        l4_count=l4_count,
-        projection_backlog=projection_backlog,
-        source_counts=source_counts,
-        pending_count=pending_count,
-        pending_items=pending_items,
-        l1_today_count=l1_today_count,
-        l2_today_assertion_count=l2_today_assertion_count,
-        l3_today_count=l3_today_count,
-        l2_edge_backlog=l2_edge_backlog,
-        pipeline_stats=pipeline_stats,
-    )
-
-
-def _projection_backlog_coro(unified_memory: Any):
-    if hasattr(unified_memory, "get_l2_projection_backlog"):
-        return unified_memory.get_l2_projection_backlog()
-    return _default_projection_backlog()
-
-
-def _l2_edge_backlog_coro(unified_memory: Any):
-    if hasattr(unified_memory, "get_l2_edge_embedding_backlog"):
-        return unified_memory.get_l2_edge_embedding_backlog()
-    return _default_l2_edge_backlog()
-
-
-def _source_counts_coro(l1: Any):
-    if not l1:
-        return _empty_list()
-    return l1.summarize_event_sources(
-        cognition_eligible=True,
-        exclude_retention_class=RetentionClass.DISPOSABLE.label,
-    )
-
-
-def _preview_filters(subject_id: str) -> dict[str, Any]:
-    """Limit both totals and preview rows to current non-private self decisions."""
-    return {
-        "entity_id": subject_id,
-        "entity_type": "user",
-        "pending_group": "preview",
-        "include_expired": False,
-        "include_inactive": False,
-    }
-
-
-def _pending_assertion_count_coro(l2: Any, *, subject_id: str):
-    if not l2:
-        return _zero()
-    return l2.count_tom_assertions(**_preview_filters(subject_id))
-
-
-def _pending_assertion_items_coro(l2: Any, pending_limit: int, offset: int, *, subject_id: str):
-    if not l2:
-        return _empty_list()
-    return l2.list_tom_assertions(
-        **_preview_filters(subject_id), limit=pending_limit, offset=offset,
-    )
-
-
-def _l2_today_assertion_count_coro(l2: Any, today_start: float):
-    if not l2:
-        return _zero()
-    return l2.count_tom_assertions(
-        temporal_clause=("first_inferred_at >= ?", [today_start]),
-        include_expired=False,
-        include_inactive=False,
-    )
-
-
-async def _build_dashboard_response(
-    stores: _DashboardStores,
-    snapshot: _DashboardSnapshot,
-    pending_limit: int,
-) -> dict[str, Any]:
-    statistics = await _build_dashboard_statistics(stores, snapshot)
-    attention = dict(statistics.get("attention") or {})
-    attention["pending_assertions"] = int(snapshot.pending_count)
-    statistics["attention"] = attention
+    statistics["attention"]["pending_assertions"] = preview["total"]
     return {
         "statistics": statistics,
-        "source_counts": [_project_source_count(row) for row in snapshot.source_counts],
-        "attention": attention,
-        "processing_backlog": _build_processing_backlog(stores, snapshot),
-        "deltas": {"today": _build_today_delta(snapshot)},
-        "pending_assertions": {
-            "items": snapshot.pending_items,
-            "total": int(snapshot.pending_count),
-            "limit": int(pending_limit),
-            "offset": 0,
-        },
-    }
-
-
-async def _build_dashboard_statistics(
-    stores: _DashboardStores,
-    snapshot: _DashboardSnapshot,
-) -> dict[str, Any]:
-    return await build_layer_statistics(
-        unified_memory=stores.unified_memory,
-        l1_count=snapshot.l1_count,
-        l2_relation_count=snapshot.l2_relation_count,
-        l2_assertion_count=snapshot.l2_assertion_count,
-        l3_count=snapshot.l3_count,
-        l4_count=snapshot.l4_count,
-    )
-
-
-def _build_processing_backlog(
-    stores: _DashboardStores,
-    snapshot: _DashboardSnapshot,
-) -> dict[str, Any]:
-    processing_backlog = build_background_pending_response(
-        l2_pending=build_l2_pending_payload(
-            pipeline_stats=snapshot.pipeline_stats,
-            projection_backlog=snapshot.projection_backlog,
-        ),
-        l2_edge_pending=snapshot.l2_edge_backlog,
-        l1_pending=build_embedding_pending_from_store(stores.l1),
-        l3_pending=build_embedding_pending_from_store(stores.l3),
-        l4_pending=build_embedding_pending_from_store(stores.l4),
-    )
-    processing_backlog["total_pending"] = _total_processing_pending(processing_backlog)
-    return processing_backlog
-
-
-def _build_today_delta(snapshot: _DashboardSnapshot) -> dict[str, Any]:
-    l1_today_count = int(snapshot.l1_today_count)
-    l2_today_assertion_count = int(snapshot.l2_today_assertion_count)
-    l3_today_count = int(snapshot.l3_today_count)
-    return {
-        "stored_records": l1_today_count + l2_today_assertion_count + l3_today_count,
-        "l1_events": l1_today_count,
-        "l2_assertions": l2_today_assertion_count,
-        "l3_summaries": l3_today_count,
-        "disk_usage_bytes": None,
+        "source_counts": sources,
+        "attention": statistics["attention"],
+        "processing_backlog": backlog,
+        "deltas": {"today": today},
+        "pending_assertions": preview,
     }
