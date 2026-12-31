@@ -411,13 +411,13 @@ class L2EntityCatalog(
         normalized_alias = _normalize_alias(alias_text)
 
         alias_query = """
-            SELECT c.entity_id, c.entity_type, a.confidence
+            SELECT c.entity_id, a.confidence
             FROM entity_aliases AS a
             JOIN entity_catalog AS c ON c.entity_id = a.entity_id
             WHERE a.normalized_alias = ?
         """
         canonical_query = """
-            SELECT entity_id, entity_type, canonical_name
+            SELECT entity_id
             FROM entity_catalog
             WHERE magi_normalize_alias(canonical_name) = ?
         """
@@ -441,60 +441,14 @@ class L2EntityCatalog(
             async with db.execute(canonical_query, tuple(args)) as cursor:
                 canonical_rows = await cursor.fetchall()
 
-        candidates: dict[str, tuple[str, float]] = {}
-        for row in alias_rows:
-            candidates[str(row["entity_id"])] = (
-                str(row["entity_type"]),
-                float(row["confidence"]),
-            )
-        for row in canonical_rows:
-            if _normalize_alias(str(row["canonical_name"])) != normalized_alias:
-                continue
-            entity_id = str(row["entity_id"])
-            entity_type_value = str(row["entity_type"])
-            candidates[entity_id] = (entity_type_value, 1.0)
-        rows = sorted(
-            (
-                {
-                    "entity_id": entity_id,
-                    "entity_type": entity_type_value,
-                    "confidence": confidence,
-                }
-                for entity_id, (entity_type_value, confidence) in candidates.items()
-            ),
-            key=lambda row: (-float(row["confidence"]), str(row["entity_id"])),
-        )
-
-        if not rows:
-            return {
-                "decision": "unresolved",
-                "entity_id": None,
-                "candidate_count": 0,
-                "matched_confidence": None,
-            }
-
-        top = rows[0]
-        if len(rows) > 1 and float(rows[1]["confidence"]) >= min_confidence:
-            return {
-                "decision": "unresolved",
-                "entity_id": None,
-                "candidate_count": len(rows),
-                "matched_confidence": float(top["confidence"]),
-            }
-
-        if float(top["confidence"]) < min_confidence:
-            return {
-                "decision": "unresolved",
-                "entity_id": None,
-                "candidate_count": len(rows),
-                "matched_confidence": float(top["confidence"]),
-            }
-
+        candidates = {str(row["entity_id"]): float(row["confidence"]) for row in alias_rows}
+        candidates.update((str(row["entity_id"]), 1.0) for row in canonical_rows)
+        matches = [key for key, score in candidates.items() if score >= min_confidence]
         return {
-            "decision": "match",
-            "entity_id": str(top["entity_id"]),
-            "candidate_count": len(rows),
-            "matched_confidence": float(top["confidence"]),
+            "decision": "match" if len(matches) == 1 else "unresolved",
+            "entity_id": matches[0] if len(matches) == 1 else None,
+            "candidate_count": len(candidates),
+            "matched_confidence": max(candidates.values(), default=None),
         }
 
     async def record_mention(
@@ -570,7 +524,7 @@ class L2EntityCatalog(
             if existing is not None:
                 await db.commit()
                 return int(existing[0])
-            cursor = await db.execute(
+            [inserted] = await db.execute_fetchall(
                 """
                 INSERT INTO entity_mentions(
                     mention_text,
@@ -582,6 +536,7 @@ class L2EntityCatalog(
                     confidence,
                     created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING mention_id
                 """,
                 (
                     mention_text,
@@ -595,7 +550,7 @@ class L2EntityCatalog(
                 ),
             )
             await db.commit()
-            return int(cursor.lastrowid)
+            return int(inserted[0])
 
     async def filter_projection_source_event_ids(
         self,

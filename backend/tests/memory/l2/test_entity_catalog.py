@@ -132,6 +132,24 @@ async def test_exact_alias_mapping_resolves_shanghai_and_modu_to_same_entity():
 
 
 @pytest.mark.asyncio
+async def test_alias_threshold_counts_distinct_entities_and_keeps_the_best_score(tmp_path):
+    from magi.memory.l2.entities.catalog import L2EntityCatalog
+
+    catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"))
+    await catalog.initialize()
+    city = await catalog.upsert_entity(canonical_name="Shanghai", entity_type="place", entity_id="city")
+    another = await catalog.upsert_entity(canonical_name="Other", entity_type="place", entity_id="other")
+    await catalog.add_alias(entity_id=city, alias_text="Shanghai", confidence=0.5)
+    await catalog.add_alias(entity_id=another, alias_text="Shanghai", confidence=0.75)
+    assert await catalog.resolve_alias("Shanghai") == {
+        "decision": "match", "entity_id": city, "candidate_count": 2, "matched_confidence": 1.0,
+    }
+    assert await catalog.resolve_alias("Shanghai", min_confidence=0.75) == {
+        "decision": "unresolved", "entity_id": None, "candidate_count": 2, "matched_confidence": 1.0,
+    }
+
+
+@pytest.mark.asyncio
 async def test_ambiguous_alias_returns_unresolved():
     from magi.memory.l2.entities.catalog import L2EntityCatalog
 

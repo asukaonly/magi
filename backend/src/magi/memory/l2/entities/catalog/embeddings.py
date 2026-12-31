@@ -113,7 +113,7 @@ class L2EntityCatalogEmbeddingMixin:
                         """,
                         (last_rowid, high_water_rowid, normalized_batch_size),
                     ) as cursor:
-                        rows = await cursor.fetchall()
+                        rows = list(await cursor.fetchall())
                 if not rows:
                     break
                 entity_ids = [str(row["entity_id"]) for row in rows]
