@@ -323,9 +323,30 @@ class ClaimMaterializer:
             assertion_candidates,
         )
         touched_entity_ids = sorted(set(touched_entity_ids) | exclusion_subjects)
-        touched_place_ids, touched_topic_keys = await self.entity_evidence.derive_place_and_topic_hints(
-            touched_entity_ids
+        event_entity_map = build_event_entity_map(
+            graph_candidates + batch.direct_write_candidates + assertion_candidates,
+            resolved_mentions=phase1_flow.resolved_mentions,
         )
+        hint_entity_ids = sorted(
+            set(touched_entity_ids).union(*event_entity_map.values())
+            if event_entity_map
+            else set(touched_entity_ids)
+        )
+        touched_place_ids, touched_topic_keys = await self.entity_evidence.derive_place_and_topic_hints(
+            hint_entity_ids
+        )
+        place_id_set = set(touched_place_ids)
+        topic_key_set = set(touched_topic_keys)
+        event_place_map = {
+            eid: [entity_id for entity_id in entity_ids if entity_id in place_id_set]
+            for eid, entity_ids in event_entity_map.items()
+            if any(entity_id in place_id_set for entity_id in entity_ids)
+        }
+        event_topic_map = {
+            eid: [entity_id for entity_id in entity_ids if entity_id in topic_key_set]
+            for eid, entity_ids in event_entity_map.items()
+            if any(entity_id in topic_key_set for entity_id in entity_ids)
+        }
         materialization_by_action: dict[str, int] = {}
         for decision in decisions:
             materialization_by_action[decision.action] = (
@@ -346,9 +367,9 @@ class ClaimMaterializer:
             "touched_entity_ids": touched_entity_ids,
             "touched_place_ids": touched_place_ids,
             "touched_topic_keys": touched_topic_keys,
-            "event_entity_map": build_event_entity_map(
-                graph_candidates + batch.direct_write_candidates + assertion_candidates
-            ),
+            "event_entity_map": event_entity_map,
+            "event_place_map": event_place_map,
+            "event_topic_map": event_topic_map,
             "snapshot_refresh_entity_ids": [],
             "skipped": False,
             "evidence_class": batch.classification.evidence_class,

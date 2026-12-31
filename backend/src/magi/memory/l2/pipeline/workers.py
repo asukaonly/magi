@@ -241,13 +241,31 @@ class ProjectionWorkers:
     ) -> list[EpisodeCandidateJob]:
         batch_entity_ids = _normalized_ids(touched_entity_ids)
         event_entity_map = _normalized_event_entity_map(result.get("event_entity_map"))
+        has_per_event_hints = "event_place_map" in result or "event_topic_map" in result
+        event_place_map = _normalized_event_entity_map(result.get("event_place_map"))
+        event_topic_map = _normalized_event_entity_map(result.get("event_topic_map"))
+        fallback_place_ids = result.get("touched_place_ids", []) or []
+        fallback_topic_keys = result.get("touched_topic_keys", []) or []
+        single_event_batch = len(job.events) == 1
         return [
             EpisodeCandidateJob(
                 event_id=eid,
                 event_timestamp=float(evt.get("timestamp", 0.0) or 0.0),
-                entity_ids=event_entity_map.get(eid) or batch_entity_ids,
-                place_ids=result.get("touched_place_ids", []) or [],
-                topic_keys=result.get("touched_topic_keys", []) or [],
+                entity_ids=(
+                    event_entity_map.get(eid, [])
+                    if has_per_event_hints and not single_event_batch
+                    else (event_entity_map.get(eid) or batch_entity_ids)
+                ),
+                place_ids=(
+                    event_place_map.get(eid, [])
+                    if has_per_event_hints
+                    else fallback_place_ids
+                ),
+                topic_keys=(
+                    event_topic_map.get(eid, [])
+                    if has_per_event_hints
+                    else fallback_topic_keys
+                ),
                 episode_type_hint=episode_type_for_event(str(evt.get("event_type") or "")),
             )
             for eid, evt in zip(job.event_ids, job.events, strict=True)

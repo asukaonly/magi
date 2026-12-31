@@ -46,8 +46,12 @@ def candidate_entity_ids(candidate: Mapping[str, Any]) -> list[str]:
     return sorted(_ordered_unique(values))
 
 
-def build_event_entity_map(candidates: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
-    """Build event_id -> entity ids from persisted L2 candidate evidence."""
+def build_event_entity_map(
+    candidates: Iterable[Mapping[str, Any]],
+    *,
+    resolved_mentions: Iterable[Any] = (),
+) -> dict[str, list[str]]:
+    """Build event_id -> entity ids from persisted L2 candidates and resolved mentions."""
     event_entities: dict[str, set[str]] = {}
     for candidate in candidates:
         entity_ids = candidate_entity_ids(candidate)
@@ -55,6 +59,12 @@ def build_event_entity_map(candidates: Iterable[Mapping[str, Any]]) -> dict[str,
             continue
         for event_id in candidate_event_ids(candidate):
             event_entities.setdefault(event_id, set()).update(entity_ids)
+    for mention in resolved_mentions:
+        entity_id = str(getattr(mention, "resolved_entity_id", "") or "").strip()
+        if not entity_id:
+            continue
+        for event_id in _ordered_unique(getattr(mention, "evidence_event_ids", ()) or ()):
+            event_entities.setdefault(event_id, set()).add(entity_id)
     return {
         event_id: sorted(entity_ids)
         for event_id, entity_ids in sorted(event_entities.items())

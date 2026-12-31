@@ -315,3 +315,78 @@ async def test_consolidate_promotes_recently_imported_historical_episode_immedia
     assert stats.promoted_episode_ids == ["ep-historical"]
     assert (await store.get_episode(episode_id="ep-historical"))["status"] == "active"
     assert (await store.get_episode(episode_id="ep-live"))["status"] == "candidate"
+
+
+def test_event_entity_map_includes_resolved_mentions_without_smearing_batch_events():
+    """Resolved Phase 1 mentions attach per event without leaking across unrelated batch events."""
+    from magi.memory.l2.models import L2BatchJob, ResolvedEntityMention
+    from magi.memory.l2.pipeline import L2Pipeline
+    from magi.memory.l2.pipeline.event_entity_map import build_event_entity_map
+
+    event_map = build_event_entity_map(
+        [{"subject_id": "user:local_user", "object_id": "place:kanazawa", "evidence_event_ids": ["evt-sep"]}],
+        resolved_mentions=[
+            ResolvedEntityMention(
+                mention_text="磁力床垫",
+                normalized_surface="磁力床垫",
+                entity_type="hardware",
+                resolved_entity_id="entity:mattress",
+                confidence=0.95,
+                evidence_event_ids=["evt-jun"],
+            ),
+            ResolvedEntityMention(
+                mention_text="颈椎病",
+                normalized_surface="颈椎病",
+                entity_type="topic",
+                resolved_entity_id="entity:cervical",
+                confidence=0.95,
+                evidence_event_ids=["evt-jun"],
+            ),
+            ResolvedEntityMention(
+                mention_text="未解析",
+                normalized_surface="未解析",
+                entity_type="other",
+                resolved_entity_id=None,
+                confidence=0.5,
+                evidence_event_ids=["evt-jun"],
+            ),
+        ],
+    )
+    assert event_map == {
+        "evt-jun": ["entity:cervical", "entity:mattress"],
+        "evt-sep": ["place:kanazawa", "user:local_user"],
+    }
+
+    job = L2BatchJob(
+        job_id="batch-1",
+        bucket_key="history-import:s1",
+        flush_reason="test",
+        estimated_tokens=0,
+        events=[
+            {"event_id": "evt-jun", "timestamp": 100.0, "event_type": "history_import.chat"},
+            {"event_id": "evt-sep", "timestamp": 100_000.0, "event_type": "history_import.chat"},
+            {"event_id": "evt-plain", "timestamp": 200_000.0, "event_type": "history_import.chat"},
+        ],
+    )
+    candidate_jobs = L2Pipeline(None).workers._build_episode_candidate_jobs(
+        job,
+        result={
+            "event_entity_map": event_map,
+            "event_place_map": {"evt-sep": ["place:kanazawa"]},
+            "event_topic_map": {"evt-jun": ["entity:cervical"]},
+            "touched_place_ids": ["place:kanazawa"],
+            "touched_topic_keys": ["entity:cervical"],
+        },
+        touched_entity_ids=["place:kanazawa", "user:local_user"],
+    )
+    by_id = {item.event_id: item for item in candidate_jobs}
+    assert by_id["evt-jun"].entity_ids == ["entity:cervical", "entity:mattress"]
+    assert by_id["evt-jun"].place_ids == []
+    assert by_id["evt-jun"].topic_keys == ["entity:cervical"]
+    assert by_id["evt-sep"].entity_ids == ["place:kanazawa", "user:local_user"]
+    assert by_id["evt-sep"].place_ids == ["place:kanazawa"]
+    assert by_id["evt-sep"].topic_keys == []
+    # Unmatched events in a multi-event batch do not inherit entities/places from distant events.
+    assert by_id["evt-plain"].entity_ids == []
+    assert by_id["evt-plain"].place_ids == []
+    assert by_id["evt-plain"].topic_keys == []
