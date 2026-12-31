@@ -217,7 +217,7 @@ class BatchExtractor:
 
     claims: ClaimWriter
     context: ProjectionContext
-    entities: EntityResolver
+    entities: EntityResolver | None
     entity_evidence: EntityEvidence
     entity_hints: StructuredEntityHints
     facet_hints: StructuredFacetHints
@@ -677,7 +677,7 @@ class BatchExtractor:
         phase1_result: Any,
         profile_signal_object_refs: set[str],
     ) -> list[ResolvedEntityMention]:
-        if not batch.policy.allow_entity_extraction:
+        if not batch.policy.allow_entity_extraction or self.entities is None:
             return []
         primary_evidence = next(
             event for event in batch.event_window.events

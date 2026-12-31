@@ -13,7 +13,7 @@ async def test_unicode_names_with_the_same_ascii_suffix_remain_separate(tmp_path
     ids = [scoped_entity_id("media", "source", normalized_entity_name(n)) for n in names]
     assert len(set(ids)) == len(names)
     for _ in range(2):
-        for name, entity_id in zip(names, ids):
+        for name, entity_id in zip(names, ids, strict=True):
             await catalog.upsert_entity(
                 entity_id=entity_id, entity_type="media", canonical_name=name
             )
@@ -55,8 +55,7 @@ async def test_namespaced_source_keys_and_homonyms_are_distinct(tmp_path):
     catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
     for identity in (a, b, c):
         await catalog.upsert_entity(entity_id=identity, canonical_name="张伟", entity_type="person")
-    pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = catalog
+    pipeline = L2Pipeline(None, entity_catalog=catalog)
     index = await pipeline.entity_evidence.build_catalog_name_index()
     assert "张伟" not in index
     assert index[a] == a
@@ -65,26 +64,18 @@ async def test_namespaced_source_keys_and_homonyms_are_distinct(tmp_path):
 
 @pytest.mark.asyncio
 async def test_unresolved_homonyms_do_not_share_identity_or_replay_count(tmp_path):
-    from magi.memory.l2.pipeline import L2Pipeline
-    from magi.memory.l2.entities.catalog import L2EntityCatalog
+    from magi.memory.l2.pipeline.entities.id_resolution import allocate_identity
 
-    pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
-    args = dict(entity_type="person", mention_text="王伟", mention_confidence=0.95)
-    first = await pipeline.entity_ids.finalize_unresolved_entity(
-        **args, mention={"allocation_key": "decision1"}, source_event_ids=["event1"]
-    )
-    second = await pipeline.entity_ids.finalize_unresolved_entity(
-        **args, mention={"allocation_key": "decision2"}, source_event_ids=["event2"]
-    )
-    # A host operation identity survives a restart without using names as keys.
-    pipeline.state.entity_catalog = L2EntityCatalog(db_path=str(tmp_path / "entities.db"))
-    replay = await pipeline.entity_ids.finalize_unresolved_entity(
-        **args, mention={"allocation_key": "decision1"}, source_event_ids=["event1"]
-    )
+    path = str(tmp_path / "entities.db")
+    catalog = L2EntityCatalog(db_path=path, vector_enabled=False)
+    args = dict(entity_type="person", canonical_name="王伟", confidence=0.95, projection_leases=())
+    first = await allocate_identity(catalog, **args, allocation_key="decision1", source_event_ids=("event1",))
+    second = await allocate_identity(catalog, **args, allocation_key="decision2", source_event_ids=("event2",))
+    reopened = L2EntityCatalog(db_path=path, vector_enabled=False)
+    replay = await allocate_identity(reopened, **args, allocation_key="decision1", source_event_ids=("event1",))
     assert first == replay
-    assert first[0] != second[0]
-    assert len(await pipeline.state.entity_catalog.list_entities()) == 2
+    assert first != second
+    assert len(await reopened.list_entities()) == 2
 
 
 @pytest.mark.asyncio

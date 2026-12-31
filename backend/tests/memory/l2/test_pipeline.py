@@ -3637,60 +3637,13 @@ class TestEntityTypeFiltering:
 
 
     @pytest.mark.asyncio
-    async def test_profile_signal_value_is_not_registered_as_entity(self):
+    async def test_profile_signal_value_is_not_registered_as_entity(self, tmp_path):
+        from magi.memory.l2.entities.catalog import L2EntityCatalog
         from magi.memory.l2.models import L2Phase1Result
         from magi.memory.l2.pipeline import L2Pipeline
 
-        class _EntityCatalog:
-            def __init__(self) -> None:
-                self.entities: dict[str, dict[str, str]] = {}
-                self.entity_sources: dict[str, tuple[str, ...]] = {}
-
-            async def resolve_alias(self, _alias_text, *, entity_type=None):
-                return {"decision": "no_match"}
-
-            async def find_by_canonical_name(self, _canonical_name):
-                return []
-
-            async def upsert_entity(
-                self,
-                *,
-                entity_id,
-                canonical_name,
-                entity_type,
-                source_event_ids,
-                projection_leases=(),
-                source_namespace=None,
-                source_key=None,
-            ):
-                _ = projection_leases
-                self.entities[entity_id] = {
-                    "entity_id": entity_id,
-                    "canonical_name": canonical_name,
-                    "entity_type": entity_type,
-                }
-                self.entity_sources[entity_id] = tuple(source_event_ids)
-                return entity_id
-
-            async def add_alias(self, **_kwargs):
-                return None
-
-            async def record_mention(self, **_kwargs):
-                return None
-
-            async def filter_projection_source_event_ids(self, *, event_ids, **_kwargs):
-                return tuple(event_ids)
-
-            async def list_entities(self, *, limit=20, entity_ids=None):
-                return [
-                    entity for key, entity in self.entities.items()
-                    if entity_ids is None or key in entity_ids
-                ][:limit]
-
-        pipeline = L2Pipeline(None)
-        pipeline.state.entity_catalog = _EntityCatalog()
-        pipeline.state.llm_service = None
-        pipeline.state.entity_resolution_cache = {}
+        catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
+        pipeline = L2Pipeline(None, entity_catalog=catalog)
 
         phase1_payload = {
             "entities": [
@@ -3729,63 +3682,17 @@ class TestEntityTypeFiltering:
         assert [mention.normalized_surface for mention in resolved] == ["GitHub"]
         entities = await pipeline.state.entity_catalog.list_entities(limit=20)
         assert {entity["canonical_name"] for entity in entities} == {"GitHub"}
-        assert set(pipeline.state.entity_catalog.entity_sources.values()) == {
-            ("evt-profile-signal",)
-        }
+        mentions = await catalog.list_mentions()
+        assert [row["evidence_event_ids"] for row in mentions] == [["evt-profile-signal"]]
 
     @pytest.mark.asyncio
-    async def test_vague_references_are_not_registered_as_entities(self):
+    async def test_vague_references_are_not_registered_as_entities(self, tmp_path):
+        from magi.memory.l2.entities.catalog import L2EntityCatalog
         from magi.memory.l2.models import L2Phase1Result
         from magi.memory.l2.pipeline import L2Pipeline
 
-        class _EntityCatalog:
-            def __init__(self) -> None:
-                self.entities: dict[str, dict[str, str]] = {}
-
-            async def resolve_alias(self, _alias_text, *, entity_type=None):
-                return {"decision": "no_match"}
-
-            async def find_by_canonical_name(self, _canonical_name):
-                return []
-
-            async def upsert_entity(
-                self,
-                *,
-                entity_id,
-                canonical_name,
-                entity_type,
-                source_event_ids,
-                projection_leases=(),
-                source_namespace=None,
-                source_key=None,
-            ):
-                _ = projection_leases
-                self.entities[entity_id] = {
-                    "entity_id": entity_id,
-                    "canonical_name": canonical_name,
-                    "entity_type": entity_type,
-                }
-                return entity_id
-
-            async def add_alias(self, **_kwargs):
-                return None
-
-            async def record_mention(self, **_kwargs):
-                return None
-
-            async def filter_projection_source_event_ids(self, *, event_ids, **_kwargs):
-                return tuple(event_ids)
-
-            async def list_entities(self, *, limit=20, entity_ids=None):
-                return [
-                    entity for key, entity in self.entities.items()
-                    if entity_ids is None or key in entity_ids
-                ][:limit]
-
-        pipeline = L2Pipeline(None)
-        pipeline.state.entity_catalog = _EntityCatalog()
-        pipeline.state.llm_service = None
-        pipeline.state.entity_resolution_cache = {}
+        catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
+        pipeline = L2Pipeline(None, entity_catalog=catalog)
 
         phase1_result = L2Phase1Result.from_dict({
             "entities": [

@@ -7,7 +7,6 @@ from typing import Any, Awaitable, Callable, Optional
 from magi.memory.l2.pipeline.claim_persistence import ClaimWriter
 from magi.memory.l2.pipeline.context import ProjectionContext
 from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
-from magi.memory.l2.pipeline.entities.id_resolution import EntityIdentifier
 from magi.memory.l2.pipeline.entities.resolution import EntityResolver
 from magi.memory.l2.pipeline.entities.side_effects import EntityLinks
 from magi.memory.l2.pipeline.extraction import BatchExtractor
@@ -92,7 +91,6 @@ class L2Pipeline:
         self.values = ProjectionValues(state=self.state)
         self.context = ProjectionContext(state=self.state, values=self.values)
         self.entity_evidence = EntityEvidence(state=self.state, values=self.values)
-        self.entity_ids = EntityIdentifier(state=self.state, values=self.values)
         self.queues = ProjectionQueues(state=self.state, values=self.values, projection_delay=projection_delay)
         self.claim_graph = ClaimGraphProjector(values=self.values)
         self.entity_hints = StructuredEntityHints(state=self.state, values=self.values)
@@ -104,10 +102,10 @@ class L2Pipeline:
         )
         self.entities = EntityResolver(
             entity_evidence=self.entity_evidence,
-            entity_ids=self.entity_ids,
+            catalog=entity_catalog,
             state=self.state,
             values=self.values,
-        )
+        ) if entity_catalog is not None else None
         self.claims = ClaimWriter(endpoints=self.endpoints, state=self.state, values=self.values)
         self.graph_hints = StructuredGraphHints(endpoints=self.endpoints, values=self.values)
         self.facet_hints = StructuredFacetHints(endpoints=self.endpoints, values=self.values)

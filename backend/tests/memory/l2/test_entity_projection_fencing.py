@@ -157,10 +157,7 @@ async def test_phase1_and_structured_entity_writes_receive_batch_lease(
     catalog = L2EntityCatalog(db_path=l2_store_with_schema.db_path, vector_enabled=False)
     lease = await _running_lease(l2_store_with_schema, "evt-entity-pipeline")
     stale = _stale(lease)
-    pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = catalog
-    pipeline.state.llm_service = None
-    pipeline.state.entity_resolution_cache = {}
+    pipeline = L2Pipeline(None, entity_catalog=catalog)
 
     event = _event(
         lease.event_id,

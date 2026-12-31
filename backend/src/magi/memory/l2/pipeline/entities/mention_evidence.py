@@ -6,7 +6,6 @@ import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 from ....event_contracts import MemoryEvent
 from ...models import L2BatchEvent, L2Phase1Entity
@@ -23,7 +22,6 @@ class PendingEntityResolution:
     resolved_confidence: float | None = None
     llm_mention_key: str | None = None
     source_event_ids: tuple[str, ...] = ()
-    candidate_ids: tuple[str, ...] = ()
     local_mention_key: str = ""
     allocation_key: str = field(default_factory=lambda: uuid.uuid4().hex)
 
@@ -36,15 +34,6 @@ class PendingEntityResolution:
     @property
     def unresolved(self) -> bool:
         return self.resolved_entity_id is None and self.resolved_confidence is None
-
-    def unresolved_mention_payload(self) -> dict[str, Any]:
-        return {
-            "mention_text": self.mention_text,
-            "canonical_name_hint": self.normalized_surface,
-            "alias_signals": self.entity.alias_signals,
-            "is_new": self.entity.is_new,
-            "allocation_key": self.allocation_key,
-        }
 
 
 def mention_evidence_event_ids(

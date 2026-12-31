@@ -179,8 +179,7 @@ async def test_unkeyed_source_homonyms_use_distinct_ordinals_and_stable_replay(i
     from magi.memory.l2.pipeline import L2Pipeline
     from magi.events.events import EventTypes
 
-    pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = identity_catalog
+    pipeline = L2Pipeline(None, entity_catalog=identity_catalog)
     event = projected_event(
         event_type=EventTypes.USER_MESSAGE, source='calendar', author_type='user', content='Apple',
         event_id='e-source', timestamp=1,

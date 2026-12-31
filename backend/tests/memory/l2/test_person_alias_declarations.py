@@ -34,10 +34,7 @@ def _candidate(name, **kwargs):
 
 
 def _pipeline(path):
-    pipeline = L2Pipeline(None)
-    pipeline.state.entity_catalog = L2EntityCatalog(db_path=str(path), vector_enabled=False)
-    pipeline.state.llm_service = None
-    return pipeline
+    return L2Pipeline(None, entity_catalog=L2EntityCatalog(db_path=str(path), vector_enabled=False))
 
 
 async def _project(pipeline, events, result):

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from magi.memory.l2.entities.catalog import L2EntityCatalog
-from magi.memory.l2.models import L2Phase1Entity
+from magi.memory.l2.models import L2BatchEvent, L2EntityResolution, L2Phase1Entity, L2Phase1Result
 from magi.memory.l2.pipeline import L2Pipeline
 from magi.memory.l2.pipeline.entities.mention_evidence import PendingEntityResolution
 from magi.memory.l2.storage.utils import normalize_store_entity_ref
@@ -14,12 +14,23 @@ from magi.memory.l2.storage.utils import normalize_store_entity_ref
 
 @pytest.fixture
 async def pipeline(tmp_path):
-    item = L2Pipeline(None)
-    item.state.entity_catalog = L2EntityCatalog(
-        db_path=str(tmp_path / "memory.db"), vector_enabled=False
+    return L2Pipeline(None, entity_catalog=L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False))
+
+
+async def _resolve_apple(pipeline, *entities):
+    return await pipeline.entities.resolve_phase1_entities(
+        L2BatchEvent("same-event", "Apple"),
+        L2Phase1Result(entities=list(entities)),
+        evidence_event_ids=["same-event"],
     )
-    item.state.llm_service = None
-    return item
+
+
+@pytest.mark.asyncio
+async def test_missing_cached_identity_is_not_recreated_from_a_mention(pipeline):
+    pipeline.state.remember_resolution(("same-event:0:apple", "organization"), "missing", 0.98)
+    await _resolve_apple(pipeline, L2Phase1Entity(surface="Apple", entity_type="organization", confidence=0.98))
+    assert await pipeline.state.entity_catalog.list_entities() == []
+    assert await pipeline.state.entity_catalog.list_mentions() == []
 
 
 @pytest.mark.asyncio
@@ -31,17 +42,16 @@ async def test_identity_is_opaque_and_current_type_is_catalog_owned(pipeline):
     assert stored_id == "other:apple"
     assert normalize_store_entity_ref(stored_id, "organization") == stored_id
     assert await pipeline.values.entity_type_from_id(stored_id) == "organization"
-    assert (
-        await pipeline.entity_ids.prefer_existing_same_name_entity(
-            proposed_entity_id="invented:id",
-            canonical_name="Apple",
-            entity_type="organization",
-            mention_text="Apple",
-            confidence=1,
-            source_event_ids=[],
-        )
-        is None
+    resolved = await _resolve_apple(
+        pipeline,
+        L2Phase1Entity(surface="Apple", entity_type="brand", resolved_id=stored_id, is_new=False),
+        L2Phase1Entity(surface="Apple", entity_type="organization", resolved_id="invented:id", is_new=False),
     )
+    assert [item.resolved_entity_id for item in resolved] == [stored_id, None]
+    assert resolved[0].entity_type == "organization"
+    mentions = await catalog.list_mentions()
+    assert [row["entity_type"] for row in mentions if row["resolved_entity_id"] == stored_id] == ["organization"]
+    assert len(await catalog.list_entities()) == 1
 
 
 @pytest.mark.asyncio
@@ -68,21 +78,16 @@ async def test_concrete_match_is_applied_but_uncertainty_does_not_create(pipelin
         entity_type="organization",
         mention_confidence=0.95,
         llm_mention_key="0",
-        candidate_ids=("organization:apple",),
     )
     await pipeline.entities._apply_phase1_llm_resolution(
         candidate,
-        llm_results={
-            "0": SimpleNamespace(
-                decision="match", matched_entity_id="organization:apple", confidence=0.95
-            )
-        },
+        L2EntityResolution(decision="match", matched_entity_id="organization:apple", confidence=0.95),
         projection_leases=(),
     )
     assert candidate.resolved_entity_id == "organization:apple"
     candidate.resolved_entity_id = None
     await pipeline.entities._apply_phase1_llm_resolution(
-        candidate, llm_results={"0": SimpleNamespace(decision="unresolved")}, projection_leases=()
+        candidate, L2EntityResolution(), projection_leases=()
     )
     assert candidate.resolved_entity_id is None
     assert len(await pipeline.state.entity_catalog.list_entities(limit=None)) == 1
@@ -93,14 +98,10 @@ async def test_software_name_does_not_reuse_company(pipeline):
     await pipeline.state.entity_catalog.upsert_entity(
         entity_id="organization:apple", canonical_name="Apple", entity_type="organization"
     )
-    resolved, _ = await pipeline.entity_ids.finalize_unresolved_entity(
-        mention={"is_new": True},
-        entity_type="software",
-        mention_text="Apple",
-        mention_confidence=0.95,
-        source_event_ids=["event-new"],
+    resolved, = await _resolve_apple(
+        pipeline, L2Phase1Entity(surface="Apple", entity_type="software", confidence=0.95),
     )
-    assert resolved != "organization:apple"
+    assert resolved.resolved_entity_id and resolved.resolved_entity_id != "organization:apple"
     assert len(await pipeline.state.entity_catalog.list_entities(limit=None)) == 2
 
 
@@ -121,28 +122,11 @@ async def test_episode_hints_use_current_type_and_deduplicate(pipeline):
 
 @pytest.mark.asyncio
 async def test_two_new_homonyms_in_one_event_never_share_an_allocated_id(pipeline):
-    first, _ = await pipeline.entity_ids.finalize_unresolved_entity(
-        mention={"is_new": True},
-        entity_type="food",
-        mention_text="Apple",
-        mention_confidence=0.95,
-        source_event_ids=["same-event"],
+    mentions = await _resolve_apple(
+        pipeline, *(L2Phase1Entity(surface="Apple", entity_type=kind, confidence=0.95)
+                    for kind in ("food", "organization", "organization")),
     )
-    second, _ = await pipeline.entity_ids.finalize_unresolved_entity(
-        mention={"is_new": True},
-        entity_type="organization",
-        mention_text="Apple",
-        mention_confidence=0.95,
-        source_event_ids=["same-event"],
-    )
-    third, _ = await pipeline.entity_ids.finalize_unresolved_entity(
-        mention={"is_new": True},
-        entity_type="organization",
-        mention_text="Apple",
-        mention_confidence=0.95,
-        source_event_ids=["same-event"],
-    )
-    assert len({first, second, third}) == 3
+    assert len({item.resolved_entity_id for item in mentions if item.resolved_entity_id}) == 3
     assert {row["entity_type"] for row in await pipeline.state.entity_catalog.list_entities()} == {
         "food",
         "organization",
@@ -154,7 +138,6 @@ async def test_same_type_homonyms_have_separate_local_resolution_cache_entries(
     pipeline, monkeypatch
 ):
     from magi.events.events import EventTypes
-    from magi.memory.l2.models import L2Phase1Result
 
     pipeline.state.entity_resolution_cache = {}
     for entity_id in ("organization:apple-tech", "organization:apple-records"):
@@ -166,7 +149,7 @@ async def test_same_type_homonyms_have_separate_local_resolution_cache_entries(
     async def resolve(*, items, **kwargs):
         batches.append([item.mention_key for item in items])
         return {
-            str(i): SimpleNamespace(decision="match", matched_entity_id=entity_id, confidence=0.95)
+            str(i): L2EntityResolution(decision="match", matched_entity_id=entity_id, confidence=0.95)
             for i, entity_id in enumerate(("organization:apple-tech", "organization:apple-records"))
         }
 

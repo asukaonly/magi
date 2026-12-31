@@ -127,7 +127,9 @@ All persisted entity references are opaque. Ingestion and graph/assertion writes
 never rewrite an ID prefix to match a proposed category. Workers, snapshots,
 and episode hints read current categories from the catalog. An explicit model
 reference must exist; it cannot mint a catalog ID. Existing catalog identity
-and classification are preserved during ordinary extraction.
+and classification are preserved during ordinary extraction. A stale cache
+entry cannot recreate a missing identity. Only an approved new entity receives
+a host allocation, keyed by the projection decision for idempotent replay.
 
 In a private chat, exact or current fact lookup checks shared person names
 before candidate pruning. Only introductions supported by user-authored text
