@@ -10,7 +10,7 @@ from typing import Literal
 
 from magi.events.literals import QUOTED, mask_quoted
 
-from .calendar import Calendar, without_calendar
+from .calendar import Calendar
 
 Action = Literal["file", "save", "task", "reminder", "send"]
 
@@ -20,40 +20,37 @@ _STATUS = (
     ("waiting", r"等待|\bwaiting\b"),
     ("active", r"进行中|\bactive\b"),
 )
+TASK_CREATE = re.compile(r"新建|创建|添加|加个|记个|记录|\b(?:create|add)\b", re.I)
 _TASK_OP = (
     ("delete", r"删除|\bdelete\b"),
-    ("create", r"新建|创建|添加|加个|记个|\b(?:create|add)\b"),
+    ("create", TASK_CREATE.pattern),
     ("update", r"修改|更新|\bupdate\b"),
 )
 
 
-_COMMAND = re.compile(
-    r"^(?:(?:好的?|请你?|麻烦你?|再|然后|帮我|给我|替我|为我|我要|我想|记得|到时|在|于|已(?:经)?|我|帮你|为你|给你)\s*)*"
-    r"(?:(?:设(?:置)?|加|创建|安排|订|建|定)(?:好|了|完成)?(?:一个|个|一下)?)?\s*"
-)
-_REMINDER_WORD = re.compile(
-    r"^(?:提醒[我你]|叫我)(?:一下)?\s*|(?:的?(?:提醒|闹钟|日程|日历))(?:已经|已)?(?:安排|设置|设定)?(?:好|了|啦)*$"
-)
-_EN_COMMAND = re.compile(
-    r"^(?:please\s+)?(?:(?:remind (?:me|you)|(?:set|create|schedule|add)(?: an?| the)?"
-    r" (?:reminder|alarm|event))(?:\s+(?:me|to|for|about))?\b|(?:the |your )?(?:reminder|alarm|event)"
-    r" (?:has been |is )?(?:set|scheduled))", re.I,
+_TITLE_HEAD = re.compile(
+    r"(?:^|标题|事项|提醒[我你]|(?:待办|任务)|\b(?:title|subject|remind (?:me|you) to|reminder to|task))"
+    r"\s*(?:[:：]|为|是)?\s*$", re.I,
 )
 
 
-def _subject(text: str) -> str:
-    """Remove command and calendar syntax in either order. Retain the literal subject."""
-    text = re.split(r"[，,](?=(?:设好|完成|办好|记好|到时|然后|届时|请|并|告诉我))", text, maxsplit=1)[0]
-    text = without_calendar(text).strip(" ，,。.！!：:")
-    text = re.sub(r"\s+", " ", text)
-    if _EN_COMMAND.match(text):
-        text = _EN_COMMAND.sub("", text).strip()
-        text = re.sub(r"\b(?:at|on|for)\s*(?=$|\b(?:to|at|on)\b)", "", text, flags=re.I)
-        text = re.sub(r"^(?:to|for|about)\b", "", text.strip(), flags=re.I)
-    else:
-        text = _COMMAND.sub("", text, count=1).strip()
-        text = _REMINDER_WORD.sub("", text).strip()
-    return text.strip(" ，,。.!！:：").strip()
+def _literal_title(text: str) -> str:
+    """A quoted operand is a title. A name quoted inside the operand is not."""
+    if label := re.search(r"(?:^|[，,；;]\s*)(?:标题|title)\s*[:：]\s*([^，,。；;\n]+)", mask_quoted(text), re.I):
+        return text[label.start(1):label.end(1)].strip(' ."“”「」')
+    for match in QUOTED.finditer(text):
+        if _TITLE_HEAD.search(text[:match.start()]) or text[match.end():].startswith("的提醒"):
+            return text[match.start() + 1:match.end() - 1]
+    return ""
+
+
+def _task_fields(text: str) -> tuple[str, str]:
+    """A creation's object describes the work, not a transition on an existing item."""
+    operations = ((m.start(), op) for op, pattern in _TASK_OP if (m := re.search(pattern, text, re.I)))
+    operation = min(operations, default=(0, ""))[1]
+    if operation == "create":
+        return operation, ""
+    return operation, next((s for s, pattern in _STATUS if re.search(pattern, text, re.I)), "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +59,7 @@ class ActionGoal:
 
     kind: Action
     target: str = ""
-    subject: str = ""
+    literal_title: str = ""
     calendar: Calendar | None = None
     content_digest: str = ""
     status: str = ""
@@ -70,16 +67,13 @@ class ActionGoal:
     first_line: bool = False
     full_file: bool = False
     instruction_index: int = 0
+    instruction_digest: str = ""
 
     @classmethod
     def parse(
         cls, kind: Action, text: str, target: str = "", *, index: int = 0, targets: tuple[str, ...] = (),
     ) -> ActionGoal:
-        literals = (m[0][1:-1] for m in QUOTED.finditer(text))
-        names = () if kind == "send" else targets or (target,)
-        quoted = next((value for value in literals if value and value not in names), "")
         outside = mask_quoted(text)
-        goal = cls(kind, target, instruction_index=index)
         if kind == "file":
             return cls(
                 kind, target, instruction_index=index,
@@ -87,16 +81,24 @@ class ActionGoal:
                 full_file=bool(re.search(r"全文|完整|所有内容|entire file|whole file", outside, re.I)),
             )
         if kind in {"save", "send"}:
+            literals = (m[0][1:-1] for m in QUOTED.finditer(text))
+            names = () if kind == "send" else targets or (target,)
+            quoted = next((value for value in literals if value and value not in names), "")
             if quoted:
                 return cls(kind, target, instruction_index=index, content_digest=hashlib.sha256(quoted.encode()).hexdigest())
-            return goal
+            return cls(kind, target, instruction_index=index)
+        # Preserve objective identity across revisions without using prose as a tool field.
+        quoted = _literal_title(text)
+        digest = hashlib.sha256(text.encode()).hexdigest()
         if kind == "task":
+            operation, status = _task_fields(outside)
             return cls(
-                kind, target, quoted, instruction_index=index,
-                operation=next((op for op, pattern in _TASK_OP if re.search(pattern, outside, re.I)), ""),
-                status=next((s for s, pattern in _STATUS if re.search(pattern, outside, re.I)), ""),
+                kind, target, quoted, instruction_index=index, instruction_digest=digest,
+                operation=operation, status=status,
             )
-        return cls(kind, target, quoted or _subject(text), Calendar.parse(outside), instruction_index=index)
+        return cls(
+            kind, target, quoted, Calendar.for_reminder(outside), instruction_index=index, instruction_digest=digest,
+        )
 
     def amend(self, revision: ActionGoal) -> ActionGoal:
         """Revise one existing obligation, retaining its other literal constraints."""
@@ -105,10 +107,13 @@ class ActionGoal:
         calendar = self.calendar
         if revision.calendar:
             calendar = calendar.revise(revision.calendar) if calendar else revision.calendar
+        title = revision.literal_title
+        if revision.calendar is None or revision.calendar.has_constraint:
+            title = title or self.literal_title
         return ActionGoal(
             self.kind,
             target=revision.target or self.target,
-            subject=revision.subject or self.subject,
+            literal_title=title,
             calendar=calendar,
             content_digest=revision.content_digest or self.content_digest,
             status=revision.status or self.status,
@@ -116,6 +121,10 @@ class ActionGoal:
             first_line=revision.first_line or self.first_line,
             full_file=revision.full_file or self.full_file,
             instruction_index=revision.instruction_index,
+            instruction_digest=(
+                hashlib.sha256((self.instruction_digest + revision.instruction_digest).encode()).hexdigest()
+                if revision.instruction_digest else self.instruction_digest
+            ),
         )
 
     def fingerprint(self) -> str:
@@ -130,8 +139,17 @@ class ActionGoal:
             and hashlib.sha256(body.encode()).hexdigest() == self.content_digest
         )
 
-    def matches_label(self, value: str) -> bool:
-        if not self.subject:
-            return True
-        label = _subject(value) if self.kind == "reminder" and value.startswith(("提醒我", "提醒你")) else value
-        return self.subject.casefold() == label.strip(" 。.!！").casefold()
+    def matches_fields(
+        self, *, title: str, operation: str, status: str, instant: float | None,
+        zone: str, clock: tuple[float, str],
+    ) -> bool:
+        """Check explicit fields identically before dispatch and against the settled readback."""
+        if self.operation and self.operation != operation:
+            return False
+        if self.status and self.status != status:
+            return False
+        if self.literal_title and self.literal_title != title.strip():
+            return False
+        return not self.calendar or self.calendar.matches(
+            instant, zone, reference=clock[0], client_zone=clock[1],
+        )

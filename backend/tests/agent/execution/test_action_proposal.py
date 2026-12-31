@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -43,7 +44,11 @@ def test_only_literal_conflicts_constrain_an_independently_authorized_change(req
 
 @pytest.mark.parametrize("tool", ["personal_task_update", "schedule"])
 @pytest.mark.parametrize(("text", "expected"), [
-    ("明天上午十点提醒我去医院。", False),
+    ("明天上午十点提醒我“去医院”。", False),
+    ("明天上午十点提醒我“去医院”。\n改成给外婆打电话。", True),
+    ("明天上午十一点提醒我“去医院”。\n改到十点。", False),
+    ("设置明天十点的提醒，标题：去医院。", False),
+    ("明天上午十点提醒我“给外婆打电话”。", True),
     ("周五上午十点提醒我给外婆打电话。", False),
     ("明天东京时间上午十点提醒我给外婆打电话。", False),
     ("一会儿提醒我给外婆打电话。", False),
@@ -55,7 +60,8 @@ def test_reminder_proposal_and_confirmation_use_the_same_constraints(tool, text,
         "title": "给外婆打电话", "remind_at": _TARGET, "timezone": "Asia/Shanghai",
     }}
     schedule = {"action": "add", "schedule": {
-        "trigger": {"trigger_type": "once", "config": {"run_at": _TARGET}}, "target": {"prompt": "给外婆打电话"},
+        "title": "给外婆打电话", "trigger": {"trigger_type": "once", "config": {"run_at": _TARGET}},
+        "target": {"prompt": "提醒用户：该给外婆打电话了。"},
     }}
     args = task if tool == "personal_task_update" else schedule
     assert consistent_with_request(tool, args, user_input=text, evidence=[_CLOCK], workspace=None) is expected
@@ -111,3 +117,69 @@ def test_each_revision_has_one_view_of_active_goals_and_prohibitions():
             "send_message", {**_SEND, "recipient": recipient, "text": body}, user_input=request,
             evidence=[], workspace=None,
         ) is accepted
+
+
+@pytest.mark.parametrize(("request_text", "seconds"), [
+    ("过5分钟提醒我喝水", 300),
+    ("过五分钟提醒我喝水", 300),
+    ("再过 5 分钟提醒我喝一瓶“矿泉水”", 300),
+    ("5 分钟后提醒我喝水，明天有比赛", 300),
+    ("过半个小时提醒我喝点水", 1800),
+    ("过一小时三十分钟提醒我喝水", 5400),
+    ("1小时30分钟后提醒我喝水", 5400),
+    ("Remind me in 5 minutes to hydrate before tomorrow's race.", 300),
+    ("Remind me to drink water 5 minutes later.", 300),
+    ("Set a reminder in 1 hour and 30 minutes.", 5400),
+])
+def test_duration_constrains_an_instant_independently_of_the_display_title(request_text, seconds):
+    now = datetime.fromisoformat(_CLOCK.result["local_datetime"]).timestamp()
+    for timestamp, title, accepted in [
+        (now + seconds, "补充水分", True),
+        (now + seconds + 600, request_text, False),
+    ]:
+        args = {"action": "add", "schedule": {
+            "title": title, "trigger": {"trigger_type": "once", "config": {"run_at": timestamp}},
+            "target": {"prompt": "提醒用户：时间到了。"},
+        }}
+        assert consistent_with_request(
+            "schedule", args, user_input=request_text, evidence=[_CLOCK], workspace=None,
+        ) is accepted
+
+
+@pytest.mark.parametrize(("text", "kind"), [
+    ("5分钟后提醒我给小王发消息", "reminder"),
+    ("5分钟后提醒我打开 A.txt", "reminder"),
+    ("过5分钟提醒我把任务 #one 标记为完成", "reminder"),
+    ("Remind me in 5 minutes to send Bob a message.", "reminder"),
+    ("新建待办：完成报告", "task"),
+    ("创建任务：删除旧文件", "task"),
+    ("创建任务：给小王发消息", "task"),
+    ("Create a task to read A.txt.", "task"),
+])
+def test_future_work_is_not_an_immediate_command(text, kind):
+    from magi.control.actions.requirements import requested_actions
+
+    goal, = requested_actions(text)
+    assert goal.kind == kind and not goal.status and not goal.target
+    if kind == "task":
+        assert goal.operation == "create"
+        assert consistent_with_request(
+            "personal_task_update", {"action": "create", "fields": {"title": "待办", "status": "active"}},
+            user_input=text, evidence=[], workspace=None,
+        )
+
+
+@pytest.mark.parametrize("text", [
+    "明天十点提醒我喝水，然后发给小王“甲”。",
+    "明天十点提醒我喝水然后发给小王“甲”。",
+    "Remind me to drink water and send 小王 a message “甲”.",
+])
+def test_separately_requested_delivery_still_requires_its_own_target_and_body(text):
+    from magi.control.actions.requirements import requested_actions
+
+    reminder, send = requested_actions(text)
+    assert reminder.kind == "reminder" and not reminder.literal_title
+    assert send.kind == "send" and send.target == "小王" and send.specifies_content("甲")
+    assert not consistent_with_request(
+        "send_message", {**_SEND, "text": "乙"}, user_input=text, evidence=[], workspace=None,
+    )

@@ -169,7 +169,7 @@ def _task(
     zone = _text(item.get("timezone"))
     date = registered_time(item["remind_at"]) if synced else None
     if date is not None:
-        synced = date.astimezone(ZoneInfo(zone)).utcoffset() == date.utcoffset()
+        ZoneInfo(zone)  # The stored instant may be serialized in UTC.
     return task, ActionReceipt(
         "reminder", target, op, bool(synced), title, status, date.timestamp() if date else None, zone,
     )
@@ -190,7 +190,11 @@ def _schedule(
     trigger, actual = _object(spec.get("trigger")), _object(record.get("trigger"))
     at = _object(trigger.get("config")).get("run_at")
     payload, requested = _object(record.get("target_payload")), _object(spec.get("target"))
-    prompt = _text(requested.get("prompt"))
+    # A trigger-only update retains the existing background prompt.
+    prompt = _text(payload.get("prompt"))
+    if not prompt or ((op == "add" or "prompt" in requested) and prompt != _text(requested.get("prompt"))):
+        return rejected
+    title = _text(payload.get("title"))
     origin = _object(record.get("metadata"))
     requested_id = _text(args.get("schedule_id"))
     if op == "add" and requested_id and not requested_id.startswith("agent-task:"):
@@ -200,13 +204,13 @@ def _schedule(
         owner and session and origin.get("user_id") == owner and origin.get("session_id") == session
         and origin.get("owner_kind") == "agent_created"
         and payload.get("kind") == "agent_task" and record.get("schedule_id") == target
-        and prompt and prompt == payload.get("prompt") and actual.get("trigger_type") == "once"
+        and actual.get("trigger_type") == "once"
     ):
         return rejected
     date = registered_time(at)
     valid = _object(actual.get("config")).get("run_at") == date.timestamp()
     return (ActionReceipt(
-        "reminder", target, op, valid, prompt, instant=date.timestamp(), zone=date.strftime("%z"),
+        "reminder", target, op, valid, title, instant=date.timestamp(), zone=date.strftime("%z"),
     ),)
 
 

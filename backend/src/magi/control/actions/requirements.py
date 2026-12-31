@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from magi.events.literals import QUOTED, mask_quoted, quoted_literal
 
 from .calendar import without_calendar
-from .goals import Action, ActionGoal
+from .goals import TASK_CREATE, Action, ActionGoal
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
 # must remain speakable, including a verbatim confirmation the user supplied.
@@ -47,7 +47,7 @@ _CLAUSE_BREAK = re.compile(
     r"[\n。；;!?！？]|(?<!\.)\.\s+"
     rf"|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then |{_NEGATED_REQUEST.pattern}))"
     rf"|\b(?:and|but|then)\s+(?=(?:{_NEGATED_REQUEST.pattern}|send\b|remind\b))"
-    r"|(?<=\ufffc)(?:再|然后|接着|并且?)(?=(?:帮我|请)?(?:发|给|提醒|读|保存|写入))", re.I,
+    r"|(?P<join>再|然后|接着|并且?)(?=(?:帮我|请)?(?:发|给|提醒|读|保存|写入))", re.I,
 )
 _READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
 _DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
@@ -157,8 +157,15 @@ def _predicates(masked: str) -> Iterator[_Predicate]:
 def _phrases(clause: str) -> Iterator[_Phrase]:
     """One object per predicate, except for an explicit coordination such as 'read and edit'."""
     masked = mask_quoted(clause, fill=" ")
-    verbs = sorted(_predicates(masked), key=lambda verb: verb.start)
+    verbs = sorted(_predicates(masked), key=lambda verb: (verb.start, verb.end))
     for i, verb in enumerate(verbs):
+        # Commands in a reminder or a new task's body describe future work.
+        # _instructions splits independent requests outside quoted payloads.
+        if verb.kind == "reminder" or (verb.kind == "task" and TASK_CREATE.match(masked, verb.start)):
+            yield _Phrase(verb.kind, clause[verb.start if i else 0:], ())
+            if verb.kind == "task" and any(v.kind == "reminder" for v in verbs[i + 1:]):
+                yield _Phrase("reminder", clause[verb.end:], ())
+            return
         following = verbs[i + 1] if i + 1 < len(verbs) else None
         end = following.start if following else len(clause)
         if (verb.kind == "file" and following and following.kind == "save"
@@ -188,6 +195,11 @@ def _action_clauses(text: str) -> Iterator[str]:
         if not _draft(text):
             start = 0
             for separator in _CLAUSE_BREAK.finditer(masked):
+                if separator["join"]:
+                    before = masked[start:separator.start()]
+                    if not (before.endswith("\ufffc") or _REQUESTS["reminder"].search(before)
+                            or _REQUESTS["task"].search(before)):
+                        continue
                 yield text[start:separator.start()]
                 start = separator.end()
             yield text[start:]

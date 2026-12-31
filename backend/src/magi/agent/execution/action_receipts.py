@@ -29,23 +29,27 @@ def _file_matches(target: str, receipt: ActionReceipt, *, display: bool) -> bool
     return actual == Path(resolve_path_from_workspace(target, workspace=receipt.workspace))
 
 
+def _client_clock(item: ToolExecutionEvidence) -> tuple[float, str] | None:
+    if item.tool_name != "current_time" or not item.success or not isinstance(item.result, dict):
+        return None
+    if item.result.get("basis") != "interaction_client":
+        return None
+    try:
+        now = datetime.fromisoformat(item.result["local_datetime"])
+        zone = item.result.get("timezone")
+        if now.tzinfo is not None and isinstance(zone, str) and zone:
+            return now.timestamp(), zone
+    except (KeyError, ValueError, TypeError, OverflowError, OSError):
+        return None
+    return None
+
+
 def interaction_clock(evidence: Sequence[ToolExecutionEvidence], reference: float) -> tuple[float, str]:
-    for item in reversed(evidence):
-        if item.tool_name != "current_time" or not item.success or not isinstance(item.result, dict):
-            continue
-        if item.result.get("basis") != "interaction_client":
-            continue
-        try:
-            now = datetime.fromisoformat(item.result["local_datetime"])
-            if now.tzinfo is not None and isinstance(item.result["timezone"], str):
-                return now.timestamp(), item.result["timezone"]
-        except (KeyError, ValueError, TypeError, OverflowError, OSError):
-            continue
-    return reference, ""
+    return next((clock for item in reversed(evidence) if (clock := _client_clock(item))), (reference, ""))
 
 
 def _matches(
-    goal: ActionGoal, receipt: ActionReceipt, *, reference: float, client_zone: str, display: bool = False,
+    goal: ActionGoal, receipt: ActionReceipt, *, clock: tuple[float, str], display: bool = False,
 ) -> bool:
     if receipt.kind != goal.kind or not receipt.confirmed:
         return False
@@ -59,15 +63,10 @@ def _matches(
         return not goal.full_file or receipt.complete
     if goal.target and goal.target != receipt.target:
         return False
-    if goal.operation and goal.operation != receipt.operation:
-        return False
-    if goal.status and goal.status != receipt.status:
-        return False
-    if not goal.matches_label(receipt.label):
-        return False
-    if goal.calendar:
-        return goal.calendar.matches(receipt.instant, receipt.zone, reference=reference, client_zone=client_zone)
-    return True
+    return goal.matches_fields(
+        title=receipt.label, operation=receipt.operation, status=receipt.status,
+        instant=receipt.instant, zone=receipt.zone, clock=clock,
+    )
 
 
 _BoundReceipt = tuple[ActionReceipt, ToolExecutionEvidence]
@@ -220,14 +219,20 @@ def action_coverage(
     if not (goals or review.claims):
         return ActionCoverage(())
     available = _current(evidence, refs)
-    clocks = [interaction_clock(evidence, entry.created_at_ms / 1000) for _, entry in available]
+    # A later time query cannot move the reference point of an earlier registration.
+    clocks: dict[str, tuple[float, str]] = {}
+    current: tuple[float, str] | None = None
+    for item in evidence:
+        current = _client_clock(item) or current
+        if item.action_receipts:
+            clocks[item.evidence_id] = current or (item.created_at_ms / 1000, "")
 
     def candidates(goal: ActionGoal, *, display: bool) -> list[int]:
         goal_id = goal.fingerprint()
         return [
             i for i, (receipt, entry) in enumerate(available)
             if (display or refs is not None or entry.action_goal_ids is None or goal_id in entry.action_goal_ids)
-            and _matches(goal, receipt, reference=clocks[i][0], client_zone=clocks[i][1], display=display)
+            and _matches(goal, receipt, clock=clocks[entry.evidence_id], display=display)
         ]
 
     assigned = _assign([candidates(goal, display=False) for goal in goals])

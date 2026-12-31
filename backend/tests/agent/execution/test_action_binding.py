@@ -68,6 +68,9 @@ def test_schedule_requires_matching_trigger_user_session_and_prompt():
     assert not bind("schedule", {"action": "get"}, schedule=schedule)
     assert not bind("schedule", {**command, "schedule_id": "two"}, schedule=schedule)[0].confirmed
     assert bind("schedule", {**command, "schedule_id": "one"}, schedule=schedule)[0].confirmed
+    retime = {"action": "update", "schedule_id": schedule["schedule_id"], "patch": {"trigger": trigger}}
+    assert bind("schedule", retime, schedule=schedule)[0].confirmed
+    assert not bind("schedule", retime, schedule={**schedule, "target_payload": {"kind": "agent_task"}})[0].confirmed
     for changes in ({"enabled": False}, {"trigger": {}}, {"metadata": {**origin, "session_id": "other"}},
                     {"target_payload": {**payload, "prompt": "other"}}, {"trigger": {**trigger, "config": {"run_at": 1}}}):
         assert not bind("schedule", command, schedule={**schedule, **changes})[0].confirmed
@@ -97,3 +100,10 @@ def test_mutation_must_match_authorized_bytes_and_readback_version(tmp_path):
 
 def test_unregistered_fuzzy_send_name_cannot_prove_delivery():
     assert not bind("vendor_send_message", {"recipient": "A"}, recipient="A")
+
+
+def test_utc_serialization_of_the_same_instant_preserves_the_declared_timezone():
+    item = {**ITEM, "remind_at": "2031-01-01T02:00:00Z"}
+    task, reminder = bind("personal_task_update", ARGS, item=item, reminders_pending=False)
+    assert task.confirmed and reminder.confirmed
+    assert reminder.instant == datetime.fromisoformat(STAMP).timestamp() and reminder.zone == "Asia/Shanghai"

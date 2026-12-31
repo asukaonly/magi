@@ -1438,8 +1438,15 @@ This coalescing applies only to the registered delivery contract.
 For direct file reads and saves, personal-task changes, reminders and sends,
 the host holds the reply until it has checked each requested action separately.
 Concrete paths, recipients, task IDs and requested status, quoted content and
-explicit subjects, weekdays, calendar dates, clocks and zones must match
-current-run evidence. Vague times cannot certify a precise instant. At each
+explicit titles, weekdays, calendar dates, elapsed durations, clocks and
+zones must match current-run evidence. Vague times cannot certify a precise
+instant. Only a quoted title operand or labeled title supplies a literal
+title. Leave the wording of an ordinary reminder to the model. Do not turn
+the words left after removing a command and a date into an equality check.
+A name quoted inside an activity need not be the title. The action described
+inside a reminder or a new task describes future work. It does not require
+an immediate send, file access or completion of the new task. Independent
+commands still need separate proof. At each
 decision, bind the accepted instruction version and digests of its individual
 objectives to the invocation evidence. A later correction cannot borrow a
 receipt for a newly introduced objective. An explicit withdrawal drops its
@@ -1451,8 +1458,13 @@ recipients or commands. Withdrawing a named target leaves the other targets
 in place. An unspecified later target cannot undo that restriction. A
 correction amends the latest matching objective and retains its independent
 constraints, including the date and time on a change of subject.
-A verified interaction clock takes precedence over the service clock. The same
-policy applies to the cited evidence for a completed plan objective. Reading
+The verified interaction clock available at dispatch takes precedence over
+the service clock. Later clock reads cannot move a settled relative deadline.
+Compare instants independently of their wire representation. A declared
+timezone is a separate constraint. Check an explicit schedule title against
+the stored title. Bind the background prompt to the authorized prompt, which
+can use different wording. A trigger-only update retains the stored prompt.
+The same policy applies to the cited evidence for a completed plan objective. Reading
 a different object, citing proposed prose and looking up an existing schedule
 cannot prove a change. An unverified proposal is discarded. A compound request
 can return a bounded account of verified and outstanding targets. The gate
@@ -1494,7 +1506,7 @@ reports it. A matching path cannot substitute a write receipt for a read
 or prove a separate operation. An affirmative
 external-action claim needs proof even on a read-only request, after a
 negative instruction or beside a limitation. Check a single reminder's
-displayed date, time and subject together, including labeled lines after
+displayed date, time and explicit title together, including labeled lines after
 the confirmation. Repeated descriptions of the same state do not require
 new effects. Omit quoted examples. An unsupported statement cannot erase
 an already verified request or cause another dispatch. Report the confirmed

@@ -52,8 +52,8 @@ def _changes(name: str, args: Mapping[str, Any]) -> tuple[_Change, ...]:
         spec = args.get("schedule" if op == "add" else "patch") or {}
         trigger = spec.get("trigger") or {}
         if trigger.get("trigger_type") == "once":
-            prompt = (spec.get("target") or {}).get("prompt", "")
-            return (_reminder(prompt, trigger["config"]["run_at"]),)
+            title = spec.get("title", "")
+            return (_reminder(title, trigger["config"]["run_at"]),)
     return ()
 
 
@@ -74,14 +74,9 @@ def _consistent(
         return False
     if goal.content_digest and not goal.specifies_content(change.content):
         return False
-    if goal.operation and goal.operation != change.operation:
-        return False
-    if goal.status and goal.status != change.status:
-        return False
-    if not goal.matches_label(change.title):
-        return False
-    return not goal.calendar or goal.calendar.matches(
-        change.instant, change.zone, reference=clock[0], client_zone=clock[1],
+    return goal.matches_fields(
+        title=change.title, operation=change.operation, status=change.status,
+        instant=change.instant, zone=change.zone, clock=clock,
     )
 
 

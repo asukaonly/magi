@@ -23,8 +23,13 @@ _CLOCK = re.compile(
     r"|(?P<time>\d{1,2}):(?P<minutes>\d{2})(?::(?P<seconds>\d{2}))?(?:\s*(?P<ampm>am|pm)\b)?"
     r"|(?P<hour>\d{1,2})\s*(?P<suffix>am|pm)\b)", re.I,
 )
+_AMOUNT = r"(?:\d{1,4}|[零一二两三四五六七八九十]{1,3}|半)"
+_HOURS = rf"(?P<hours>{_AMOUNT})\s*个?(?:小时|hours?\b)"
+_MINUTES = r"\s*(?:分钟|minutes?\b)"
 _DURATION = re.compile(
-    r"(?:in\s+)?(\d{1,4}|[零一二两三四五六七八九十半]{1,3})\s*(?:个)?(minutes?|hours?|分钟后|小时后)", re.I,
+    rf"(?P<prefix>过\s*|\b(?:in|after)\s+)?"
+    rf"(?:{_HOURS}(?:\s*(?:and\s+)?(?P<rest>{_AMOUNT}){_MINUTES})?|(?P<minutes>{_AMOUNT}){_MINUTES})"
+    r"(?(prefix)(?:之后|后)?|\s*(?:之后|后|later\b))", re.I,
 )
 _WEEKDAY = re.compile(
     r"(本|这|下下|下)?(?:周|星期|礼拜)([一二三四五六日天])"
@@ -36,7 +41,6 @@ _VAGUE = re.compile(
     r"上午|下午|早上|中午|晚上|凌晨|一会儿?|过会儿?|晚一点|稍后|过几天|过一阵|每(?:天|周|月|年)|(?:纽约|巴黎|伦敦|美国|当地)时间"
     r"|\b(?:soon|later|shortly|every|daily|weekly|monthly|PST|PDT|EST|EDT|CST)\b", re.I,
 )
-
 
 
 def _timezone(name: str) -> tzinfo:
@@ -62,6 +66,15 @@ def _number(value: str) -> int:
         a, b = value.split("十", 1)
         return (_number(a) if a else 1) * 10 + _number(b)
     return int("".join(str("零一二三四五六七八九".index(ch)) for ch in value))
+
+
+def _seconds(match: re.Match[str]) -> int:
+    def seconds(part: str | None, unit: int) -> int:
+        if not part:
+            return 0
+        return unit // 2 if part == "半" else unit * _number(part)
+
+    return seconds(match["hours"], 3600) + seconds(match["rest"] or match["minutes"], 60)
 
 
 def _clock(match: re.Match[str]) -> tuple[int, int, int | None]:
@@ -96,12 +109,29 @@ class Calendar:
     clocks: tuple[tuple[int, int, int | None], ...]
     unresolved: bool
 
+    @property
+    def has_time(self) -> bool:
+        return bool(self.dates or self.relative or self.weekdays or self.durations or self.clocks)
+
+    @property
+    def has_constraint(self) -> bool:
+        return bool(self.zones or self.has_time or self.unresolved)
+
+    @classmethod
+    def for_reminder(cls, text: str) -> Calendar:
+        """Separate an explicit trigger from dates mentioned in the reminder body."""
+        if marker := re.search(r"提醒[我你]|\bto\b", text, re.I):
+            trigger = cls.parse(text[:marker.start()])
+            if trigger.durations or trigger.clocks:
+                return trigger
+        return cls.parse(text)
+
     @classmethod
     def parse(cls, text: str) -> Calendar:
         zones = tuple(m[0] for m in _ZONE.finditer(text)) + tuple(_OFFSET.findall(text))
         # A Chinese weekday and hour can be adjacent ("周三十点"). Resolve
         # the day before recognizing numerals in the clock.
-        clocks = _WEEKDAY.sub(" ", _OFFSET.sub("", _ZONE.sub("", text)))
+        clocks = _WEEKDAY.sub(" ", _DURATION.sub(" ", _OFFSET.sub("", _ZONE.sub("", text))))
         dates: list[tuple[int | None, int, int]] = []
         for value in _DATE.finditer(text):
             year, month, day = value.groups()[:3] if value[2] else value.groups()[3:]
@@ -109,8 +139,7 @@ class Calendar:
         return cls(
             zones, tuple(dates), tuple(_DAYS.get(x, 0) for x in _RELATIVE.findall(text.lower())),
             tuple(map(_weekday, _WEEKDAY.finditer(text))),
-            tuple((1800 if value == "半" else _number(value) * (3600 if unit.startswith(("hour", "小时")) else 60))
-                  for value, unit in _DURATION.findall(text.lower())),
+            tuple(map(_seconds, _DURATION.finditer(text))),
             tuple(map(_clock, _CLOCK.finditer(clocks))), bool(_VAGUE.search(_CLOCK.sub("", clocks))),
         )
 
@@ -136,9 +165,9 @@ class Calendar:
             registered = datetime.fromtimestamp(instant, _timezone(zone))
             for name in self.zones or (client_zone or zone,):
                 local = registered.astimezone(_timezone(name))
-                if registered.utcoffset() != local.utcoffset():
+                if self.zones and not zone.startswith(("+", "-")) and registered.utcoffset() != local.utcoffset():
                     return False
-                if "/" in zone and "/" in _NAMED.get(name, name) and zone != _NAMED.get(name, name):
+                if self.zones and "/" in zone and "/" in _NAMED.get(name, name) and zone != _NAMED.get(name, name):
                     return False
                 now = datetime.fromtimestamp(reference, local.tzinfo)
                 for year, month, day in self.dates:
@@ -165,7 +194,7 @@ class Calendar:
 
 
 def without_calendar(text: str) -> str:
-    """Remove the calendar tokens before extracting an independent subject."""
+    """Leave non-calendar words visible when identifying a direct instruction."""
     for pattern in (_ZONE, _OFFSET, _DATE, _WEEKDAY, _DURATION, _CLOCK, _RELATIVE, _VAGUE):
         text = pattern.sub(" ", text)
     return text

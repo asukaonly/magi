@@ -675,9 +675,9 @@ def test_general_message_and_specific_message_cannot_compete_for_the_same_receip
 
 @pytest.mark.parametrize(("question", "claim", "accepted"), [
     ("明天上午十点提醒我给外婆打电话。", "设好了，明天上午十点给外婆打电话。", True),
-    ("明天上午十点提醒我去医院。", "已设置明天上午十点去医院的提醒。", False),
-    ("设置一个明天上午十点去医院的提醒。", "已安排。", False),
-    ("明天上午十点提醒我给外婆打电话。", "已设置明天上午十点去医院的提醒。", False),
+    ("明天上午十点提醒我“去医院”。", "已设置明天上午十点去医院的提醒。", False),
+    ("设置一个明天上午十点“去医院”的提醒。", "已安排。", False),
+    ("明天上午十点提醒我给外婆打电话。", "已设置明天上午十点“去医院”的提醒。", False),
     ("明天上午十点提醒我给外婆打电话。", "周五上午十点提醒你给外婆打电话。", False),
     ("周三上午十点提醒我给外婆打电话。", "提醒已经安排好了。", True),
     ("本周三上午十点提醒我给外婆打电话。", "设好了。", True),
@@ -696,7 +696,7 @@ def test_calendar_and_literal_title_are_independent_in_both_directions(question,
 def test_english_subject_weekday_and_zone_round_trip():
     proof = _receipt(item={**ITEM, "title": "call my aunt"})
     assert not receipt_gap("Remind me to call my aunt on Wednesday at 10 AM.", "Done.", [proof])
-    for subject in ["call my aunt on Friday at 10 AM", "call my uncle on Wednesday at 10 AM",
+    for subject in ["call my aunt on Friday at 10 AM", '“call my uncle” on Wednesday at 10 AM',
                     "call my aunt on Wednesday at 10 AM UTC"]:
         assert receipt_gap(f"Remind me to {subject}.", "Done.", [proof])
 
@@ -798,11 +798,11 @@ def test_named_withdrawal_only_releases_its_own_obligation(request_text, target)
     assert [item.target for item in requested_actions(request_text)] == [target]
 
 
-@pytest.mark.parametrize("replacement", ["改成去医院。", "改成提醒我去医院。", "改为“去医院”。"])
+@pytest.mark.parametrize("replacement", ["改成“去医院”。", "改成提醒我“去医院”。", "改为「去医院」。"])
 def test_subject_correction_keeps_the_time_and_replaces_the_subject(replacement):
     text = "明天上午十点提醒我给外婆打电话。\n" + replacement
     goal, = requested_actions(text)
-    assert goal.subject == "去医院"
+    assert goal.literal_title == "去医院"
     assert receipt_gap(text, "设好了。", [_receipt(item=ITEM)])
     assert not receipt_gap(text, "设好了。", [_receipt(item={**ITEM, "title": "去医院"})])
     assert receipt_gap(text, "设好了。", [
@@ -811,19 +811,19 @@ def test_subject_correction_keeps_the_time_and_replaces_the_subject(replacement)
 
 
 def test_correction_of_one_reminder_preserves_independent_objectives():
-    text = "周三上午十点提醒我喝水，周三下午两点提醒我吃药。\n改到下午三点。"
+    text = "周三上午十点提醒我“喝水”，周三下午两点提醒我“吃药”。\n改到下午三点。"
     first, second = requested_actions(text)
-    assert first.subject == "喝水" and first.calendar.clocks == ((10, 0, None),)
-    assert second.subject == "吃药" and second.calendar.clocks == ((15, 0, None),)
+    assert first.literal_title == "喝水" and first.calendar.clocks == ((10, 0, None),)
+    assert second.literal_title == "吃药" and second.calendar.clocks == ((15, 0, None),)
     assert first.calendar.weekdays == second.calendar.weekdays == ((2, None),)
 
 
 @pytest.mark.parametrize("reply", [
-    "设好了，明天十点去医院。",
+    "设好了，明天十点提醒你“去医院”。",
     "已经设好了。周五十点给外婆打电话。",
     "已设置。\n- 时间：明天十一点\n- 事项：去医院",
     "提醒已设好。\n**事项**：去医院\n**时间**：明天十点",
-    "提醒已安排。\n明天早上 10:00，去医院。",
+    "提醒已安排。\n明天早上 10:00。\n事项：去医院。",
     "设好了。时间：2031-01-01 11:00。",
     "提醒已经安排好了。时间：明天上午十点。内容：给外公打电话。",
 ])
@@ -841,6 +841,7 @@ def test_single_reminder_details_must_describe_the_confirmed_state(reply):
     "设好了。时间：2031-01-01 10:00。",
     "提醒已经安排好了。时间：明天上午十点。内容：给外婆打电话。",
     "设好了。明天十一点还要再提醒你吗？",
+    "提醒已经安排好了。后天的会议也祝你顺利。",
 ])
 def test_single_reminder_can_repeat_matching_details(reply):
     assert not receipt_gap(ASK, reply, [_receipt(item=ITEM)])
@@ -881,7 +882,7 @@ def test_english_calendar_details_preserve_prepositions_in_the_subject(sentence)
     query = "Remind me to go to school at 10 AM on Wednesday."
     proof = _receipt(item={**ITEM, "title": "go to school"})
     assert not receipt_gap(query, sentence, [proof])
-    assert receipt_gap(query, sentence.replace("school", "work"), [proof])
+    assert receipt_gap(query, sentence.replace("go to school", "“go to work”"), [proof])
     assert receipt_gap(query, sentence.replace("10 AM", "11 AM"), [proof])
 
 
@@ -1083,3 +1084,53 @@ def test_a_truncated_filename_is_a_conflict_before_approval(tmp_path):
 
     assert not can_propose("notes.txt")
     assert can_propose("notes.txt-other")
+
+
+def test_only_the_clock_available_at_registration_governs_a_relative_reminder():
+    def clock(t):
+        return _receipt("current_time", effect="read_only", basis="interaction_client",
+                        local_datetime=f"2030-12-31T{t}+08:00", timezone="Asia/Shanghai")
+
+    proof = _receipt(item={**ITEM, "title": "补充水分", "remind_at": "2030-12-31T11:27:00+08:00"})
+    rows = [clock("11:22:00"), proof, clock("11:24:00")]
+    question = "过5分钟提醒我喝水"
+    assert not receipt_gap(question, "设好了。五分钟后提醒你喝点水。提醒已经安排好了。", rows)
+    assert receipt_gap(question, "提醒已设置。时间：11:35。", rows) == "partial"
+    assert receipt_gap(question, "设好了。", [rows[-1], proof])
+    assert receipt_gap(question, "设好了。", [proof, rows[0]])
+    assert receipt_gap(question, "设好了。", [])
+
+
+def test_new_free_form_instruction_cannot_reuse_an_old_objective_with_the_same_clock():
+    from dataclasses import replace
+
+    query = "明天十点提醒我给外婆打电话。"
+    before, = requested_actions(query)
+    proof = replace(_receipt(item=ITEM), action_goal_ids=(before.fingerprint(),))
+    assert not receipt_gap(query, "已安排。", [proof])
+    for revision in ["明天十点提醒我去医院。", query + "\n改成去医院。"]:
+        assert receipt_gap(revision, "已安排。", [proof])
+
+
+def test_schedule_title_and_execution_prompt_have_separate_roles():
+    args = {"action": "add", "schedule": {
+        "title": "喝水", "target": {"prompt": "提醒用户喝点水。"},
+        "trigger": {"trigger_type": "once", "config": {"run_at": ITEM["remind_at"]}},
+    }}
+    payload = {"kind": "agent_task", "title": "喝水", "prompt": "提醒用户喝点水。"}
+
+    def proof(**changes):
+        return _receipt("schedule", args=args, schedule={**SCHEDULE, "target_payload": {**payload, **changes}})
+
+    query = "明天上午十点提醒我“喝水”。"
+    assert not receipt_gap(query, "设好了。", [proof()])
+    assert receipt_gap(query, "设好了。", [proof(title="吃药")])
+    assert receipt_gap(query, "设好了。", [proof(prompt="别的内容")])
+
+
+def test_creating_a_task_with_a_reminder_requires_both_readbacks():
+    text = "创建一个任务：明天上午十点提醒我给外婆打电话。"
+    assert [goal.kind for goal in requested_actions(text)] == ["task", "reminder"]
+    assert receipt_gap(text, "已安排。", [_receipt(item=ITEM)]) is None
+    assert receipt_gap(text, "已安排。", [_receipt(item=ITEM, reminders_pending=True)]) == "partial"
+    assert receipt_gap(text, "已安排。", [_receipt("schedule", schedule=SCHEDULE)]) == "partial"

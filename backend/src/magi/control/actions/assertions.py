@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from magi.events.literals import QUOTED, mask_quoted
+from magi.events.literals import mask_quoted
 from magi.events.record_access import declines_record_lookup
 
 from .calendar import Calendar, without_calendar
@@ -180,17 +180,6 @@ def _positive(kind: Action, outside: str, requested: set[Action]) -> bool:
     return bool(_CONFIRMATIONS[kind].search(outside))
 
 
-def _claim(kind: Action, clause: str, target: str, targets: tuple[str, ...]) -> ActionGoal:
-    if kind == "reminder":
-        if detail := _reminder_detail(clause, QUOTED.sub("", clause)):
-            return detail
-        # A bare confirmation can restate the clock without restating the title.
-        if not re.search(r"的(?:提醒|闹钟|日程)|提醒[你我]|remind (?:you|me) to", clause, re.I):
-            return ActionGoal(kind, target, calendar=Calendar.parse(clause))
-        clause = re.sub(r"^(?:好[的嘞]?[，,]?|我)?(?:会|这就)?", "", clause)
-    return ActionGoal.parse(kind, clause, target, targets=targets)
-
-
 _DETAIL_LABEL = re.compile(
     r"^(?:(?P<label>事项|内容|标题|subject|title)|时间|日期|time|date|when)\s*[:：]\s*(?P<value>.+)$", re.I,
 )
@@ -202,24 +191,20 @@ def _reminder_detail(clause: str, outside: str) -> ActionGoal | None:
     if field := _DETAIL_LABEL.fullmatch(body):
         value = field["value"].strip(' "“”「」')
         if field["label"]:
-            return ActionGoal("reminder", subject=value)
+            return ActionGoal("reminder", literal_title=value)
         return ActionGoal("reminder", calendar=Calendar.parse(value))
 
-    # Only calendar-bearing prose supplies an implicit detail. Keep unrelated
-    # explanation, instructions and quoted examples out of the proof.
-    calendar = Calendar.parse(outside)
-    if not any((calendar.dates, calendar.relative, calendar.weekdays, calendar.durations, calendar.clocks)):
+    # Free prose has no canonical title. A stated time is independently checkable.
+    if "?" in outside or "？" in outside:
         return None
-    if header := _CONFIRMATIONS["reminder"].match(body):
-        body = body[header.end():].strip()
-        body = re.sub(r"^(?:好了?|了|啦)?(?:提醒[，,：:]|(?:an? |the )?reminder\b)?", "", body, flags=re.I)
-    body = re.sub(r"^(?:好[的嘞]?[，,]\s*)?(?:我会|我这就|我)?(?:到时)?", "", body.strip(" ，,：:"))
-    body = re.sub(r"^i(?: will|['’]ll) ", "", body, flags=re.I)
-    body = without_calendar(body)
-    body = re.sub(r"^(?:(?:at|on|for|about|to)\b\s*)+", "", body.strip(), flags=re.I)
-    body = re.sub(r"(?:\b(?:at|on|for)\s*)+$", "", body, flags=re.I)
-    subject = ActionGoal.parse("reminder", body).subject
-    return ActionGoal("reminder", subject=subject, calendar=calendar)
+    detail = ActionGoal.parse("reminder", clause)
+    calendar = detail.calendar
+    if calendar and calendar.has_time and (
+        calendar.clocks or calendar.durations or _SUBJECT["reminder"].search(outside)
+        or not without_calendar(outside).strip(" ，,。.!！:：")
+    ):
+        return detail
+    return None
 
 
 def _count(text: str) -> int:
@@ -287,7 +272,11 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
                 continue
             success = True
             for target in targets or ("",):
-                goal = _claim(kind, clause, target, targets)
+                goal = ActionGoal.parse(kind, clause, target, targets=targets)
+                if single_reminder and kind == "reminder":
+                    # Repeated confirmations describe one registration.
+                    details.append(goal)
+                    continue
                 count = _count(outside) if kind == "send" and len(targets) < 2 else 1
                 claims.extend([goal] * min(count, len(goals) + 1))
     # A named object or calendar assertion in an otherwise short reply is
@@ -298,13 +287,7 @@ def review_assertions(text: str, reply: str, goals: tuple[ActionGoal, ...]) -> A
             targets = explicit_targets(kind, reply)
             if targets or kind == "reminder":
                 for target in targets or ("",):
-                    claims.append(_claim(kind, reply, target, targets))
-    # A promise followed by its confirmation reports one requested state.
-    # Independent delivery counts still need separate evidence.
-    if single_reminder:
-        bare = ActionGoal("reminder", calendar=Calendar.parse(""))
-        if any(g.kind == "reminder" and g != bare for g in claims):
-            claims = [g for g in claims if g != bare]
+                    claims.append(ActionGoal.parse(kind, reply, target, targets=targets))
     return AssertionReview(
         claims=tuple(claims), limitation=limitation and not (success or claims or details),
         denial=bool(_DENIAL.search(masked)), details=tuple(details),
