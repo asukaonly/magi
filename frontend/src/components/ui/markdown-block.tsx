@@ -1,7 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { normalizeAssistantMarkdownContent } from '@/domain/chat/markdown';
 import { cn } from '@/lib/utils';
 import { createMarkdownComponents } from './markdown-components';
 
@@ -18,7 +17,7 @@ interface MarkdownBlockProps {
 export const MarkdownBlock: React.FC<MarkdownBlockProps> = ({ children, className }) => (
   <div className={cn('max-w-none text-sm leading-6 text-muted-foreground', className)}>
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={compactComponents}>
-      {normalizeAssistantMarkdownContent(children)}
+      {children}
     </ReactMarkdown>
   </div>
 );

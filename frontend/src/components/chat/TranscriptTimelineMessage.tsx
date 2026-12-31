@@ -4,7 +4,6 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AssistantRuntimePanel } from './AssistantRuntimePanel';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
-import { normalizeAssistantMarkdownContent } from '@/domain/chat/markdown';
 import { readReasoningPreference } from '@/domain/chat/reasoning';
 import { createMarkdownComponents } from '@/components/ui/markdown-components';
 import { useStreamingText } from '@/hooks/useStreamingText';
@@ -38,7 +37,7 @@ const assistantMarkdownComponents = createMarkdownComponents('comfortable');
 const remarkPlugins = [remarkGfm];
 const AssistantMarkdown = memo(function AssistantMarkdown({ content }: { content: string }) {
   return <ReactMarkdown remarkPlugins={remarkPlugins} components={assistantMarkdownComponents}>
-    {normalizeAssistantMarkdownContent(content)}
+    {content}
   </ReactMarkdown>;
 });
 

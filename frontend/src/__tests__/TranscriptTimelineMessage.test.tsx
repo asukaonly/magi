@@ -6,6 +6,7 @@ vi.mock('@/runtime/desktop', () => ({
 }));
 
 import { TranscriptTimelineMessage } from '@/components/chat/TranscriptTimelineMessage';
+import { MarkdownBlock } from '@/components/ui/markdown-block';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 
 describe('TranscriptTimelineMessage', () => {
@@ -85,6 +86,28 @@ describe('TranscriptTimelineMessage', () => {
     expect(screen.getByText('第一段')).toBeInTheDocument();
     expect(screen.getByText('第二段')).toBeInTheDocument();
     expect(container.querySelector('span.inline-block.h-4.w-1\\.5')).toBeNull();
+  });
+
+  it.each(['md', 'markdown'])('preserves fenced %s source in chat and compact panels', (language) => {
+    const content = ['```' + language, '# Report', '- Source', '```', '', '# Preview'].join('\n');
+    const { container } = render(
+      <>
+        <TranscriptTimelineMessage
+          message={{ id: 'fence', role: 'assistant', kind: 'assistant', content, timestamp: 1 }}
+          assistantName="Magi"
+          userNameLabel="You"
+          timestampLabel="16:20"
+          shouldReduceMotion
+          avatar={null}
+        />
+        <MarkdownBlock>{content}</MarkdownBlock>
+      </>,
+    );
+
+    const sources = container.querySelectorAll('pre code');
+    expect(sources).toHaveLength(2);
+    sources.forEach((source) => expect(source.textContent?.trim()).toBe('# Report\n- Source'));
+    expect(screen.getAllByRole('heading', { name: 'Preview' })).toHaveLength(2);
   });
 
   it('preserves ordered list start numbers from markdown', () => {

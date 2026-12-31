@@ -120,6 +120,10 @@ classify arbitrary prose as "technical" through keyword lists; semantic
 technicality stays inside the main reply pacing prompt, where the model can
 judge the whole user request and answer together.
 
+Chat and compact panels pass the delivered text directly to the Markdown
+renderer. A fenced example, including one labeled `md` or `markdown`, is
+copyable source even when it contains headings, links, or lists.
+
 When a split is rejected, the backend strips the internal marker before history,
 memory, events, or external channels see the text. If the rejected split touched
 protected line-oriented structure such as lists or code blocks, markers are
