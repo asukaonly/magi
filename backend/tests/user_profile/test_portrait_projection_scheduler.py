@@ -68,7 +68,7 @@ async def test_changes_during_refresh_produce_one_followup():
         await release.wait()
         completed.append(user_id)
 
-    scheduler = UserPortraitProjectionScheduler(refresh_callback=refresh, delay_seconds=0)
+    scheduler = UserPortraitProjectionScheduler(refresh_callback=refresh, delay_seconds=lambda: 0.0)
     await scheduler.schedule_user("user")
     await asyncio.wait_for(entered.wait(), 1)
     await scheduler.schedule_user("user")
@@ -76,6 +76,33 @@ async def test_changes_during_refresh_produce_one_followup():
     release.set()
     await asyncio.wait_for(scheduler.wait_idle(), 1)
     assert completed == ["user", "user"]
+
+
+@pytest.mark.asyncio
+async def test_delay_is_read_per_window_without_inventing_a_default(caplog):
+    delays: list[float] = []
+    refreshed: list[str] = []
+    settings = iter([1.5, None, 3.0])
+
+    def delay() -> float:
+        value = next(settings)
+        if value is None:
+            raise RuntimeError("Settings unavailable")
+        return value
+
+    async def sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    async def refresh(user_id: str) -> None:
+        refreshed.append(user_id)
+
+    scheduler = UserPortraitProjectionScheduler(refresh_callback=refresh, delay_seconds=delay, sleep=sleep)
+    for user in ("first", "unavailable", "last"):
+        await scheduler.schedule_user(user)
+        await scheduler.wait_idle()
+    assert delays == [1.5, 3.0]
+    assert refreshed == ["first", "last"]
+    assert "Settings unavailable" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -138,14 +165,13 @@ async def test_runtime_refresh_rebuilds_profile_before_portrait(tmp_path):
         async def current_clear_generation(self) -> int:
             return 0
 
-    memory = SimpleNamespace(
-        l2=_L2(),
-        _memory_config_getter=lambda: SimpleNamespace(
-            l2=SimpleNamespace(portrait_projection_refresh_delay_seconds=0.0)
-        ),
-    )
+    memory = SimpleNamespace(l2=_L2())
     memory.l2.derivation_dependencies = MemoryCorrectionRepository(memory.l2.db_path)
-    register_l2_portrait_projection_refresh(memory, repositories=build_user_projection_repositories(memory.l2.db_path))
+    register_l2_portrait_projection_refresh(
+        memory,
+        repositories=build_user_projection_repositories(memory.l2.db_path),
+        delay_seconds=lambda: 0.0,
+    )
     assert set(memory.l2.handlers) == {"profile", "portrait"}
     scheduler = get_portrait_projection_scheduler(memory)
     assert scheduler is not None

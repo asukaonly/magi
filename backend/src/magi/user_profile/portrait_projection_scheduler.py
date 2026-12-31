@@ -18,11 +18,8 @@ from .query_service import UserProfileQueryService
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS = 120.0
-
 RefreshCallback = Callable[[str], Awaitable[None]]
 SleepCallback = Callable[[float], Awaitable[None]]
-DelaySeconds = float | Callable[[], float]
 
 
 class UserPortraitProjectionScheduler:
@@ -32,7 +29,7 @@ class UserPortraitProjectionScheduler:
         self,
         *,
         refresh_callback: RefreshCallback,
-        delay_seconds: DelaySeconds = DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS,
+        delay_seconds: Callable[[], float],
         sleep: SleepCallback = asyncio.sleep,
     ) -> None:
         self._refresh_callback = refresh_callback
@@ -88,7 +85,7 @@ class UserPortraitProjectionScheduler:
         current_task = asyncio.current_task()
         try:
             while True:
-                delay = max(0.0, self._current_delay_seconds())
+                delay = self._delay_seconds()
                 if delay:
                     await self._sleep(delay)
                 self._dirty.discard(user_id)
@@ -98,18 +95,13 @@ class UserPortraitProjectionScheduler:
                     logger.exception("User portrait projection refresh failed", extra={"user_id": user_id})
                 if user_id not in self._dirty:
                     return
+        except Exception:
+            logger.exception("User portrait projection scheduling failed", extra={"user_id": user_id})
         finally:
             # No await between checking the dirty flag and retiring this worker.
             if self._tasks.get(user_id) is current_task:
                 self._tasks.pop(user_id, None)
                 self._dirty.discard(user_id)
-
-    def _current_delay_seconds(self) -> float:
-        value = self._delay_seconds() if callable(self._delay_seconds) else self._delay_seconds
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS
 
 
 async def schedule_portrait_projection_refresh_after_assertion_change(
@@ -134,25 +126,6 @@ async def schedule_portrait_projection_refresh(
     await scheduler.schedule_user(user_id)
 
 
-def register_l2_portrait_projection_refresh(
-    unified_memory: Any, *, repositories: UserProjectionRepositories,
-) -> None:
-    """Attach user-profile derivations and portrait refreshes to L2."""
-    register_user_profile_correction_derivation_handlers(unified_memory, repositories=repositories)
-    _build_portrait_projection_scheduler(unified_memory, repositories=repositories)
-    l2 = getattr(unified_memory, "l2", None)
-    if l2 is None or not hasattr(l2, "set_assertion_change_callback"):
-        return
-
-    async def callback(assertion: Any) -> None:
-        await schedule_portrait_projection_refresh_after_assertion_change(
-            unified_memory,
-            assertion,
-        )
-
-    l2.set_assertion_change_callback(callback)
-
-
 def get_portrait_projection_scheduler(unified_memory: Any) -> UserPortraitProjectionScheduler | None:
     """Return the runtime scheduler for one unified memory instance."""
     if unified_memory is None:
@@ -164,12 +137,17 @@ def get_portrait_projection_scheduler(unified_memory: Any) -> UserPortraitProjec
     return None
 
 
-def _build_portrait_projection_scheduler(
-    unified_memory: Any, *, repositories: UserProjectionRepositories,
-) -> UserPortraitProjectionScheduler | None:
-    l2 = getattr(unified_memory, "l2", None)
+def register_l2_portrait_projection_refresh(
+    unified_memory: Any,
+    *,
+    repositories: UserProjectionRepositories,
+    delay_seconds: Callable[[], float],
+) -> None:
+    """Attach user-profile derivations and portrait refreshes to L2."""
+    l2 = unified_memory.l2
     if l2 is None:
-        return None
+        return
+    register_user_profile_correction_derivation_handlers(unified_memory, repositories=repositories)
 
     async def refresh(user_id: str) -> None:
         profile_repository = repositories.profile
@@ -190,28 +168,9 @@ def _build_portrait_projection_scheduler(
         ).build(user_id)
         await repositories.portrait.upsert(projection)
 
-    scheduler = UserPortraitProjectionScheduler(
-        refresh_callback=refresh,
-        delay_seconds=lambda: _configured_delay_seconds(unified_memory),
-    )
+    scheduler = UserPortraitProjectionScheduler(refresh_callback=refresh, delay_seconds=delay_seconds)
     unified_memory._portrait_projection_scheduler = scheduler
-    return scheduler
-
-
-def _configured_delay_seconds(unified_memory: Any) -> float:
-    getter = getattr(unified_memory, "_memory_config_getter", None)
-    if callable(getter):
-        try:
-            return float(
-                getattr(
-                    getattr(getter(), "l2", None),
-                    "portrait_projection_refresh_delay_seconds",
-                    DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS,
-                )
-            )
-        except Exception:
-            return DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS
-    return DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS
+    l2.set_assertion_change_callback(scheduler.schedule_assertion_change)
 
 
 def _user_id_from_assertion(assertion: Any) -> str | None:
@@ -227,7 +186,6 @@ def _user_id_from_assertion(assertion: Any) -> str | None:
 
 
 __all__ = [
-    "DEFAULT_PORTRAIT_REFRESH_DELAY_SECONDS",
     "UserPortraitProjectionScheduler",
     "get_portrait_projection_scheduler",
     "register_l2_portrait_projection_refresh",

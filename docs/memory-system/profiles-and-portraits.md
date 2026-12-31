@@ -185,6 +185,8 @@ update succeeds. The delay is controlled by
 `agent.memory.l2.portrait_projection_refresh_delay_seconds`, and multiple
 assertion changes for the same user within that window are coalesced. The first change
 starts the window. Changes during an active refresh schedule one follow-up refresh.
+Each window uses the current validated delay. A failed settings read is logged
+and skips that window. The next change can schedule a new refresh.
 
 Bootstrap is only responsible for injecting the first assistant opening for a
 persona. After that opening is persisted, all profile extraction returns to the

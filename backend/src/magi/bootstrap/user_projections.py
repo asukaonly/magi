@@ -1,5 +1,6 @@
 """Compose projection repositories and connect memory-owned derivation jobs."""
 
+from ..config import get_config
 from ..memory.unified_store import UnifiedMemoryStore
 from ..memory.l2.corrections.cache_signals import subject_change_signal
 from ..user_profile.ports import UserProjectionRepositories
@@ -19,4 +20,8 @@ def configure_user_projection_runtime(
         subject_change_signal=lambda subject: subject_change_signal(memory.memory_db_path, subject),
     )
     context.memory.user_projection_repositories = repositories
-    register_l2_portrait_projection_refresh(memory, repositories=repositories)
+    register_l2_portrait_projection_refresh(
+        memory,
+        repositories=repositories,
+        delay_seconds=lambda: get_config().agent.memory.l2.portrait_projection_refresh_delay_seconds,
+    )
