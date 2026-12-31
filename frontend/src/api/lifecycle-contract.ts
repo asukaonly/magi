@@ -22,7 +22,13 @@ export function parseConfirmed<T extends { success: boolean }>(
 }
 
 export function parseHistoryImportJob(value: unknown, jobId?: string): LifecycleWire<'HistoryImportJobResponse'> {
-  if (!validateHistoryImportJobResponse(value) || !value.job_id.trim() || (jobId !== undefined && value.job_id !== jobId)) {
+  if (
+    !validateHistoryImportJobResponse(value) || !value.job_id.trim() ||
+    (jobId !== undefined && value.job_id !== jobId) ||
+    value.projected_count < 0 ||
+    value.projected_count > value.projection_target_count ||
+    value.projection_target_count > value.total_records
+  ) {
     throw new ApiContractError('Invalid history import job response');
   }
   return value;

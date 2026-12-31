@@ -3,6 +3,7 @@ import type { HistoryImportJob } from "@/api/modules/historyImports";
 export interface HistoryImportProgress {
   totalCount: number;
   savedCount: number;
+  projectionTargetCount: number;
   queuedCount: number;
   hasSaveGap: boolean;
   hasMemoryQueueGap: boolean;
@@ -11,19 +12,22 @@ export interface HistoryImportProgress {
 
 export interface HistoryImportStages {
   source: "saving" | "saved" | "paused";
-  memoryHandoff: "waiting" | "sending" | "sent" | "paused";
+  memoryHandoff: "waiting" | "sending" | "sent" | "paused" | "none";
 }
 
 export function historyImportProgress(job: HistoryImportJob): HistoryImportProgress {
   const totalCount = Math.max(0, job.total_records);
   const savedCount = Math.max(0, Math.min(job.imported_count, totalCount));
+  // Counterpart turns count toward saved text but never queue as personal evidence.
+  const projectionTargetCount = job.projection_target_count;
   const queuedCount = Math.max(0, Math.min(job.projected_count, savedCount));
   const hasSaveGap = savedCount < totalCount;
-  const hasMemoryQueueGap = queuedCount < savedCount;
+  const hasMemoryQueueGap = queuedCount < projectionTargetCount;
 
   return {
     totalCount,
     savedCount,
+    projectionTargetCount,
     queuedCount,
     hasSaveGap,
     hasMemoryQueueGap,
@@ -43,8 +47,8 @@ export function historyImportStages(job: HistoryImportJob): HistoryImportStages 
         ? "paused"
         : "saving"
       : "saved",
-    memoryHandoff: progress.fullyTransferred
-      ? "sent"
+    memoryHandoff: !progress.hasMemoryQueueGap
+      ? progress.projectionTargetCount === 0 ? "none" : "sent"
       : interrupted
         ? "paused"
         : progress.hasSaveGap

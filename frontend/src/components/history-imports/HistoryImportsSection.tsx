@@ -361,7 +361,7 @@ export default function HistoryImportsSection({
                             <p>
                               {t(`memory.sourcesPage.historyImports.stages.memoryHandoff.${stages.memoryHandoff}`, {
                                 queued: progress.queuedCount,
-                                total: progress.totalCount,
+                                total: progress.projectionTargetCount,
                               })}
                             </p>
                           </div>

@@ -37,12 +37,17 @@ const {
   updateSelectionMock: vi.fn(),
 }));
 
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { count?: number }) =>
+const translateMock = vi.hoisted(() =>
+  vi.fn((key: string, options?: { count?: number }) =>
       key.startsWith("firstContext.history.identity.") && options?.count !== undefined
         ? `${key} ${options.count}`
         : key,
+  ),
+);
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: translateMock,
     i18n: {
       language: "zh-CN",
       resolvedLanguage: "zh-CN",
@@ -115,6 +120,7 @@ function documentPreview(): HistoryImportJob {
     quick_max_records: 500,
     quick_imported_count: 0,
     imported_count: 0,
+    projection_target_count: 0,
     projected_count: 0,
     self_participant_ids: [],
     warning_summary: {
@@ -173,6 +179,7 @@ function readyJob(): HistoryImportJob {
     status: "ready",
     quick_imported_count: 1,
     imported_count: 1,
+    projection_target_count: 1,
     self_participant_ids: ["__document_author__"],
     quick_ready: true,
   };
@@ -401,6 +408,7 @@ describe("FirstContextHistoryImport", () => {
       quick_ready: true,
       quick_imported_count: 2,
       imported_count: 2,
+      projection_target_count: 2,
       self_participant_ids: ["user"],
     });
 
@@ -1261,6 +1269,31 @@ describe("FirstContextHistoryImport", () => {
       expect(appendMarkdownMock).toHaveBeenCalledWith("him-1", [
         "/tmp/more-notes",
       ]),
+    );
+  });
+
+  it("finishes an archive when only the user's messages have been queued", async () => {
+    getMock.mockResolvedValue({
+      ...conversationPreview(),
+      status: "completed",
+      quick_ready: true,
+      self_participant_ids: ["user"],
+      imported_count: 3,
+      projection_target_count: 2,
+      projected_count: 2,
+      participants: [],
+    });
+    render(<HistoryImportFlow initialJobId="him-chatgpt" onJobUpdate={vi.fn()} />);
+    await screen.findByText("firstContext.history.ready.completedChat");
+    expect(screen.getByText("firstContext.history.ready.completedTitle")).toBeInTheDocument();
+    expect(screen.queryByText("firstContext.history.ready.retry")).not.toBeInTheDocument();
+    expect(translateMock).toHaveBeenCalledWith(
+      "firstContext.history.ready.stages.source.saved",
+      { saved: 3, total: 3 },
+    );
+    expect(translateMock).toHaveBeenCalledWith(
+      "firstContext.history.ready.stages.memoryHandoff.sent",
+      { queued: 2, total: 2 },
     );
   });
 

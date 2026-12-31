@@ -407,6 +407,7 @@ const completedHistoryImport = (): HistoryImportJob => ({
   quick_max_records: 500,
   quick_imported_count: 1,
   imported_count: 1,
+  projection_target_count: 1,
   projected_count: 1,
   self_participant_ids: ['__document_author__'],
   warning_summary: {

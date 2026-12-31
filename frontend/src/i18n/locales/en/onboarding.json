@@ -693,8 +693,10 @@
       },
       "ready": {
         "title": "The first content is saved",
-        "background": "You can start the first chat now. The remaining source text will continue importing, and saved content will be handed to memory processing.",
+        "completedTitle": "Import complete",
+        "background": "You can start chatting now. Magi will save the remaining text and queue your own entries for memory processing in the background.",
         "completed": "All selected source text has been saved and handed to memory processing.",
+        "completedChat": "All selected conversations are saved. Only your messages enter the memory queue. Other participants’ messages provide context.",
         "partial": "Your source text is safe, but some content has not finished importing or entering memory processing.",
         "failed": "The first content is saved, but the remaining import paused. You can continue it.",
         "stages": {
@@ -704,10 +706,11 @@
             "paused": "Source-text saving paused: {{saved}} / {{total}}"
           },
           "memoryHandoff": {
-            "waiting": "Memory handoff will start after the source text is saved",
-            "sending": "Sending to memory processing: {{queued}} / {{total}}",
-            "sent": "Sent to memory processing: {{queued}} / {{total}}",
-            "paused": "Memory handoff paused: {{queued}} / {{total}}"
+            "waiting": "Your entries will be queued after the original text is saved.",
+            "sending": "Queuing your entries for memory processing · {{queued}} / {{total}}",
+            "sent": "Your entries queued for memory processing · {{queued}} / {{total}}",
+            "paused": "Queuing your entries paused · {{queued}} / {{total}}",
+            "none": "No entries of yours need memory processing."
           }
         },
         "retry": "Continue import",

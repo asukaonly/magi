@@ -18,6 +18,18 @@ describe('historyImportsApi contract', () => {
     await expect(historyImportsApi.getEvents('fixture-import')).rejects.toThrow();
   });
 
+  it('rejects missing or inconsistent projection targets before presenting progress', async () => {
+    const get = vi.spyOn(api, 'get');
+    for (const counts of [
+      { projection_target_count: undefined, projected_count: 0 },
+      { projection_target_count: 0, projected_count: 1 },
+      { projection_target_count: 2, projected_count: 1 },
+    ]) {
+      get.mockResolvedValue([{ ...examples.importJob, total_records: 1, ...counts }] as never);
+      await expect(historyImportsApi.list()).rejects.toThrow();
+    }
+  });
+
   it('discovers plugin importers through the stable collection route', async () => {
     const getSpy = vi.spyOn(api, 'get').mockResolvedValue([] as never);
 

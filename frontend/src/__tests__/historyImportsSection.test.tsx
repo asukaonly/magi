@@ -8,16 +8,18 @@ const {
   getMock,
   listMock,
   resumeMock,
+  translateMock,
 } = vi.hoisted(() => ({
   deleteMock: vi.fn(),
   getMock: vi.fn(),
   listMock: vi.fn(),
   resumeMock: vi.fn(),
+  translateMock: vi.fn((key: string) => key),
 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: translateMock,
     i18n: {
       language: "zh-CN",
       resolvedLanguage: "zh-CN",
@@ -83,6 +85,7 @@ function completedJob(): HistoryImportJob {
     quick_max_records: 500,
     quick_imported_count: 12,
     imported_count: 12,
+    projection_target_count: 12,
     projected_count: 12,
     self_participant_ids: ["__document_author__"],
     warning_summary: {
@@ -173,6 +176,34 @@ describe("HistoryImportsSection", () => {
     expect(
       screen.queryByText("memory.sourcesPage.historyImports.personalWritingBatch"),
     ).not.toBeInTheDocument();
+  });
+
+  it("counts only the confirmed participant's messages in the memory queue", async () => {
+    const job: HistoryImportJob = {
+      ...completedJob(),
+      source_type: "platform_chat",
+      detected_kind: "chat",
+      total_records: 34,
+      imported_count: 34,
+      projection_target_count: 1,
+      projected_count: 1,
+      self_participant_ids: ["me"],
+    };
+    listMock.mockResolvedValue([job]);
+    render(<HistoryImportsSection />);
+    await screen.findByText("memory.sourcesPage.historyImports.status.completed");
+    expect(screen.queryByText("memory.sourcesPage.historyImports.continue")).not.toBeInTheDocument();
+    expect(translateMock).toHaveBeenCalledWith(
+      "memory.sourcesPage.historyImports.stages.source.saved",
+      { saved: 34, total: 34 },
+    );
+    expect(translateMock).toHaveBeenCalledWith(
+      "memory.sourcesPage.historyImports.stages.memoryHandoff.sent",
+      { queued: 1, total: 1 },
+    );
+    expect(historyImportProgress(job).fullyTransferred).toBe(true);
+    expect(historyImportStages({ ...job, projected_count: 0 }).memoryHandoff).toBe("paused");
+    expect(historyImportStages({ ...job, projected_count: 0, projection_target_count: 0 }).memoryHandoff).toBe("none");
   });
 
   it("distinguishes saved source text from memory-queue handoff", async () => {
@@ -319,6 +350,7 @@ describe("HistoryImportsSection", () => {
       quick_ready: false,
       quick_imported_count: 0,
       imported_count: 0,
+      projection_target_count: 0,
       projected_count: 0,
       sources: [
         {

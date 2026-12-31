@@ -4472,10 +4472,11 @@
             "paused": "Source-text saving paused: {{saved}} / {{total}}"
           },
           "memoryHandoff": {
-            "waiting": "Waiting for source-text saving to finish",
-            "sending": "Sending to memory processing: {{queued}} / {{total}}",
-            "sent": "Sent to memory processing: {{queued}} / {{total}}",
-            "paused": "Memory handoff paused: {{queued}} / {{total}}"
+            "waiting": "Your entries will be queued after the original text is saved.",
+            "sending": "Queuing your entries for memory processing · {{queued}} / {{total}}",
+            "sent": "Your entries queued for memory processing · {{queued}} / {{total}}",
+            "paused": "Queuing your entries paused · {{queued}} / {{total}}",
+            "none": "No entries of yours need memory processing."
           }
         },
         "review": "Continue review",

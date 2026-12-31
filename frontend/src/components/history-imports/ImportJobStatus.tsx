@@ -158,11 +158,13 @@ export function ImportJobStatus({
               tabIndex={-1}
               className="text-[15px] font-semibold text-foreground outline-hidden"
             >
-              {t("firstContext.history.ready.title")}
+              {t(complete ? "firstContext.history.ready.completedTitle" : "firstContext.history.ready.title")}
             </h4>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
               {complete
-                ? t("firstContext.history.ready.completed")
+                ? t(job.detected_kind === "chat"
+                    ? "firstContext.history.ready.completedChat"
+                    : "firstContext.history.ready.completed")
                 : partial
                   ? t("firstContext.history.ready.partial")
                 : failed
@@ -189,7 +191,7 @@ export function ImportJobStatus({
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                {stages.memoryHandoff === "sent" ? (
+                {stages.memoryHandoff === "sent" || stages.memoryHandoff === "none" ? (
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
                 ) : stages.memoryHandoff === "sending" ? (
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />
@@ -201,7 +203,7 @@ export function ImportJobStatus({
                 <span>
                   {t(`firstContext.history.ready.stages.memoryHandoff.${stages.memoryHandoff}`, {
                     queued: readyProgress.queuedCount,
-                    total: readyProgress.totalCount,
+                    total: readyProgress.projectionTargetCount,
                   })}
                 </span>
               </div>

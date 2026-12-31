@@ -4472,10 +4472,11 @@
             "paused": "原文保存已暂停 {{saved}} / {{total}} 条"
           },
           "memoryHandoff": {
-            "waiting": "等待原文保存完成",
-            "sending": "正在交给记忆整理 {{queued}} / {{total}} 条",
-            "sent": "已交给记忆整理 {{queued}} / {{total}} 条",
-            "paused": "记忆整理交接已暂停 {{queued}} / {{total}} 条"
+            "waiting": "原文保存完成后，将整理你写的内容",
+            "sending": "正在提交你写的内容 {{queued}} / {{total}} 条",
+            "sent": "你写的内容已加入记忆整理队列 {{queued}} / {{total}} 条",
+            "paused": "提交暂停，已提交你写的内容 {{queued}} / {{total}} 条",
+            "none": "本次没有需要整理的个人内容"
           }
         },
         "review": "继续确认",

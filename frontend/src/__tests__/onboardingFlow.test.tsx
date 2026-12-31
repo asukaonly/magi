@@ -226,6 +226,7 @@ const stubHistoryImportJob = (quickReady = false): HistoryImportJob => ({
   quick_max_records: 500,
   quick_imported_count: quickReady ? 1 : 0,
   imported_count: quickReady ? 1 : 0,
+  projection_target_count: quickReady ? 1 : 0,
   projected_count: 0,
   self_participant_ids: [],
   warning_summary: {
