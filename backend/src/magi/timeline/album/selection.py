@@ -86,13 +86,13 @@ _LOOKUP = re.compile(
 )
 
 
-def _operational(text: str) -> bool:
+def _operational(text: str, *, include_lookups: bool) -> bool:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines or _QUOTED.match(text) or "\x60\x60\x60" in text:
         return True
     return (
         len(text) > 800
-        or bool(_LOOKUP.fullmatch(text))
+        or (not include_lookups and bool(_LOOKUP.fullmatch(text)))
         or bool(_COMMAND.match(text) and len(lines) == 1)
         or sum(bool(_CODE.match(line)) for line in lines) * 2 >= len(lines)
     )
@@ -119,6 +119,7 @@ def candidate(
     include_chat: bool,
     saved: bool,
     experience_id: str | None,
+    include_lookups: bool = False,
 ) -> Pick | None:
     """Decide display and model eligibility independently on a governed original."""
     if (
@@ -149,7 +150,9 @@ def candidate(
                 return None
         if event.get("event_type") == HISTORY_DOCUMENT_EVENT_TYPE:
             body = _prose(body)
-        elif not saved and (_operational(body) or _OUTBURST.search(body)):
+        elif not saved and (
+            _operational(body, include_lookups=include_lookups) or _OUTBURST.search(body)
+        ):
             return None
     if note and event.get("author_type") != "user":
         return None

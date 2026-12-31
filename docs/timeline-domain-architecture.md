@@ -26,6 +26,34 @@ album and disc cannot by itself qualify as an artist discovery. Unnamed
 updates do not provide music labels. Git operations cannot enter the generic
 activity selector or be sent to its model.
 
+### Deliberate reading of originals
+
+An explicit review selects source families for reading and a separate
+subset for the named model. The passive web switch never grants titles.
+The review projects up to 48 pages of 100 authorized rows per source,
+independently. It reports readable and model-eligible counts per family,
+unnamed music gaps, and truncation, without counts of sealed or hidden
+originals. Local-only reads cannot be promoted to any model, including a
+local one. Photos stay in the existing device-authorized reader. Git is
+read-only in this flow and supports only verified operations and filtered
+subjects in the selected connection.
+
+Only owner-attributed prose and questions qualify. Repeated lookups stay
+separate in this explicit scope. An imported parent key is bound to the
+owner, source, file and conversation. It does not grant the parent text.
+Only current manual-entry projections qualify, and their model setting
+is checked against both the original and the live entry.
+
+The browser grant covers checked page headings. No path, query, profile,
+URL, account ID, or body is projected. A typed route or search label is
+used only when the heading itself contains the corresponding words. Old
+merged visits can supply one heading without a page key or visit count.
+The picker cannot use these as verified repeated visits. Music rows retain
+the available artist, album, origin and ordering evidence. A playlist or
+radio update is weak context. A missing name contributes only a coverage
+gap. Active reads recheck the whole input set, including revision changes
+that leave the displayed heading unchanged.
+
 The calendar's bounded overview is an activity sample, never a complete set of
 owner expressions. The album reads notes, opted-in owner turns and attributed
 imports separately through PersonalHistory. Confirmed experience members and

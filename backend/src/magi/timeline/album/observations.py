@@ -73,6 +73,11 @@ def single_navigation(provenance: dict[str, object], count: int | None) -> bool:
     """Do not count merged bursts, frames, redirects or reloads as independent visits."""
     if count not in (None, 1) or provenance.get("merged_visit_count", 1) != 1:
         return False
+    return visible_navigation(provenance)
+
+
+def visible_navigation(provenance: dict[str, object]) -> bool:
+    """Reject automatic navigation without losing the title of a historical burst."""
     if provenance.get("navigation") in ("reload", "redirect", "subframe", "start"):
         return False
     raw = provenance.get("transition")
@@ -176,7 +181,9 @@ def _site(url: str, domain: str) -> tuple[Kind, str, str, str, str, Section] | N
     )
 
 
-def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | None:
+def observation(
+    event: Event, zone: ZoneInfo, *, web: bool, local_read: bool = False
+) -> Observation | None:
     """Drop restricted inputs before counting. Never send untyped plugin metadata to a selector."""
     metadata = event.get("metadata_json")
     if not isinstance(metadata, dict) or event.get("deleted_at") is not None:
@@ -304,6 +311,8 @@ def observation(event: Event, zone: ZoneInfo, *, web: bool) -> Observation | Non
         )
     # Aggregates are the same in both arms. A display-only original must not even
     # contribute an occurrence count, a date or a baseline to a model-eligible group.
-    if not personal_record(event) or should_exclude_event_from_llm(event, is_local_provider=False):
+    if not personal_record(event) or (
+        not local_read and should_exclude_event_from_llm(event, is_local_provider=False)
+    ):
         return None
     return observation
