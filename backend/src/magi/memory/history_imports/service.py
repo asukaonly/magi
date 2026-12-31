@@ -432,12 +432,13 @@ class HistoryImportService:
                     job_id=job_id,
                     unreferenced_event_count=len(event_ids),
                 )
-                if event_ids:
-                    await self._memory.forget_reimportable_source_events(
-                        event_ids,
-                        reason="history_import_deleted",
-                    )
-                await self._store.mark_deleted(job_id=job_id)
+                with self.processing.track_event_changes():
+                    if event_ids:
+                        await self._memory.forget_reimportable_source_events(
+                            event_ids,
+                            reason="history_import_deleted",
+                        )
+                    await self._store.mark_deleted(job_id=job_id)
                 await self.processing.log_integrity_audit(checkpoint="deleted")
 
     def _start_confirmation(

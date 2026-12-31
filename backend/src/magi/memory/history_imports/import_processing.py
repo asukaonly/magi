@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from ...core.logger import get_logger
@@ -42,6 +43,18 @@ class HistoryImportProcessing:
         self._store = store
         self._memory = memory
         self._consolidation_request = consolidation_request
+        self._event_writers = 0
+        self._event_revision = 0
+
+    @contextmanager
+    def track_event_changes(self) -> Iterator[None]:
+        """Invalidate overlapping audits without locking writes during a full ledger scan."""
+        self._event_writers += 1
+        try:
+            yield
+        finally:
+            self._event_writers -= 1
+            self._event_revision += 1
 
     async def run_quick(self, job_id: str) -> None:
         """Idempotently finish the quick L1 boundary for one confirmed scope."""
@@ -215,17 +228,18 @@ class HistoryImportProcessing:
         async with self._memory.governed_l1_write_guard():
             if self._memory.memory_operation_epoch() != expected_epoch:
                 raise _HistoryImportEpochChanged
-            if len(events) == 1:
-                stored = [await self._memory.store_governed_l1_event_under_write_lock(events[0])]
-            else:
-                stored = await self._memory.store_governed_l1_events_under_write_lock(events)
-            outcomes = {
-                record.job_record_id: event_id is not None
-                for record, event_id in zip(records, stored, strict=True)
-            }
-            await self._store.acknowledge_batch(
-                job_id=records[0].job_id, outcomes=outcomes, projection=False, quick=quick,
-            )
+            with self.track_event_changes():
+                if len(events) == 1:
+                    stored = [await self._memory.store_governed_l1_event_under_write_lock(events[0])]
+                else:
+                    stored = await self._memory.store_governed_l1_events_under_write_lock(events)
+                outcomes = {
+                    record.job_record_id: event_id is not None
+                    for record, event_id in zip(records, stored, strict=True)
+                }
+                await self._store.acknowledge_batch(
+                    job_id=records[0].job_id, outcomes=outcomes, projection=False, quick=quick,
+                )
         if not all(outcomes.values()):
             logger.warning(
                 "History import raw events were skipped",
@@ -309,10 +323,12 @@ class HistoryImportProcessing:
 
         try:
             jobs = await self._store.list_active_jobs(limit=100)
+            revision = self._event_revision
             ledger_imported_count = await self._store.count_active_imported_events()
             l1_event_count = await self._l1_history_event_count()
+            concurrent_change = self._event_writers > 0 or self._event_revision != revision
             audit_truncated = len(jobs) == 100
-            consistent = None if l1_event_count is None else ledger_imported_count == l1_event_count
+            consistent = None if concurrent_change or l1_event_count is None else ledger_imported_count == l1_event_count
             log = logger.warning if consistent is False else logger.info
             log(
                 "History import integrity audit",
@@ -322,6 +338,7 @@ class HistoryImportProcessing:
                 completed_job_count=sum(1 for job in jobs if job.status == "completed"),
                 ledger_imported_count=ledger_imported_count,
                 l1_history_event_count=l1_event_count,
+                concurrent_change=concurrent_change,
                 consistent=consistent,
                 audit_truncated=audit_truncated,
             )

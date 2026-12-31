@@ -1359,6 +1359,60 @@ async def test_quick_retry_after_l1_write_does_not_duplicate_the_event(
 
 
 @pytest.mark.asyncio
+async def test_audit_does_not_flag_a_write_between_ledger_and_l1_counts(
+    tmp_path: Path,
+    history_store: HistoryImportStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logger = Mock()
+    monkeypatch.setattr(import_processing, "logger", logger)
+    memory = _MemoryStub()
+    service = HistoryImportService(store=history_store, memory=memory)
+    markdown = tmp_path / "journal.md"
+    markdown.write_text("I walked home.", encoding="utf-8")
+    preview = await service.preview_markdown_paths([str(markdown)])
+    first_count = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def read_l1_count() -> int:
+        if not first_count.is_set():
+            first_count.set()
+            await resume.wait()
+        return len(memory.raw_events)
+
+    monkeypatch.setattr(service.processing, "_l1_history_event_count", read_l1_count)
+    audit = asyncio.create_task(service.processing.log_integrity_audit(checkpoint="concurrent"))
+    try:
+        await asyncio.wait_for(first_count.wait(), timeout=5)
+        await service.confirm(
+            job_id=preview.job_id,
+            confirm_personal_writing=True,
+            included_source_ids=preview.included_source_ids,
+        )
+        await _wait_for_completed_job(service, preview.job_id)
+        resume.set()
+        await audit
+        checks = {
+            call.kwargs["checkpoint"]: call.kwargs
+            for call in logger.info.call_args_list
+            if call.args and call.args[0] == "History import integrity audit"
+        }
+        assert checks["concurrent"]["ledger_imported_count"] == 0
+        assert checks["concurrent"]["l1_history_event_count"] == 1
+        assert checks["concurrent"]["concurrent_change"] is True
+        assert checks["concurrent"]["consistent"] is None
+        assert checks["completed"]["consistent"] is True
+        assert not any(
+            call.args and call.args[0] == "History import integrity audit"
+            for call in logger.warning.call_args_list
+        )
+    finally:
+        resume.set()
+        await audit
+        await service.stop()
+
+
+@pytest.mark.asyncio
 async def test_diagnostics_trace_import_and_detect_a_missing_l1_projection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
