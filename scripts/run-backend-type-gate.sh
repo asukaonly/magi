@@ -129,7 +129,6 @@ TYPE_GATE_FILES=(
   magi/memory/l1/cognition_handoffs.py
   magi/memory/l2/batch_models.py
   magi/memory/l2/extraction_profiles.py
-  magi/memory/l2/pipeline/runtime.py magi/memory/l2/pipeline/state.py
   magi/memory/l2/assertion_family_policy.py
   magi/memory/l2/claim_text.py
   magi/memory/l2/literal_grounding.py
@@ -150,9 +149,6 @@ TYPE_GATE_FILES=(
   magi/memory/l2/phase_model_utils.py
   magi/memory/l2/phase_models.py
   magi/memory/l2/pipeline/context.py
-  magi/memory/l2/pipeline/entities/helpers.py
-  magi/memory/l2/pipeline/entities/id_resolution.py
-  magi/memory/l2/pipeline/entities/side_effects.py
   magi/memory/l2/pipeline/lifecycle.py
   magi/memory/l2/pipeline/persistence.py
   magi/memory/l2/pipeline/projection.py
@@ -372,7 +368,8 @@ BOUNDARY_TARGETS=(
   magi/memory/l2/models.py
   magi/memory/l2/assertions magi/memory/l2/storage magi/memory/l2/episode_formation.py
   magi/memory/hybrid_retrieval/entity_semantic_builder.py magi/memory/unified_store.py
-  magi/memory/l2/pipeline/validation
+  magi/memory/l2/pipeline/runtime.py magi/memory/l2/pipeline/state.py
+  magi/memory/l2/pipeline/entities magi/memory/l2/pipeline/extraction.py magi/memory/l2/pipeline/validation
   magi/memory/l2/pipeline/extraction_contracts.py magi/memory/l2/reviews magi/memory/l3/models.py
   magi/memory/l3/summary_output.py magi/memory/l3/temporal_llm_service.py
   magi/memory/l3/temporal_prompt_renderer.py magi/memory/l3/temporal_model_client.py

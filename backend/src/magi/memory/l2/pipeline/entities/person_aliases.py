@@ -10,7 +10,7 @@ from ....event_contracts import MemoryEvent
 from ...claim_text import grounded_reference_surface
 from ...entity_names import valid_entity_name
 from ...models import L2BatchEvent, L2Phase1Result
-from ...phase1_models import L2AssertionMode, PersonAliasDeclaration
+from ...phase1_models import L2AssertionMode, L2EntityReferentKind, PersonAliasDeclaration
 from ..history_markdown import find_history_document_author_occurrence
 from ..text_matching import find_canonical_occurrence
 
@@ -40,7 +40,7 @@ def _recover_split_declaration(
         for entity in result.entities
         if entity.entity_type == "person"
         and entity.specificity == "concrete"
-        and entity.referent_kind.value == "entity"
+        and entity.referent_kind is L2EntityReferentKind.ENTITY
     ]
     # Exact surfaces, not model-proposed IDs or remembered normalized names.
     names = {person.surface for person in people if person.surface and person.surface in antecedent}
