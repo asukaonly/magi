@@ -193,7 +193,7 @@ class PromptSelfMemoryMixin:
 
         return plan
 
-    async def _build_profile_memory_context(self, *, self_memory, user_id: str, query: str = "") -> ProfileMemoryContext:
+    async def _build_profile_memory_context(self, *, self_memory, user_id: str) -> ProfileMemoryContext:
         user_name = ""
         preferences: Dict[str, Any] = {}
         features = get_personality_feature_flags()
@@ -203,7 +203,7 @@ class PromptSelfMemoryMixin:
             if fetched_name and fetched_name != "unknown":
                 user_name = fetched_name
             preferences = await self.user_profile_service.get_preference_summary(user_id)
-            prompt_summary = await self.user_profile_service.get_portrait_prompt_summary(user_id, query=query)
+            prompt_summary = await self.user_profile_service.get_portrait_prompt_summary(user_id)
         else:
             prompt_summary = []
 

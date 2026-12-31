@@ -11,7 +11,7 @@ from ..memory.reflection_evidence import JournalEvidenceReader
 from .growth_norms import RelationshipNorm, effective_relationship_norms
 from .reflection_models import ReflectionDraft
 from .relationship_boundaries import is_proactive_limit
-from .response_timing import timing_for_turn
+from .response_timing import waits_for_advice_request
 
 Use = Literal["display", "chat", "reflect", "share"]
 # Extract only an explicit condition. A missing match must not silently turn
@@ -89,15 +89,13 @@ def select_norms(norms: list[dict], query: str, *, limit: int = 5) -> list[dict]
         content = str(norm.get("content") or "")
         subject = _subject(content)
         matches = bool(terms & (subject or _terms(content)))
-        can_defer = norm.get("category") in {"style", "boundary"} and not norm.get("shared_limit")
-        timed = timing_for_turn(content, query) if can_defer else content
-        if timed is None:
-            continue
-        if timed != content:
-            norm = dict(norm, content=timed)
-        elif subject and not matches:
+        if subject and not matches:
             if norm.get("shared_limit"):
                 norm = dict(norm, content=norm["shared_limit"])
+            elif norm.get("category") == "style":
+                # Keep the owner's condition intact even when the topic is implicit.
+                if not waits_for_advice_request(content):
+                    continue
             elif norm.get("category") != "boundary" or is_proactive_limit(content):
                 continue
             # A pronoun or an omitted subject can still refer to the protected

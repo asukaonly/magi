@@ -9,7 +9,6 @@ from ..core.read_session import read_session
 from ..memory.l0.contracts import AttentionExchange
 from ..personality.communication import ConversationLanguage
 from ..memory.use_context import current_use
-from .scenarios import Scenario
 from .schema import (
     IdentityConstraintContext,
     ProfileMemoryContext,
@@ -119,9 +118,8 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         identity = self._build_identity_constraints(
             persona_turn_plan=self_mem.persona_turn_plan,
         )
-        profile_query = user_message if scenario == Scenario.CHAT else ""
         profile = (
-            await self._build_profile_memory_context(self_memory=self_memory, user_id=user_id, query=profile_query)
+            await self._build_profile_memory_context(self_memory=self_memory, user_id=user_id)
             if allow_implicit_memory else ProfileMemoryContext()
         )
         profiles = self.user_profile_service
@@ -132,7 +130,7 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
                 if verify_memory:
                     await verify_memory()
                 await profiles.verify_prompt(
-                    user_id, profile.user_name, profile.user_preferences, profile.prompt_summary, query=profile_query,
+                    user_id, profile.user_name, profile.user_preferences, profile.prompt_summary,
                 )
 
             self_mem.before_dispatch = verify_prompt

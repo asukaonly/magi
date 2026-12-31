@@ -12,20 +12,18 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Dict
 
 from ..core.logger import get_logger
 from ..memory.use_context import current_use
 from ..memory.privacy_filter import is_active_chat_llm_local
-from ..memory.l2.assertion_display import render_assertion_fact
 from ..memory.l2.corrections.repository import get_subject_revision_generation
 from ..memory.portrait.authorized import authorized_assertions
-from ..personality.response_timing import timing_for_turn, waits_for_advice_request
 from ..user_profile.models import UserProfileProjection
 from ..user_profile.ports import UserProjectionRepositories
 from ..user_profile.portrait_projection_builder import (
-    PORTRAIT_ASSERTION_FAMILIES, PortraitPromptInputs, UserPortraitProjectionBuilder, build_portrait_prompt_inputs,
+    PORTRAIT_ASSERTION_FAMILIES, UserPortraitProjectionBuilder, build_portrait_prompt_inputs,
     render_portrait_rule_prompt_summary,
 )
 from ..user_profile.portrait_projection_freshness import (
@@ -53,27 +51,11 @@ class _CacheEntry:
     display_name: str = "unknown"
     preferences: Dict[str, Any] = field(default_factory=dict)
     prompt_summary: list[str] = field(default_factory=list)
-    timing_inputs: PortraitPromptInputs | None = None
-    timing_choices: dict[str, str] = field(default_factory=dict)
     evidence: tuple[Any, ...] = ()
     correction_signal: int = 0
     source_revision: int | None = None
     dependency_error: bool = False
     fetched_at: float = 0.0
-
-    def summary_for_turn(self, query: str) -> list[str]:
-        """Derive the view after authorization, never cache one turn's decision."""
-        inputs = self.timing_inputs
-        if not query or inputs is None:
-            return list(self.prompt_summary)
-        styles = []
-        for fact in inputs.world["work_style"]:
-            choice = self.timing_choices.get(fact)
-            selected = timing_for_turn(choice, query) if choice else fact
-            if selected:
-                styles.append(selected)
-        scoped = replace(inputs, world={**inputs.world, "work_style": tuple(styles)})
-        return render_portrait_rule_prompt_summary(inputs=scoped, tentative_lines=[])
 
 
 class UserProfileService:
@@ -112,10 +94,10 @@ class UserProfileService:
         entry = await self._get_cached(user_id)
         return dict(entry.preferences)
 
-    async def get_portrait_prompt_summary(self, user_id: str, *, query: str = "") -> list[str]:
+    async def get_portrait_prompt_summary(self, user_id: str) -> list[str]:
         """Return clean user-understanding lines for prompt injection."""
         entry = await self._get_cached(user_id)
-        return entry.summary_for_turn(query)
+        return list(entry.prompt_summary)
 
     def invalidate(self, user_id: str | None = None) -> None:
         """Drop cached data for *user_id*, or all entries if ``None``."""
@@ -137,12 +119,12 @@ class UserProfileService:
         )
 
     async def verify_prompt(
-        self, user_id: str, name: str, preferences: dict[str, Any], summary: list[str], *, query: str = "",
+        self, user_id: str, name: str, preferences: dict[str, Any], summary: list[str],
     ) -> None:
         """Re-read the authorized snapshot after any intervening evidence change."""
         entry = await self._get_cached(user_id)
         if (name, preferences, summary) != (
-            "" if entry.display_name == "unknown" else entry.display_name, entry.preferences, entry.summary_for_turn(query),
+            "" if entry.display_name == "unknown" else entry.display_name, entry.preferences, entry.prompt_summary,
         ):
             raise RuntimeError("Profile evidence changed before dispatch")
 
@@ -242,18 +224,6 @@ class UserProfileService:
                     profile_projection=projection,
                 )
                 entry.prompt_summary = render_portrait_rule_prompt_summary(inputs=inputs, tentative_lines=[])
-                # Only an admitted, verbatim communication fact may be scoped.
-                # Never substitute raw text for a withheld or edited description.
-                for row in rows:
-                    if row.get("trait_name") != "communication.response_style.preferred":
-                        continue
-                    choice = row.get("trait_value")
-                    if not isinstance(choice, str) or not waits_for_advice_request(choice):
-                        continue
-                    fact = render_assertion_fact(row).text
-                    if fact and choice in fact and fact in inputs.world.get("work_style", ()):
-                        entry.timing_inputs = inputs
-                        entry.timing_choices[fact] = choice
             except Exception as exc:
                 logger.warning("Scoped profile read failed", error_type=type(exc).__name__)
                 return _CacheEntry(fetched_at=fetched_at, correction_signal=correction_signal)

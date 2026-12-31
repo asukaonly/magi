@@ -45,12 +45,10 @@ remaining space with other portrait facts. Qualified communication preferences
 and explicit addressing prohibitions therefore survive a busy profile with two
 active goals. This priority changes the portrait prompt contract and invalidates
 older cached summaries; it does not loosen assertion admission rules.
-For scoped chat the cache retains the authorized portrait inputs for a
-verbatim wait-for-advice choice. The personality layer scopes that choice to
-the current request. Rendering and pre-dispatch verification project the
-same view for that request, preserving other communication facts and the
-normal line budget. A question cannot change the cached evidence, portrait
-revision or durable preference.
+For scoped chat, the cache holds the authorized communication summary,
+including the original conditions on advice. Prompt assembly and pre-dispatch
+verification use the same summary and evidence revision. A new question
+can satisfy a condition without editing, suppressing, or rewriting the fact.
 
 Assertion lists, dashboard candidates, pre-materialization review proposals,
 public recall results, correction results/history, and assertion-backed portraits

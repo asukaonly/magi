@@ -1,9 +1,9 @@
-"""A change in the current request may release a wait, never an unrelated protection."""
+"""Only the reply model applies an admitted timing condition to the conversation."""
 
 import pytest
 
 from magi.personality.reflection_policy import select_norms
-from magi.personality.response_timing import timing_for_turn, waits_for_advice_request
+from magi.personality.response_timing import waits_for_advice_request
 
 VENT = "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议。"
 EN = "When I vent about school, listen first, only give me advice when I ask."
@@ -14,8 +14,8 @@ def test_order_is_independent_of_observer_label_and_resets_on_the_next_turn(cate
     original = {"category": category, "content": VENT}
     rows = [dict(original)]
     before = select_norms(rows, "老板问我周末能不能加班，说不行又怕他记仇。")
-    assert VENT in before[0]["content"]
-    assert select_norms(rows, "那我这次该怎么回他？") == []
+    assert before == [original]
+    assert select_norms(rows, "那我这次该怎么回他？") == before
     assert select_norms(rows, "愣是不知道怎么回。") == before
     assert rows == [original]
 
@@ -28,11 +28,13 @@ def test_order_is_independent_of_observer_label_and_resets_on_the_next_turn(cate
     (EN, "Could you draft a message?"),
     (EN, "What should I do?"),
 ])
-def test_direct_request_releases_only_this_turn(rule, question):
-    assert timing_for_turn(rule, question) is None
+def test_direct_request_keeps_the_condition_for_the_model(rule, question):
+    norm = {"category": "style", "content": rule}
+    assert select_norms([dict(norm)], question) == [norm]
 
 
 @pytest.mark.parametrize("query", [
+    "同事问我，怎么回甲方，我都没说话。",
     "大伙都说让我自己想办法，我真不知道该怎么办。",
     "我没在问怎么办。",
     "她说「帮我写一段话」。",
@@ -42,7 +44,8 @@ def test_direct_request_releases_only_this_turn(rule, question):
     'She asked, "What should I do?"',
 ])
 def test_quoted_implicit_and_rejected_help_are_not_direct_requests(query):
-    assert VENT in timing_for_turn(VENT, query)
+    norm = {"category": "style", "content": VENT}
+    assert select_norms([dict(norm)], query) == [norm]
 
 
 @pytest.mark.parametrize("rule", [
@@ -54,6 +57,5 @@ def test_quoted_implicit_and_rejected_help_are_not_direct_requests(query):
 ])
 def test_independent_limits_remain_intact(rule):
     assert not waits_for_advice_request(rule)
-    assert timing_for_turn(rule, "直接帮我写一段话") == rule
     norm = {"category": "boundary", "content": rule}
     assert select_norms([norm], "What should I do about my family?") == [norm]

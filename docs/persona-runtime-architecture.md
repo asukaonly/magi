@@ -184,15 +184,13 @@ batches. A retry never derives authority from a model response.
   changes the persona definition, enrolls the user in background reflection or
   turns a single rating into a general character trait.
 
-An explicit request to wait for advice is a timing choice. The personality
-layer derives its application per turn from the intact user statement, for
-both relationship norms and admitted communication facts. A clear direct
-request for advice or a draft releases the wait for that reply. Quoted
-requests, reported difficulty and refusals do not. A simple timing choice
-can reach the reply model as a qualified candidate without a literal topic
-match, even if the observer called it a style. The model decides relevance
-from the full condition. Do not strip a separate privacy or contact limit,
-grant permission, or update storage as a result of this decision.
+An explicit request to wait for advice stays conditional. The reply model
+sees the intact preference and applies it in context. A direct request for
+help or a draft can satisfy that condition. Reported speech, quoted requests,
+and refusals need their original context. A standalone timing preference can
+be selected across topics even if the observer called it a style. Selection
+never deletes a preference based on question wording, expands the audience,
+or lifts a separate privacy or contact limit.
 
 An agreement rests on its explicit user statement. It is rechecked against
 live source evidence and withdrawn through the existing relationship store.
