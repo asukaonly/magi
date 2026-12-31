@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
+from magi.control.actions.assertions import requires_claim_review
 from magi.control.actions.goals import ActionGoal
 from magi.control.actions.requirements import ActionRequirements, action_requirements, requested_actions
 
@@ -51,6 +52,10 @@ class RunInstructions:
     def actions(self) -> ActionRequirements:
         """Share constraints within this revision only. Never cache owner text globally."""
         return action_requirements(self.text)
+
+    @cached_property
+    def hold_answer(self) -> bool:
+        return requires_claim_review(self.text, self.actions.required)
 
     @cached_property
     def current_goals(self) -> tuple[ActionGoal, ...]:

@@ -15,7 +15,7 @@ from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
 from ....agent.turn_input import UserTurnInput
-from magi.control.actions.assertions import requires_claim_review
+from magi.agent.execution.instructions import RunInstructions
 from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome, FunctionCallingOrchestrator
 from magi.control.run_control import DetachSignal, RunControl, pre_poll_run_control
 from magi.i18n import catalog_reply_locale, get_current_language, t
@@ -449,7 +449,7 @@ class AgentRunHandler:
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
         # Only deliver guarded claims after the completion gate.
-        guarded = requires_claim_review(getattr(request.context, "latest_user_message", "") or "")
+        guarded = RunInstructions(getattr(request.context, "latest_user_message", "") or "").hold_answer
         streaming_enabled = (
             not guarded
             and getattr(request.context, "streaming_chat_enabled", False)

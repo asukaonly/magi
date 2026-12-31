@@ -11,7 +11,7 @@ from magi.events.record_access import declines_record_lookup
 
 from .calendar import Calendar, starts_with_calendar, without_calendar
 from .goals import Action, ActionGoal
-from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _draft, explicit_targets, requested_actions
+from .requirements import _MESSAGE_DRAFT, _NEGATED_REQUEST, _draft, explicit_targets
 
 # Scope verbs to their own domain. Looking something up is not a claim
 # that the requested reminder was set or the message was delivered.
@@ -117,9 +117,9 @@ _DENIAL = re.compile(
 _DATA_ANSWER = re.compile(r"(?:第[一二三\d]+行|内容是|文件里|first line|file contains)", re.I)
 
 
-def requires_claim_review(text: str) -> bool:
+def requires_claim_review(text: str, goals: tuple[ActionGoal, ...]) -> bool:
     """Hold replies that need an evidence check before displaying any tokens."""
-    return bool(requested_actions(text) or _MESSAGE_DRAFT.search(text) or _NEGATED_REQUEST.search(text)) or any(
+    return bool(goals or _MESSAGE_DRAFT.search(text) or _NEGATED_REQUEST.search(text)) or any(
         not _draft(line) and (declines_record_lookup(line) or _PLAN_SCOPE.search(line)) for line in text.splitlines()
     )
 

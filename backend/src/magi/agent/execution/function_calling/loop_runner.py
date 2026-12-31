@@ -27,6 +27,7 @@ from magi.utils.model_context_messages import (
 )
 from magi_plugin_sdk.storage_models.model_message_protocol import repair_model_message_protocol
 
+from ..action_receipts import action_coverage
 from ..contracts import (
     CompletionDecision,
     CompletionOutcome,
@@ -239,8 +240,10 @@ class FunctionCallingLoopRunner:
         )
         if outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
             state.stop_reason = "task_budget_exhausted"
+            state.final_actions = action_coverage(state.instructions, state.tool_evidence)
             return exhausted_task_outcome(
-                user_input=state.instructions.text, evidence=state.tool_evidence, iteration=state.iteration,
+                user_input=state.instructions.text, coverage=state.final_actions,
+                evidence=state.tool_evidence, iteration=state.iteration,
                 failures=state.tool_failures,
             )
         return await self._gate_fallback_outcome(state, run_input, outcome)
@@ -506,7 +509,7 @@ class FunctionCallingLoopRunner:
                 evidence=state.tool_evidence,
                 repair_iterations=state.repair_iterations,
                 run_plan=run_plan,
-                user_input=state.instructions.text,
+                instructions=state.instructions,
                 final_response=step_outcome.content,
                 allow_repair=allow_repair,
             )
@@ -530,6 +533,7 @@ class FunctionCallingLoopRunner:
             ),
         )
         if decision.outcome is CompletionOutcome.COMPLETE:
+            state.final_actions = decision.actions
             return terminal_step_outcome(state, step_outcome)
         await emit_stream_event(
             LLMStreamEvent(
@@ -612,10 +616,11 @@ class FunctionCallingLoopRunner:
                 observations=decision.observations,
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
+        state.final_actions = decision.actions or action_coverage(state.instructions, state.tool_evidence)
         return ExecutionOutcome(
             status="failed" if exhausted and not allow_repair else "blocked",
             content=blocked_outcome_message(
-                decision, step_outcome.content,
+                decision.reason_code, coverage=state.final_actions,
                 user_input=state.instructions.text, evidence=state.tool_evidence,
             ),
             failure_reason=decision.reason_code,

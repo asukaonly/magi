@@ -9,6 +9,7 @@ from magi.control.run_plan import FINAL_RESPONSE_EVIDENCE_REF, USER_INPUT_EVIDEN
 
 from .action_receipts import action_coverage
 from .evidence import ToolExecutionEvidence
+from .instructions import RunInstructions
 
 
 _GOVERNANCE = frozenset({
@@ -44,4 +45,4 @@ class PlanEvidence:
         }
         if not refs or not set(refs).issubset(available | self.text_refs):
             return False
-        return not action_coverage(content, list(self.tools), refs=refs).missing
+        return not action_coverage(RunInstructions(content), list(self.tools), refs=refs).missing

@@ -6,6 +6,7 @@ from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.agent.execution.contracts import CompletionOutcome
 from magi.agent.execution.evidence import ToolExecutionEvidence
+from magi.agent.execution.instructions import RunInstructions
 from magi.control.run_plan import apply_plan_mutation
 
 
@@ -489,8 +490,8 @@ def test_plan_completion_rejects_failed_and_governance_only_evidence() -> None:
     assert decision.reason_code == "todo_evidence_missing"
 
 
-@pytest.mark.parametrize("reference,text_argument", [("user_input", "user_input"), ("final_response", "final_response")])
-def test_text_plan_can_reference_actual_current_input_or_answer(reference, text_argument):
+@pytest.mark.parametrize("reference", ["user_input", "final_response"])
+def test_text_plan_can_reference_actual_current_input_or_answer(reference):
     plan = apply_plan_mutation(
         None, session_id="session-1", run_id="run-1", plan_id=None,
         expected_version=0, required=True, status=None,
@@ -499,13 +500,21 @@ def test_text_plan_can_reference_actual_current_input_or_answer(reference, text_
     gate = CompletionGate()
     arguments = dict(policy=CompletionPolicy(), repair_iterations=0, run_plan=plan)
     assert gate.evaluate(**arguments, evidence=[]).reason_code == "todo_evidence_missing"
-    accepted = gate.evaluate(**arguments, evidence=[], **{text_argument: "A text deliverable grounded in this run."})
+
+    def evaluate(text, evidence):
+        return gate.evaluate(
+            **arguments, evidence=evidence,
+            instructions=RunInstructions(text if reference == "user_input" else ""),
+            final_response=text if reference == "final_response" else "",
+        )
+
+    accepted = evaluate("A text deliverable grounded in this run.", [])
     assert accepted.outcome is CompletionOutcome.COMPLETE
     assert accepted.evidence_refs[-1].evidence_id == reference
     assert accepted.evidence_refs[-1].payload_digest
-    assert gate.evaluate(
-        **arguments, evidence=[_write("a.py")], **{text_argument: "I wrote the file."}
-    ).reason_code == "validation_required"
+    assert evaluate("I wrote the file.", [_write("a.py")]).reason_code == "validation_required"
+    if reference == "final_response":
+        assert evaluate("I wrote the file.", []).reason_code == "missing_action_receipt"
 
 
 def _shell_job(tool="bash", *, job_id="job-1", status="running", background=False, action=None, code=None, risk="mutating"):

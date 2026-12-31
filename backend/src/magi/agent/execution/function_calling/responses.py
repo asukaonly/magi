@@ -9,8 +9,7 @@ from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
-from ..action_receipts import action_coverage, receipt_gap
-from ..contracts import CompletionDecision
+from ..action_receipts import ActionCoverage
 from ..evidence import EffectCounts, ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -72,13 +71,12 @@ def terminal_step_outcome(
 
 
 def exhausted_task_outcome(
-    *, user_input: str, evidence: list[ToolExecutionEvidence], iteration: int,
+    *, user_input: str, coverage: ActionCoverage, evidence: list[ToolExecutionEvidence], iteration: int,
     failures: list[dict[str, Any]],
 ) -> ExecutionOutcome:
     """Preserve settled work without sending a prompt or copying a tool payload."""
     language = get_current_language(default="") or catalog_reply_locale(user_input)
     effects = EffectCounts.collect(evidence)
-    coverage = action_coverage(user_input, evidence)
     reads = sum(item.success and item.effect_class == "read_only" for item in evidence)
     lines: list[str] = []
     if coverage.verified:
@@ -113,32 +111,30 @@ def committed_failure_message(user_input: str, evidence: list[ToolExecutionEvide
 
 
 def blocked_outcome_message(
-    decision: CompletionDecision, content: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
+    reason_code: str, *, coverage: ActionCoverage, user_input: str, evidence: list[ToolExecutionEvidence],
 ) -> str:
     """Never append an unsupported claim as a partial result, even on other failures."""
-    if decision.reason_code == "failed_after_commit":
+    if reason_code == "failed_after_commit":
         return committed_failure_message(user_input, evidence)
-    if decision.reason_code in {"uncertain_effect", "unverified_effect"}:
+    if reason_code in {"uncertain_effect", "unverified_effect"}:
         return unconfirmed_message(user_input, key="uncertain")
-    if decision.reason_code in {"missing_action_receipt", "insufficient_read_scope"}:
-        gap = receipt_gap(user_input, content, evidence)
-        if gap == "partial":
-            return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
-        return unconfirmed_message(user_input, key=gap or "unconfirmed")
-    if decision.reason_code == "plan_governance_unavailable":
+    if reason_code in {"missing_action_receipt", "insufficient_read_scope"}:
+        if coverage.gap == "partial":
+            return coverage.partial_message(user_input)
+        return unconfirmed_message(user_input, key=coverage.gap or "unconfirmed")
+    if reason_code == "plan_governance_unavailable":
         return unconfirmed_message(user_input, key="plan_unavailable")
-    if decision.reason_code == "shell_job_pending":
+    if reason_code == "shell_job_pending":
         return unconfirmed_message(user_input, key="command_pending")
-    if decision.reason_code in {"plan_cancelled", "plan_blocked", "required_plan_incomplete", "todo_evidence_missing"}:
+    if reason_code in {"plan_cancelled", "plan_blocked", "required_plan_incomplete", "todo_evidence_missing"}:
         key = "plan_incomplete"
-    elif decision.reason_code in {
+    elif reason_code in {
         "validation_required", "validation_failed", "validation_inconclusive",
     }:
         key = "validation_incomplete"
     else:
         key = "unconfirmed"
     reason = unconfirmed_message(user_input, key=key)
-    coverage = action_coverage(user_input, evidence)
     if coverage.verified:
         return f"{coverage.partial_message(user_input)}\n{reason}"
     return reason

@@ -15,9 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import AsyncIterator, Iterable, Protocol
 
-from magi.control.actions.assertions import requires_claim_review
+from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.function_calling.responses import unconfirmed_message
-from magi.agent.execution.action_receipts import receipt_gap
+from magi.agent.execution.action_receipts import action_coverage
 from magi.utils.model_context_messages import (
     build_runtime_world_state_message,
     build_working_context_message,
@@ -77,20 +77,20 @@ async def run_preview(
     wire_messages.append({"role": message.role, "content": message.content})
 
     # Do not release a partial success claim before the entire reply is available.
-    guarded = requires_claim_review(message.content)
+    instructions = RunInstructions(message.content)
     pending: list[str] = []
     async for chunk in invoke_llm(
         system_prompt=system_prompt,
         messages=wire_messages,
         model=mode.core_model,
     ):
-        if guarded:
+        if instructions.hold_answer:
             pending.append(chunk)
         else:
             yield chunk
     if pending:
         reply = "".join(pending)
-        gap = receipt_gap(message.content, reply, [])
+        gap = action_coverage(instructions, [], reply=reply).gap
         if gap:
             yield unconfirmed_message(
                 message.content, key="history" if gap == "history" else "preview", locale=mode.receipt_locale,

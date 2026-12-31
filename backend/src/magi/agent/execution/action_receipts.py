@@ -10,12 +10,12 @@ from pathlib import Path
 
 from magi.control.actions.assertions import review_assertions, unsupported_read_claim
 from magi.control.actions.goals import ActionGoal
-from magi.control.actions.requirements import requested_actions
 from magi.i18n import catalog_reply_locale, get_current_language, t
 from magi_plugin_sdk.workspace_paths import resolve_path_from_workspace
 
 from .action_binding import ActionReceipt
 from .evidence import ToolExecutionEvidence
+from .instructions import RunInstructions
 
 
 def _file_matches(target: str, receipt: ActionReceipt, *, display: bool) -> bool:
@@ -179,6 +179,18 @@ class ActionCheck:
 class ActionCoverage:
     checks: tuple[ActionCheck, ...]
     disputed_details: bool = False
+    limitation: bool = False
+    read_scope: str | None = None
+
+    @property
+    def gap(self) -> str | None:
+        if self.read_scope:
+            return self.read_scope
+        if self.limitation or not (self.missing or self.disputed_details):
+            return None
+        if self.verified:
+            return "partial"
+        return "file" if all(goal.kind == "file" for goal in self.missing) else "unconfirmed"
 
     @property
     def verified(self) -> tuple[ActionGoal, ...]:
@@ -210,14 +222,15 @@ class ActionCoverage:
 
 
 def action_coverage(
-    user_input: str, evidence: list[ToolExecutionEvidence], *, reply: str = "",
+    instructions: RunInstructions, evidence: list[ToolExecutionEvidence], *, reply: str = "",
     refs: tuple[str, ...] | None = None,
 ) -> ActionCoverage:
     """Check every requested target against settled, non-superseded evidence."""
-    goals = requested_actions(user_input)
-    review = review_assertions(user_input, reply, goals)
+    goals = instructions.actions.required
+    scope = unsupported_read_claim(instructions.text, reply, tasks_only=_only_empty_tasks(evidence)) if reply else None
+    review = review_assertions(instructions.text, reply, goals)
     if not (goals or review.claims):
-        return ActionCoverage(())
+        return ActionCoverage((), read_scope=scope)
     available = _current(evidence, refs)
     # A later time query cannot move the reference point of an earlier registration.
     clocks: dict[str, tuple[float, str]] = {}
@@ -242,9 +255,9 @@ def action_coverage(
     ]
     if review.limitation:
         if not review.denial or not any(check.evidence_id and check.goal.kind != "file" for check in checks):
-            return ActionCoverage(())
+            return ActionCoverage(tuple(checks), limitation=True, read_scope=scope)
         # Avoid denying an already verified mutation or inviting a duplicate.
-        return ActionCoverage(tuple(checks), disputed_details=True)
+        return ActionCoverage(tuple(checks), disputed_details=True, read_scope=scope)
     # Check the answer independently. A claim about an already requested
     # action must cite one of the receipts that actually proved that request.
     by_kind = {g.kind for g in goals}
@@ -263,20 +276,7 @@ def action_coverage(
             checks.append(ActionCheck(ActionGoal(claim.kind), None))
         else:
             disputed = True
-    return ActionCoverage(tuple(checks), disputed_details=disputed)
-
-
-def receipt_gap(user_input: str, response: str, evidence: list[ToolExecutionEvidence]) -> str | None:
-    """Select an evidence-bounded reply before committing a proposed final."""
-    scope = unsupported_read_claim(user_input, response, tasks_only=_only_empty_tasks(evidence))
-    if scope:
-        return scope
-    coverage = action_coverage(user_input, evidence, reply=response)
-    if not coverage.missing and not coverage.disputed_details:
-        return None
-    if coverage.verified:
-        return "partial"
-    return "file" if all(goal.kind == "file" for goal in coverage.missing) else "unconfirmed"
+    return ActionCoverage(tuple(checks), disputed_details=disputed, read_scope=scope)
 
 
 def _only_empty_tasks(evidence: list[ToolExecutionEvidence]) -> bool:

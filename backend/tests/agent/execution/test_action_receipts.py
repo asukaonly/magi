@@ -11,9 +11,8 @@ import pytest
 
 from magi.agent.execution.instructions import RunInstructions
 from magi.agent.execution.action_binding import bind_actions
-from magi.control.actions.assertions import requires_claim_review
 from magi.control.actions.requirements import requested_actions
-from magi.agent.execution.action_receipts import receipt_gap
+from magi.agent.execution.action_receipts import action_coverage
 from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.agent.execution.evidence import ToolExecutionEvidence
@@ -39,6 +38,10 @@ SCHEDULE = {
 }
 
 
+def receipt_gap(query: str, reply: str, evidence: list[ToolExecutionEvidence]) -> str | None:
+    return action_coverage(RunInstructions(query), evidence, reply=reply).gap
+
+
 def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", args=None, workspace="/work", **result):
     if tool == "personal_task_update":
         item = result.get("item") or ITEM
@@ -59,7 +62,8 @@ def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", a
 
 def _check(*evidence):
     return CompletionGate().evaluate(
-        policy=CompletionPolicy(), evidence=list(evidence), repair_iterations=0, user_input=ASK, final_response=CLAIM
+        policy=CompletionPolicy(), evidence=list(evidence), repair_iterations=0,
+        instructions=RunInstructions(ASK), final_response=CLAIM,
     )
 
 
@@ -156,7 +160,7 @@ EMPTY = _receipt("personal_task_query", effect="read_only", items=[], total=0)
     ("帮我把接机安排加进日历。", "加好了，后天两点接机。", [], "没拿到"),
 ])
 async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal, evidence, expected):
-    assert requires_claim_review(question)
+    assert RunInstructions(question).hold_answer
     request = AgentRunRequest(turn=UserTurnInput(text=question), selected_tools=[], user_id="owner",
                               system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
     state = FunctionCallingStepState(instructions=RunInstructions(question), messages=[], effective_system_prompt="system", tools=[], tool_evidence=evidence)
@@ -192,7 +196,7 @@ async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal,
 ])
 def test_evidence_scope_allows_bounded_statements(question, proposal, evidence):
     assert CompletionGate().evaluate(
-        policy=CompletionPolicy(), evidence=evidence, user_input=question, final_response=proposal, repair_iterations=0,
+        policy=CompletionPolicy(), evidence=evidence, instructions=RunInstructions(question), final_response=proposal, repair_iterations=0,
     ).complete
 
 
@@ -233,7 +237,7 @@ COPY_REQUEST = "好了，给我一句能发给客户的话吧，别把锅甩给�
 ])
 def test_copy_for_the_user_to_send_has_no_delivery_obligation(request_text, proposal):
     assert requested_actions(request_text) == ()
-    assert requires_claim_review(request_text)
+    assert RunInstructions(request_text).hold_answer
     assert receipt_gap(request_text, proposal, []) is None
 
 
@@ -245,7 +249,7 @@ def test_copy_for_the_user_to_send_has_no_delivery_obligation(request_text, prop
     ("Draft an email to Bob", "I sent it to Bob."),
 ])
 def test_unverified_delivery_claim_requires_proof_even_for_a_draft(request_text, proposal):
-    assert requires_claim_review(request_text)
+    assert RunInstructions(request_text).hold_answer
     assert receipt_gap(request_text, proposal, []) == "unconfirmed"
 
 
@@ -393,9 +397,12 @@ def test_partial_message_never_echoes_invented_success_or_drops_completed_work(c
     query = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。再帮我发条消息给小王。"
     rows = [_receipt(item=ITEM)]
     decision = CompletionGate().evaluate(policy=CompletionPolicy(), evidence=rows, repair_iterations=0,
-                                         user_input=query, final_response=claim)
+                                         instructions=RunInstructions(query), final_response=claim)
     assert decision.reason_code == "missing_action_receipt"
-    message = blocked_outcome_message(decision, claim, user_input=query, evidence=rows)
+    assert decision.actions is not None
+    assert "小王" not in str(decision.to_dict()) and "小王" not in repr(decision)
+    assert "actions" not in decision.to_dict()
+    message = blocked_outcome_message(decision.reason_code, coverage=decision.actions, user_input=query, evidence=rows)
     assert "已核实 设置提醒" in message and "还没核实 发送消息 小王" in message and claim not in message
 
 
@@ -440,7 +447,8 @@ def test_effect_without_a_trusted_outcome_cannot_echo_a_success_claim(uncertain)
         error_code="TOOL_EFFECT_UNCERTAIN" if uncertain else None,
     )]
     decision = CompletionGate().evaluate(policy=CompletionPolicy(), evidence=evidence, repair_iterations=0)
-    text = blocked_outcome_message(decision, "All done!", user_input="Submit the report", evidence=evidence)
+    coverage = action_coverage(RunInstructions("Submit the report"), evidence)
+    text = blocked_outcome_message(decision.reason_code, coverage=coverage, user_input="Submit the report", evidence=evidence)
     assert "All done" not in text and "retrying" in text
 
 
@@ -453,7 +461,6 @@ def test_corrected_time_preserves_the_requested_day_and_independent_action():
 
 @pytest.mark.asyncio
 async def test_full_file_claim_requires_every_displayed_range_from_one_revision(tmp_path):
-    from magi.agent.execution.action_receipts import action_coverage
     from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
     from magi.agent.execution.function_calling.types import ToolCallResult
     from magi.tools.builtin.file_read_tool import FileReadTool
@@ -481,30 +488,29 @@ async def test_full_file_claim_requires_every_displayed_range_from_one_revision(
         return ToolExecutionEvidence.from_dict(item.to_dict())
 
     first = await read(0)
-    assert action_coverage(question, [first]).missing
+    assert action_coverage(RunInstructions(question), [first]).missing
     pages = [first]
     while not pages[-1].action_receipts[0].complete:
         assert len(pages) < 20
         pages.append(await read(pages[-1].action_receipts[0].range_end))
     assert len(pages) >= 3
-    assert action_coverage(question, pages[-1:]).missing
-    assert action_coverage(question, [pages[0], *pages[2:]]).missing
-    assert action_coverage(question, pages, refs=(pages[-1].tool_call_id,)).missing
-    assert action_coverage(question, pages, refs=tuple(page.evidence_id for page in pages)).verified
-    assert action_coverage(question, list(reversed(pages))).verified
+    assert action_coverage(RunInstructions(question), pages[-1:]).missing
+    assert action_coverage(RunInstructions(question), [pages[0], *pages[2:]]).missing
+    assert action_coverage(RunInstructions(question), pages, refs=(pages[-1].tool_call_id,)).missing
+    assert action_coverage(RunInstructions(question), pages, refs=tuple(page.evidence_id for page in pages)).verified
+    assert action_coverage(RunInstructions(question), list(reversed(pages))).verified
     path.write_bytes(b"y" * path.stat().st_size)
-    assert action_coverage(question, [*pages[:-1], await read(pages[-1].action_receipts[0].offset)]).missing
+    assert action_coverage(RunInstructions(question), [*pages[:-1], await read(pages[-1].action_receipts[0].offset)]).missing
 
 
 def test_extraction_limit_cannot_count_as_a_full_attachment_read():
-    from magi.agent.execution.action_receipts import action_coverage
 
     receipt = _receipt(
         "read_chat_attachment", effect="read_only", args={"attachment_id": "a"},
         attachment={"attachment_id": "a", "original_name": "A.txt"}, content_kind="text",
         version="rev", offset=0, total_chars=2, text="你好", source_truncated=True, is_complete=True,
     )
-    assert action_coverage("请读取整个文件 A.txt 的全文", [receipt]).missing
+    assert action_coverage(RunInstructions("请读取整个文件 A.txt 的全文"), [receipt]).missing
 
 @pytest.mark.parametrize("uncertain", [False, True])
 def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncertain):
@@ -516,7 +522,8 @@ def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncert
     records = [replace(_receipt(item=ITEM, private="private diagnostic"), effect_state=ToolEffectState.SUCCEEDED)]
     if uncertain:
         records.append(replace(_receipt("send_message", ok=False), effect_state=ToolEffectState.UNCERTAIN))
-    outcome = exhausted_task_outcome(user_input=query, evidence=records, iteration=3, failures=[])
+    coverage = action_coverage(RunInstructions(query), records)
+    outcome = exhausted_task_outcome(user_input=query, coverage=coverage, evidence=records, iteration=3, failures=[])
     assert outcome.effects.applied == 1
     assert outcome.effects.uncertain == int(uncertain)
     assert outcome.delivery_status == ("uncertain" if uncertain else "partial")
@@ -528,13 +535,12 @@ def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncert
 
 @pytest.mark.parametrize("reason", ["required_plan_incomplete", "todo_evidence_missing", "plan_cancelled", "plan_blocked"])
 def test_rejected_proposal_only_preserves_confirmed_targets(reason: str) -> None:
-    from magi.agent.execution.contracts import CompletionDecision, CompletionOutcome
     from magi.agent.execution.function_calling.responses import blocked_outcome_message
 
     question = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。"
     evidence = [_receipt(item=ITEM)]
-    decision = CompletionDecision(outcome=CompletionOutcome.BLOCKED, reason_code=reason)
-    text = blocked_outcome_message(decision, "任务全部完成", user_input=question, evidence=evidence)
+    coverage = action_coverage(RunInstructions(question), evidence)
+    text = blocked_outcome_message(reason, coverage=coverage, user_input=question, evidence=evidence)
 
     assert "任务全部完成" not in text
     assert "已核实 设置提醒" in text
@@ -550,7 +556,7 @@ def test_rejected_proposal_only_preserves_confirmed_targets(reason: str) -> None
 ])
 def test_direct_file_requests_require_every_named_target(query):
     assert [goal.target for goal in requested_actions(query)] == ["west.txt", "east.txt"]
-    assert requires_claim_review(query)
+    assert RunInstructions(query).hold_answer
     assert receipt_gap(query, "A/B", []) == "file"
     assert receipt_gap(query, "A/B", [_read("/work/east.txt")]) == "partial"
     assert not receipt_gap(query, "A/B", [_read("/work/east.txt"), _read("/work/west.txt")])
@@ -646,32 +652,30 @@ def _delivery(body, key, *, remote=None, ok=True):
 
 
 def test_distinct_deliveries_are_events_and_each_goal_has_its_own_proof():
-    from magi.agent.execution.action_receipts import action_coverage
 
     first, second = _delivery("甲", "first"), _delivery("乙", "second")
     question = "发给小王“甲”。再发给小王“乙”。"
     evidence = [ToolExecutionEvidence.from_dict(e.to_dict()) for e in (second, first)]
     assert not receipt_gap(question, "两条消息都发给小王了。", evidence)
-    coverage = action_coverage(question, evidence)
+    coverage = action_coverage(RunInstructions(question), evidence)
     assert [r.evidence_id for r in coverage.checks] == [first.evidence_id, second.evidence_id]
-    assert action_coverage(question, evidence, refs=(first.evidence_id,)).missing
+    assert action_coverage(RunInstructions(question), evidence, refs=(first.evidence_id,)).missing
     for other in (
         first, _delivery("乙", "first"), _delivery("乙", "second", remote="remote-first"),
         _delivery("乙", "second", ok=False),
     ):
-        partial = action_coverage(question, [first, other])
+        partial = action_coverage(RunInstructions(question), [first, other])
         assert len(partial.missing) == len(partial.verified) == 1
         text = partial.partial_message(question)
         assert "(#1)" in text and "(#2)" in text and "甲" not in text and "乙" not in text
 
 
 def test_general_message_and_specific_message_cannot_compete_for_the_same_receipt():
-    from magi.agent.execution.action_receipts import action_coverage
 
     first, second = _delivery("甲", "one"), _delivery("乙", "two")
     question = "给小王发条消息。再发给小王“甲”。"
-    assert not action_coverage(question, [first, second]).missing
-    assert action_coverage(question, [first]).missing
+    assert not action_coverage(RunInstructions(question), [first, second]).missing
+    assert action_coverage(RunInstructions(question), [first]).missing
 
 
 @pytest.mark.parametrize(("question", "claim", "accepted"), [
@@ -690,7 +694,7 @@ def test_general_message_and_specific_message_cannot_compete_for_the_same_receip
     ("明天提醒我给外婆打电话。", "已安排，后天上午十点。", False),
 ])
 def test_calendar_and_literal_title_are_independent_in_both_directions(question, claim, accepted):
-    assert requires_claim_review(question)
+    assert RunInstructions(question).hold_answer
     assert (receipt_gap(question, claim, [_receipt(item=ITEM)]) is None) is accepted
 
 
@@ -770,7 +774,6 @@ def test_dispatch_scope_survives_checkpoint_and_cannot_be_lent_to_a_revision():
     'Send 小王 a message "甲" and send 小王 a message "乙".',
 ])
 def test_distinct_deliveries_survive_clause_joining(query):
-    from magi.agent.execution.action_receipts import action_coverage
 
     targets = requested_actions(query)
     assert [g.target for g in targets] == ["小王", "小王"]
@@ -778,7 +781,7 @@ def test_distinct_deliveries_survive_clause_joining(query):
     first, second = _delivery("甲", "one"), _delivery("乙", "two")
     assert receipt_gap(query, "小王收到了。", [first]) == "partial"
     assert not receipt_gap(query, "两条消息都发给小王了。", [second, first])
-    assert not action_coverage(query, [first, second]).missing
+    assert not action_coverage(RunInstructions(query), [first, second]).missing
 
 
 def test_message_body_cannot_add_a_destination_request_or_withdrawal():

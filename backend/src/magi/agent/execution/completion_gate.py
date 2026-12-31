@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .action_receipts import receipt_gap
+from .action_receipts import action_coverage
+from .instructions import RunInstructions
 from .completion_policy import CompletionPolicy
 from .plan_evidence import PlanEvidence
 from .contracts import CompletionDecision, CompletionOutcome, EvidenceRef
@@ -29,6 +30,9 @@ from magi.control.run_plan import (
 )
 
 
+_EMPTY = RunInstructions("")
+
+
 class CompletionGate:
     """Decide whether a proposed final response is supported by run evidence."""
 
@@ -39,12 +43,12 @@ class CompletionGate:
         evidence: list[ToolExecutionEvidence],
         repair_iterations: int,
         run_plan: RunPlan | None = None,
-        user_input: str = "",
+        instructions: RunInstructions = _EMPTY,
         final_response: str = "",
         allow_repair: bool = True,
     ) -> CompletionDecision:
         decision = self._evaluate_evidence(
-            evidence=evidence, run_plan=run_plan, user_input=user_input, final_response=final_response,
+            evidence=evidence, run_plan=run_plan, instructions=instructions, final_response=final_response,
         )
         if decision.repairable and (not allow_repair or repair_iterations >= policy.max_repair_iterations):
             return replace(decision, outcome=CompletionOutcome.REPAIR_EXHAUSTED, reasoning_helpful=False)
@@ -55,13 +59,13 @@ class CompletionGate:
         *,
         evidence: list[ToolExecutionEvidence],
         run_plan: RunPlan | None,
-        user_input: str,
+        instructions: RunInstructions,
         final_response: str,
     ) -> CompletionDecision:
         text_refs = tuple(
             text_evidence_ref(reference, text)
             for reference, text in (
-                (USER_INPUT_EVIDENCE_REF, user_input),
+                (USER_INPUT_EVIDENCE_REF, instructions.text),
                 (FINAL_RESPONSE_EVIDENCE_REF, final_response),
             ) if text.strip()
         )
@@ -183,11 +187,12 @@ class CompletionGate:
                 evidence_refs=refs,
             )
 
-        gap = receipt_gap(user_input, final_response, evidence)
-        if gap:
+        actions = action_coverage(instructions, evidence, reply=final_response)
+        if gap := actions.gap:
             read_scope = gap in {"tasks_only", "history"}
             return CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
+                actions=actions,
                 reason_code="insufficient_read_scope" if read_scope else "missing_action_receipt",
                 observations=(
                     "The available record scope does not support this conclusion."
@@ -198,6 +203,7 @@ class CompletionGate:
 
         return CompletionDecision(
             outcome=CompletionOutcome.COMPLETE,
+            actions=actions,
             reason_code="evidence_satisfied",
             evidence_refs=refs,
         )

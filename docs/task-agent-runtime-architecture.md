@@ -1494,6 +1494,12 @@ can return a bounded account of verified and outstanding targets. The gate
 never repeats a write to obtain proof. A pending registration can prove the
 task was saved without proving its reminder was scheduled.
 
+Derive required actions once per immutable instruction revision. The final
+answer check, bounded reply and delivery status share one in-memory receipt
+assessment. A truthful limitation can be shown while its action remains
+unfulfilled. The assessment and its private targets never enter decision
+events or checkpoints.
+
 The language boundary recognizes common explicit Chinese and English requests,
 including compound requests. A direct file request binds the same literal
 path syntax used for receipt matching, including quoted names. Resolve named
