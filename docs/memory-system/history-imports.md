@@ -20,6 +20,13 @@ same [source write](../../backend/src/magi/memory/history_imports/store.py)
 inside the job transaction. Every submitted key must match the persisted
 source facts before job membership can be committed.
 
+Month-aware importers declare the IANA timezone that defines their stable
+session boundaries. Optional inclusive start and end months are passed to the
+parser before preview persistence. Host workers reject any undated or out-of-range
+result in a bounded import. The scope and zone enter the job fingerprint while
+individual record identity remains independent of that filter. This lets a user
+return to one archive for a different set of months without duplicating events.
+
 After a platform session has been confirmed into L1, its imported stable-message
 sequence is append-only. The host rejects an incremental archive that changes the
 existing message-key prefix and requires replacement through delete plus complete

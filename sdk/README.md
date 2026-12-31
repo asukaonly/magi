@@ -1,6 +1,6 @@
 # magi-plugin-sdk
 
-Magi's standalone Python SDK, version **0.2.12**, protocol **2**. External plugins
+Magi's standalone Python SDK, version **0.2.13**, protocol **2**. External plugins
 use `magi_plugin_sdk` for host and worker contracts. Relational storage providers
 can also import `magi_chat_storage`, which ships shared chat persistence workflows
 as a separate distribution. Both packages run without the Magi backend.
@@ -12,6 +12,12 @@ session and delivery. Tool authors declare effects in `ToolSchema`. Source
 ingestion uses `prepare_ingestion_metadata`. Plugins using these contracts
 must declare `min_sdk_version = "0.2.12"`. Relational chat providers use
 `magi-chat-storage` version 0.1.2 with this SDK.
+
+History parsers supporting inclusive month bounds declare `min_sdk_version = "0.2.13"`
+and `HistoryImporterSpec.month_timezone`. See `MonthRangeHistoryImporter` for
+the optional parse arguments. Return only the selected months and raise
+`HistoryImportEmptyError` for empty selections or `HistoryImportLimitError`
+when a complete preview exceeds the record or text budget.
 
 ## Package and connection
 

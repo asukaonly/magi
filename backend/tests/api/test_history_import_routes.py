@@ -33,6 +33,7 @@ async def test_importer_list_preserves_localized_metadata(
             accepted_extensions=["zip"],
             format_version="1",
             participant_identity_scope="export",
+            month_timezone="Asia/Shanghai",
         ),
     )
     service = SimpleNamespace(list_importers=lambda: [importer], connection_display_name=lambda connection_id: "Personal archive")
@@ -47,6 +48,7 @@ async def test_importer_list_preserves_localized_metadata(
     assert result[0].display_name_i18n == {"zh-CN": "账户历史"}
     assert result[0].description_i18n == {"zh-CN": "导入官方导出文件。"}
     assert result[0].participant_identity_scope == "export"
+    assert result[0].month_timezone == "Asia/Shanghai"
 
 
 def test_warning_summary_never_exposes_raw_warning_details() -> None:
@@ -175,10 +177,18 @@ def test_public_preview_route_requires_and_forwards_connection_id(monkeypatch) -
         missing = client.post(path, json={"paths": ["/tmp/export.zip"]})
         assert missing.status_code == 422
         preview.assert_not_called()
-        response = client.post(path, json={"connection_id": "second-account", "resource_ids": ["uploaded-export"]})
+        response = client.post(path, json={
+            "connection_id": "second-account",
+            "resource_ids": ["uploaded-export"],
+            "start_month": "2025-01",
+            "end_month": "2025-06",
+        })
         assert response.status_code == 400
         assert response.json()["detail"] == "selected-connection"
-        preview.assert_awaited_once_with(plugin_id="platform-history", importer_id="account-export", connection_id="second-account", paths=["/tmp/export.zip"])
+        preview.assert_awaited_once_with(
+            plugin_id="platform-history", importer_id="account-export", connection_id="second-account",
+            paths=["/tmp/export.zip"], start_month="2025-01", end_month="2025-06",
+        )
 
 
 def test_public_preview_discard_never_falls_back_to_deleting_an_import(monkeypatch) -> None:

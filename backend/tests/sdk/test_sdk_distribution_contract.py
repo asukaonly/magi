@@ -20,7 +20,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SDK_DISTRIBUTION_NAME = "magi-plugin-sdk"
-SDK_PLUGIN_CONTRACT_VERSION = Version("0.2.12")
+SDK_PLUGIN_CONTRACT_VERSION = Version("0.2.13")
 CHAT_WORKFLOWS_VERSION = Version("0.1.2")
 
 

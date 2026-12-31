@@ -380,6 +380,8 @@ export interface components {
             export_help_url: string | null;
             /** Importer Id */
             importer_id: string;
+            /** Month Timezone */
+            month_timezone: string | null;
             /**
              * Participant Identity Scope
              * @enum {string}

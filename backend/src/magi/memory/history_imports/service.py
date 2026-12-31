@@ -138,12 +138,16 @@ class HistoryImportService:
         importer_id: str,
         connection_id: str,
         paths: list[str],
+        start_month: str | None = None,
+        end_month: str | None = None,
     ) -> HistoryImportJob:
         return await self.previews.preview_importer_paths(
             plugin_id=plugin_id,
             importer_id=importer_id,
             connection_id=connection_id,
             paths=paths,
+            start_month=start_month,
+            end_month=end_month,
         )
 
     async def get_job(self, job_id: str) -> HistoryImportJob:

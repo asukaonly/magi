@@ -1272,7 +1272,7 @@ return errors === 0;
 validate62.evaluated = {"props":{"added_source_count":true,"duplicate_source_count":true,"job":true},"dynamicProps":false,"dynamicItems":false};
 
 export const validateHistoryImporterResponse = validate64;
-const schema26 = {"properties":{"accepted_extensions":{"items":{"type":"string"},"title":"Accepted Extensions","type":"array"},"connection_display_name":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Display Name"},"connection_id":{"title":"Connection Id","type":"string"},"description":{"title":"Description","type":"string"},"description_i18n":{"additionalProperties":{"type":"string"},"title":"Description I18N","type":"object"},"display_name":{"title":"Display Name","type":"string"},"display_name_i18n":{"additionalProperties":{"type":"string"},"title":"Display Name I18N","type":"object"},"export_help_url":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Export Help Url"},"importer_id":{"title":"Importer Id","type":"string"},"participant_identity_scope":{"enum":["source","export"],"title":"Participant Identity Scope","type":"string"},"plugin_id":{"title":"Plugin Id","type":"string"}},"required":["connection_display_name","connection_id","plugin_id","importer_id","display_name","display_name_i18n","description","description_i18n","accepted_extensions","participant_identity_scope","export_help_url"],"title":"HistoryImporterResponse","type":"object"};
+const schema26 = {"properties":{"accepted_extensions":{"items":{"type":"string"},"title":"Accepted Extensions","type":"array"},"connection_display_name":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Display Name"},"connection_id":{"title":"Connection Id","type":"string"},"description":{"title":"Description","type":"string"},"description_i18n":{"additionalProperties":{"type":"string"},"title":"Description I18N","type":"object"},"display_name":{"title":"Display Name","type":"string"},"display_name_i18n":{"additionalProperties":{"type":"string"},"title":"Display Name I18N","type":"object"},"export_help_url":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Export Help Url"},"importer_id":{"title":"Importer Id","type":"string"},"month_timezone":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Month Timezone"},"participant_identity_scope":{"enum":["source","export"],"title":"Participant Identity Scope","type":"string"},"plugin_id":{"title":"Plugin Id","type":"string"}},"required":["connection_display_name","connection_id","plugin_id","importer_id","display_name","display_name_i18n","description","description_i18n","accepted_extensions","participant_identity_scope","export_help_url","month_timezone"],"title":"HistoryImporterResponse","type":"object"};
 
 function validate64(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -1287,7 +1287,7 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((data.connection_display_name === undefined) && (missing0 = "connection_display_name")) || ((data.connection_id === undefined) && (missing0 = "connection_id"))) || ((data.plugin_id === undefined) && (missing0 = "plugin_id"))) || ((data.importer_id === undefined) && (missing0 = "importer_id"))) || ((data.display_name === undefined) && (missing0 = "display_name"))) || ((data.display_name_i18n === undefined) && (missing0 = "display_name_i18n"))) || ((data.description === undefined) && (missing0 = "description"))) || ((data.description_i18n === undefined) && (missing0 = "description_i18n"))) || ((data.accepted_extensions === undefined) && (missing0 = "accepted_extensions"))) || ((data.participant_identity_scope === undefined) && (missing0 = "participant_identity_scope"))) || ((data.export_help_url === undefined) && (missing0 = "export_help_url"))){
+if(((((((((((((data.connection_display_name === undefined) && (missing0 = "connection_display_name")) || ((data.connection_id === undefined) && (missing0 = "connection_id"))) || ((data.plugin_id === undefined) && (missing0 = "plugin_id"))) || ((data.importer_id === undefined) && (missing0 = "importer_id"))) || ((data.display_name === undefined) && (missing0 = "display_name"))) || ((data.display_name_i18n === undefined) && (missing0 = "display_name_i18n"))) || ((data.description === undefined) && (missing0 = "description"))) || ((data.description_i18n === undefined) && (missing0 = "description_i18n"))) || ((data.accepted_extensions === undefined) && (missing0 = "accepted_extensions"))) || ((data.participant_identity_scope === undefined) && (missing0 = "participant_identity_scope"))) || ((data.export_help_url === undefined) && (missing0 = "export_help_url"))) || ((data.month_timezone === undefined) && (missing0 = "month_timezone"))){
 validate64.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -1546,16 +1546,59 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.participant_identity_scope !== undefined){
-let data12 = data.participant_identity_scope;
+if(data.month_timezone !== undefined){
+let data12 = data.month_timezone;
 const _errs35 = errors;
+const _errs36 = errors;
+let valid6 = false;
+const _errs37 = errors;
 if(typeof data12 !== "string"){
-validate64.errors = [{instancePath:instancePath+"/participant_identity_scope",schemaPath:"#/properties/participant_identity_scope/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+const err6 = {instancePath:instancePath+"/month_timezone",schemaPath:"#/properties/month_timezone/anyOf/0/type",keyword:"type",params:{type: "string"},message:"must be string"};
+if(vErrors === null){
+vErrors = [err6];
+}
+else {
+vErrors.push(err6);
+}
+errors++;
+}
+var _valid2 = _errs37 === errors;
+valid6 = valid6 || _valid2;
+const _errs39 = errors;
+if(data12 !== null){
+const err7 = {instancePath:instancePath+"/month_timezone",schemaPath:"#/properties/month_timezone/anyOf/1/type",keyword:"type",params:{type: "null"},message:"must be null"};
+if(vErrors === null){
+vErrors = [err7];
+}
+else {
+vErrors.push(err7);
+}
+errors++;
+}
+var _valid2 = _errs39 === errors;
+valid6 = valid6 || _valid2;
+if(!valid6){
+const err8 = {instancePath:instancePath+"/month_timezone",schemaPath:"#/properties/month_timezone/anyOf",keyword:"anyOf",params:{},message:"must match a schema in anyOf"};
+if(vErrors === null){
+vErrors = [err8];
+}
+else {
+vErrors.push(err8);
+}
+errors++;
+validate64.errors = vErrors;
 return false;
 }
-if(!((data12 === "source") || (data12 === "export"))){
-validate64.errors = [{instancePath:instancePath+"/participant_identity_scope",schemaPath:"#/properties/participant_identity_scope/enum",keyword:"enum",params:{allowedValues: schema26.properties.participant_identity_scope.enum},message:"must be equal to one of the allowed values"}];
-return false;
+else {
+errors = _errs36;
+if(vErrors !== null){
+if(_errs36){
+vErrors.length = _errs36;
+}
+else {
+vErrors = null;
+}
+}
 }
 var valid0 = _errs35 === errors;
 }
@@ -1563,16 +1606,34 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.participant_identity_scope !== undefined){
+let data13 = data.participant_identity_scope;
+const _errs41 = errors;
+if(typeof data13 !== "string"){
+validate64.errors = [{instancePath:instancePath+"/participant_identity_scope",schemaPath:"#/properties/participant_identity_scope/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data13 === "source") || (data13 === "export"))){
+validate64.errors = [{instancePath:instancePath+"/participant_identity_scope",schemaPath:"#/properties/participant_identity_scope/enum",keyword:"enum",params:{allowedValues: schema26.properties.participant_identity_scope.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs41 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.plugin_id !== undefined){
-const _errs37 = errors;
+const _errs43 = errors;
 if(typeof data.plugin_id !== "string"){
 validate64.errors = [{instancePath:instancePath+"/plugin_id",schemaPath:"#/properties/plugin_id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid0 = _errs37 === errors;
+var valid0 = _errs43 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -1594,7 +1655,7 @@ return false;
 validate64.errors = vErrors;
 return errors === 0;
 }
-validate64.evaluated = {"props":{"accepted_extensions":true,"connection_display_name":true,"connection_id":true,"description":true,"description_i18n":true,"display_name":true,"display_name_i18n":true,"export_help_url":true,"importer_id":true,"participant_identity_scope":true,"plugin_id":true},"dynamicProps":false,"dynamicItems":false};
+validate64.evaluated = {"props":{"accepted_extensions":true,"connection_display_name":true,"connection_id":true,"description":true,"description_i18n":true,"display_name":true,"display_name_i18n":true,"export_help_url":true,"importer_id":true,"month_timezone":true,"participant_identity_scope":true,"plugin_id":true},"dynamicProps":false,"dynamicItems":false};
 
 export const validateHistoryImportSourcePreviewResponse = validate65;
 const schema27 = {"properties":{"detected_kind":{"enum":["document","chat","mixed"],"title":"Detected Kind","type":"string"},"records":{"items":{"$ref":"#/components/schemas/HistoryImportRecordPreviewResponse"},"title":"Records","type":"array"},"source_id":{"title":"Source Id","type":"string"},"source_name":{"title":"Source Name","type":"string"},"truncated":{"title":"Truncated","type":"boolean"}},"required":["source_id","source_name","detected_kind","records","truncated"],"title":"HistoryImportSourcePreviewResponse","type":"object"};

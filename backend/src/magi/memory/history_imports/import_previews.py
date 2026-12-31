@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from magi_plugin_sdk.history_imports import HistoryImportEmptyError, HistoryImportLimitError
 from pydantic import ValidationError
 
 from ...core.logger import get_logger
@@ -41,6 +42,7 @@ from .import_validation import (
     _bounded_import_warnings,
     _run_history_importer_in_worker,
     _validate_importer_paths,
+    _validate_month_range,
     _validation_error_is_size_limit,
 )
 from .models import (
@@ -199,6 +201,8 @@ class HistoryImportPreviews:
         importer_id: str,
         connection_id: str,
         paths: list[str],
+        start_month: str | None = None,
+        end_month: str | None = None,
     ) -> HistoryImportJob:
         """Parse a declared platform export and persist a host-owned preview."""
 
@@ -210,6 +214,7 @@ class HistoryImportPreviews:
         registered = self._importer_registry.get(plugin_id, importer_id, connection_id=connection_id)
         if registered is None:
             raise HistoryImportValidationError("history_importer_not_available")
+        _validate_month_range(registered, start_month, end_month)
         resolved_paths = _validate_importer_paths(paths, registered)
         expected_epoch = int(self._memory.memory_operation_epoch())
         try:
@@ -217,12 +222,16 @@ class HistoryImportPreviews:
                 _platform_import_fingerprint,
                 registered,
                 resolved_paths,
+                start_month,
+                end_month,
             )
             parsed = await asyncio.wait_for(
                 self._invoke_history_importer(
                     registered,
                     resolved_paths,
                     lifecycle_generation=lifecycle_generation,
+                    start_month=start_month,
+                    end_month=end_month,
                 ),
                 timeout=IMPORTER_PARSE_TIMEOUT_SECONDS,
             )
@@ -230,7 +239,13 @@ class HistoryImportPreviews:
                 _platform_import_fingerprint,
                 registered,
                 resolved_paths,
+                start_month,
+                end_month,
             )
+        except HistoryImportLimitError as exc:
+            raise HistoryImportValidationError("history_importer_output_too_large") from exc
+        except HistoryImportEmptyError as exc:
+            raise HistoryImportValidationError("history_importer_no_sources") from exc
         except TimeoutError as exc:
             logger.warning(
                 "History importer parse timed out",
@@ -417,6 +432,8 @@ class HistoryImportPreviews:
         resolved_paths: list[Path],
         *,
         lifecycle_generation: int,
+        start_month: str | None,
+        end_month: str | None,
     ) -> Any:
         """Run one parser off-loop while retaining its slot until worker exit."""
 
@@ -433,6 +450,8 @@ class HistoryImportPreviews:
                     _run_history_importer_in_worker,
                     registered,
                     resolved_paths,
+                    start_month,
+                    end_month,
                 ),
                 name=f"history-import-parser:{registered.connection_id}:{registered.importer_id}",
             )

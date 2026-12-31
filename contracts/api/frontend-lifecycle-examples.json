@@ -255,6 +255,7 @@
     "display_name_i18n": {},
     "export_help_url": null,
     "importer_id": "history",
+    "month_timezone": null,
     "participant_identity_scope": "source",
     "plugin_id": "fixture-plugin"
   },

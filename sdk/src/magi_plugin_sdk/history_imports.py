@@ -13,6 +13,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # Keep complete user choice available for large exports while the host renders
 # source summaries in pages. Total record/text budgets remain the primary memory
 # boundary, so raising the source count does not permit unbounded message data.
+HISTORY_IMPORT_PARSE_TIMEOUT_SECONDS = 60.0
+MAX_HISTORY_IMPORT_TOTAL_RECORDS = 100_000
+MAX_HISTORY_IMPORT_TOTAL_CONTENT_CHARS = 50_000_000
 MAX_HISTORY_IMPORT_SOURCES = 5_000
 MAX_HISTORY_IMPORT_RECORDS_PER_SOURCE = 20_000
 MAX_HISTORY_IMPORT_WARNINGS = 200
@@ -28,6 +31,14 @@ _WarningText = Annotated[
     str,
     Field(min_length=1, max_length=MAX_HISTORY_IMPORT_WARNING_LENGTH),
 ]
+
+
+class HistoryImportLimitError(ValueError):
+    """The selected archive exceeds the bounded preview budget."""
+
+
+class HistoryImportEmptyError(ValueError):
+    """The selected archive or month range contains no importable records."""
 
 
 class HistoryImporterSpec(BaseModel):
@@ -48,6 +59,9 @@ class HistoryImporterSpec(BaseModel):
     format_version: str = Field(min_length=1, max_length=128)
     participant_identity_scope: Literal["source", "export"] = "source"
     export_help_url: str | None = Field(default=None, max_length=2_048)
+    month_timezone: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_+/-]+$"
+    )
 
     @field_validator("display_name")
     @classmethod
@@ -289,7 +303,26 @@ class HistoryImporter(Protocol):
         """Parse declared export files without writing host state."""
 
 
+class MonthRangeHistoryImporter(Protocol):
+    """Opt-in inclusive YYYY-MM filtering in the spec's declared IANA timezone."""
+
+    def parse(
+        self,
+        paths: list[Path],
+        *,
+        start_month: str | None = None,
+        end_month: str | None = None,
+    ) -> HistoryImportParseResult | Awaitable[HistoryImportParseResult]:
+        """Exclude undated and out-of-range messages when either bound is set."""
+
+
 __all__ = [
+    "HISTORY_IMPORT_PARSE_TIMEOUT_SECONDS",
+    "MAX_HISTORY_IMPORT_TOTAL_RECORDS",
+    "MAX_HISTORY_IMPORT_TOTAL_CONTENT_CHARS",
+    "HistoryImportEmptyError",
+    "HistoryImportLimitError",
+    "MonthRangeHistoryImporter",
     "HistoryImportParseResult",
     "HistoryImportRecord",
     "HistoryImportSource",

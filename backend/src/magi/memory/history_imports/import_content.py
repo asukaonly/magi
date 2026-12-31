@@ -40,6 +40,8 @@ from .models import (
 def _platform_import_fingerprint(
     registered: RegisteredHistoryImporter,
     resolved_paths: list[Path],
+    start_month: str | None = None,
+    end_month: str | None = None,
 ) -> str:
     """Hash selected archives outside the async service loop."""
 
@@ -52,6 +54,9 @@ def _platform_import_fingerprint(
     ):
         fingerprint_hash.update(part.encode("utf-8"))
         fingerprint_hash.update(b"\x00")
+    if start_month or end_month:
+        for value in ("months", registered.spec.month_timezone, start_month, end_month):
+            fingerprint_hash.update((value or "").encode("utf-8") + b"\x00")
     file_digests: list[bytes] = []
     for path in resolved_paths:
         file_hash = hashlib.sha256()

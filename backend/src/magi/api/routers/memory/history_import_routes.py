@@ -158,12 +158,15 @@ class HistoryImporterResponse(BaseModel):
     accepted_extensions: list[str]
     participant_identity_scope: Literal["source", "export"]
     export_help_url: str | None
+    month_timezone: str | None
 
 
 class HistoryImporterPreviewBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     connection_id: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
     resource_ids: list[str] = Field(min_length=1, max_length=10)
+    start_month: str | None = Field(default=None, max_length=7)
+    end_month: str | None = Field(default=None, max_length=7)
 
 
 def _resolve_history_import_service() -> Any:
@@ -361,7 +364,8 @@ async def list_history_importers() -> list[HistoryImporterResponse]:
     return [
         HistoryImporterResponse(
             connection_id=item.connection_id,
-            connection_display_name=service.connection_display_name(item.connection_id),            plugin_id=item.plugin_id,
+            connection_display_name=service.connection_display_name(item.connection_id),
+            plugin_id=item.plugin_id,
             importer_id=item.importer_id,
             display_name=item.spec.display_name,
             display_name_i18n=dict(item.spec.display_name_i18n),
@@ -370,6 +374,7 @@ async def list_history_importers() -> list[HistoryImporterResponse]:
             accepted_extensions=list(item.spec.accepted_extensions),
             participant_identity_scope=item.spec.participant_identity_scope,
             export_help_url=item.spec.export_help_url,
+            month_timezone=item.spec.month_timezone,
         )
         for item in service.list_importers()
     ]
@@ -390,6 +395,8 @@ async def preview_importer_history(
                 plugin_id=plugin_id,
                 importer_id=importer_id,
                 connection_id=body.connection_id,
+                start_month=body.start_month,
+                end_month=body.end_month,
                 paths=list(files),
             )
     except Exception as exc:

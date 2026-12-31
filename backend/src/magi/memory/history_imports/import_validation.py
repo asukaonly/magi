@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import re
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from magi_plugin_sdk import HistoryImportParseResult
 from magi_plugin_sdk.history_imports import (
@@ -15,6 +18,7 @@ from magi_plugin_sdk.history_imports import (
     MAX_HISTORY_IMPORT_SOURCES,
     MAX_HISTORY_IMPORT_WARNING_LENGTH,
     MAX_HISTORY_IMPORT_WARNINGS,
+    MonthRangeHistoryImporter,
 )
 from pydantic import BaseModel, ValidationError
 
@@ -33,16 +37,61 @@ from .import_contracts import (
 )
 
 
+def _validate_month_range(
+    registered: RegisteredHistoryImporter,
+    start_month: str | None,
+    end_month: str | None,
+) -> None:
+    """Reject unsupported or malformed bounds before invoking plugin code."""
+    if start_month is None and end_month is None:
+        return
+    zone = registered.spec.month_timezone
+    if (
+        not zone
+        or any(
+            value.startswith("0000") or not re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", value)
+            for value in (start_month, end_month) if value is not None
+        )
+        or (start_month is not None and end_month is not None and start_month > end_month)
+    ):
+        raise HistoryImportValidationError("history_importer_invalid_month_range")
+    try:
+        ZoneInfo(zone)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise HistoryImportValidationError("history_importer_invalid_month_range") from exc
+
+
 def _run_history_importer_in_worker(
     registered: RegisteredHistoryImporter,
     resolved_paths: list[Path],
+    start_month: str | None = None,
+    end_month: str | None = None,
 ) -> Any:
     """Run synchronous or asynchronous parser code inside one worker thread."""
 
-    result = registered.importer.parse(resolved_paths)
+    if start_month or end_month:
+        parser = cast(MonthRangeHistoryImporter, registered.importer)
+        result = parser.parse(resolved_paths, start_month=start_month, end_month=end_month)
+    else:
+        result = registered.importer.parse(resolved_paths)
     if inspect.isawaitable(result):
         result = asyncio.run(_await_history_importer_result(result))
-    return _revalidate_importer_output(result)
+    parsed = _revalidate_importer_output(result)
+    if (start_month or end_month) and registered.spec.month_timezone:
+        # A parser cannot override a user's preview scope, even for a single record.
+        zone = ZoneInfo(registered.spec.month_timezone)
+        for source in parsed.sources:
+            for record in source.records:
+                if record.occurred_at is None:
+                    raise _HistoryImporterOutputInvalid
+                try:
+                    instant = datetime.fromtimestamp(record.occurred_at, zone)
+                except (OverflowError, ValueError, OSError) as exc:
+                    raise _HistoryImporterOutputInvalid from exc
+                month = f"{instant.year:04d}-{instant.month:02d}"
+                if (start_month and month < start_month) or (end_month and month > end_month):
+                    raise _HistoryImporterOutputInvalid
+    return parsed
 
 
 async def _await_history_importer_result(result: Any) -> Any:

@@ -1871,3 +1871,68 @@ async def test_deleting_confirmed_job_does_not_turn_assistant_into_selectable_us
     reimport = await _preview_role_archive(service, tmp_path)
     assert {item.display_name for item in reimport.participants} == {"You"}
     assert [record.source_role for record in reimport.preview_records] == ["user", "assistant"]
+
+
+@pytest.mark.asyncio
+async def test_month_scope_limits_preview_storage_and_preserves_identity(platform_service) -> None:
+    from datetime import datetime
+    from magi_plugin_sdk.history_imports import HistoryImportEmptyError, HistoryImportLimitError
+
+    service, _, _, tmp_path = platform_service
+    archive = tmp_path / "monthly.json"
+    archive.write_text("archive", encoding="utf-8")
+    calls = []
+
+    class Monthly:
+        def parse(self, paths, *, start_month=None, end_month=None):
+            calls.append((start_month, end_month))
+            if start_month == "2026-01":
+                raise HistoryImportEmptyError
+            if start_month == "2020-01":
+                raise HistoryImportLimitError
+            # July 1 in Shanghai is still June 30 in UTC.
+            date = "2025-06-30T16:00:00+00:00" if start_month else "2025-06-30T15:59:59+00:00"
+            key = "july" if start_month else "june"
+            return HistoryImportParseResult(sources=[HistoryImportSource(
+                source_id=key, source_name=key, session_key=key,
+                records=[HistoryImportRecord(
+                    message_key="1", source_order=0, speaker_id="myself", speaker_name="Me",
+                    content="A dated message.", occurred_at=datetime.fromisoformat(date).timestamp(),
+                    timestamp_confidence="exact",
+                )],
+            )])
+
+    service.previews._importer_registry.register(
+        plugin_id="monthly", importer_id="export", connection_id="archive-connection",
+        importer=Monthly(), spec=HistoryImporterSpec(
+            importer_id="export", display_name="Monthly", accepted_extensions=["json"],
+            format_version="1", month_timezone="Asia/Shanghai",
+        ),
+    )
+
+    async def preview(start=None, end=None, plugin="monthly"):
+        return await service.preview_importer_paths(
+            plugin_id=plugin, importer_id="export", paths=[str(archive)],
+            connection_id="archive-connection", start_month=start, end_month=end,
+        )
+
+    for start, end in [("2025-07", "2025-06"), ("2025-13", None), ("0000-12", None), (None, "2025-4")]:
+        with pytest.raises(HistoryImportValidationError, match="invalid_month_range"):
+            await preview(start, end)
+    with pytest.raises(HistoryImportValidationError, match="invalid_month_range"):
+        await preview("2025-07", plugin="chat-archive")
+    assert not calls
+    for month, error in [
+        ("2020-01", "output_too_large"), ("2026-01", "no_sources"), ("2025-08", "invalid_output")
+    ]:
+        with pytest.raises(HistoryImportValidationError, match=error):
+            await preview(month)
+    assert not await service.list_jobs()
+    june = await preview(end="2025-06")
+    july = await preview("2025-07")
+    assert june.job_id != july.job_id
+    assert june.source_ids != july.source_ids
+    assert (await preview("2025-07")).job_id == july.job_id
+    bounded = await preview("2025-07", "2025-07")
+    assert bounded.job_id != july.job_id
+    assert bounded.preview_records[0].event_id == july.preview_records[0].event_id

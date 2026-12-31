@@ -698,7 +698,7 @@ def build_lifecycle_examples() -> dict:
         "importAppend": HistoryImportAppendResponse(job=job, added_source_count=1, duplicate_source_count=0).model_dump(mode="json"),
         "importer": HistoryImporterResponse(connection_id="fixture-connection", connection_display_name="Fixture", plugin_id="fixture-plugin", importer_id="history", display_name="History",
             display_name_i18n={}, description="Import history", description_i18n={}, accepted_extensions=[".json"],
-            participant_identity_scope="source", export_help_url=None).model_dump(mode="json"),
+            participant_identity_scope="source", export_help_url=None, month_timezone=None).model_dump(mode="json"),
         "operation": operation.model_dump(mode="json"),
         "completedExport": operation.model_copy(update={"status": "succeeded", "phase": "completed", "progress_percent": 100.0,
             "output_path": "/fixture/export.zip", "file_size_bytes": 42, "completed_at": "2026-09-05T00:01:00Z"}).model_dump(mode="json"),

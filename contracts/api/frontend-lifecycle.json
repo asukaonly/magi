@@ -947,6 +947,17 @@
             "title": "Importer Id",
             "type": "string"
           },
+          "month_timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Timezone"
+          },
           "participant_identity_scope": {
             "enum": [
               "source",
@@ -971,7 +982,8 @@
           "description_i18n",
           "accepted_extensions",
           "participant_identity_scope",
-          "export_help_url"
+          "export_help_url",
+          "month_timezone"
         ],
         "title": "HistoryImporterResponse",
         "type": "object"

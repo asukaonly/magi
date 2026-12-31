@@ -41,7 +41,7 @@ This keeps plugin code portable when only `magi-plugin-sdk` is installed.
 Import host and worker contracts from `magi_plugin_sdk`. Relational storage
 providers can also import the separately packaged `magi_chat_storage` workflows.
 Both libraries run without the host backend. The current contract is SDK
-`0.2.12`, protocol `2`. The Source naming and host-service
+`0.2.13`, protocol `2`. The Source naming and host-service
 boundaries are part of this unreleased contract. There are no old-name aliases,
 protocol-1 branches or historical data migrations. Both host and worker compare
 `min_sdk_version` numerically and still require exact SDK agreement with each
@@ -839,7 +839,18 @@ History importers return tuples from `get_history_importers()`:
 - an async parser implementing `HistoryImporter`
 - `HistoryImporterSpec`
 
-The parser receives only host-validated user-selected paths and returns
+SDK 0.2.13 adds optional calendar filtering. Set `month_timezone` to the fixed
+IANA zone used for the archive's monthly sessions and implement
+`MonthRangeHistoryImporter.parse(paths, *, start_month=None, end_month=None)`.
+Both bounds are inclusive `YYYY-MM` strings and either may be omitted. With
+a bound, discard out-of-scope and undated records before building sources, applying
+total budgets, or resolving parents. Keep message and session identities stable
+across all range selections. Unbounded imports include undated records. Raise
+`HistoryImportEmptyError` on empty output and `HistoryImportLimitError` on a
+budget overflow. Neither failure persists a partial preview. Importers that
+do not declare a zone receive only the path list.
+
+The parser receives host-validated user-selected paths and returns
 `HistoryImportParseResult`. One archive may produce many independently selectable
 `HistoryImportSource` values. `source_id`, `session_key`, and `message_key` must be
 stable across later exports containing the same conversation; display names,

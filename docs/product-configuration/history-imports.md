@@ -44,6 +44,22 @@ from the trusted registry. Installation and file selection are separate actions:
 after installation, the user chooses the export file, selects conversations, previews
 them in original order, and explicitly identifies which participant is themselves.
 
+For importers that offer calendar filtering, choose an optional first and last
+month in the displayed timezone. Both months count. A bounded import omits
+undated messages. Files are still transferred in full to the connected service,
+but only records within that range can enter preview storage. Use separate
+non-overlapping month ranges to process large exports, including archives with
+more than 100,000 records. Each selection must still fit the 250 MiB upload
+budget. The later conversation checkboxes control memory processing. Unchecked
+conversations remain in preview storage until their last referencing job is
+removed. Confirmed scopes are fixed. Reopening the same file with a different
+range creates another preview. Model processing follows the service's configured
+providers and privacy rules, independently of local file parsing.
+
+In large groups, search by the displayed nickname or the participant's message
+sample. The first 20 participants and any additional selections remain visible
+when collapsed. Check the sample before confirming an ambiguous display name.
+
 The importer provides stable source, session, message, speaker, parent, order, and
 timestamp semantics; the host owns identity confirmation and every memory write. An
 LLM may analyze those normalized messages only after import and must not invent the

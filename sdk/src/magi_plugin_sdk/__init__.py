@@ -69,6 +69,9 @@ from .ingress import (
     PluginIngressHandlerRegistration,
 )
 from .history_imports import (
+    HistoryImportEmptyError,
+    HistoryImportLimitError,
+    MonthRangeHistoryImporter,
     HistoryImportParseResult,
     HistoryImportRecord,
     HistoryImportSource,
@@ -249,6 +252,9 @@ __all__ = [
     "PluginIngressEventRecord",
     "PluginIngressHandlerRegistration",
     # One-shot history import adapters
+    "HistoryImportEmptyError",
+    "HistoryImportLimitError",
+    "MonthRangeHistoryImporter",
     "HistoryImportParseResult",
     "HistoryImportRecord",
     "HistoryImportSource",
