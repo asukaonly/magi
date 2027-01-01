@@ -128,6 +128,13 @@ maintain a whitelist of confirmation words. It validates the bounded antecedent
 identities and current user authorship. Older context cannot authorize a claim. Contextual
 claims keep the current user quote as their evidence, carry antecedent event IDs
 separately, and receive a lower confidence cap.
+Each extracted Claim keeps the subject of its selected evidence. Only
+user-authored sources can support a user subject. An external transcript
+can name third parties but never creates a speaker identity by formatting
+alone. Recall can supply speaker metadata from a governed statement.
+The model interprets speakers inside quoted prose. Structured observations
+of user activity have their own source-owned path.
+
 Post-turn observers may submit ordinary preference, routine and state
 candidates from chat. Identity, private signals, address and style instructions
 must go through the authored Claim path. The observer's turn ID and text match

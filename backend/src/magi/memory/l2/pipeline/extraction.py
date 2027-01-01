@@ -43,7 +43,6 @@ from ..models import (
 )
 from .chat_reply import ADDRESS_REPLY_INSTRUCTION, apply_address_reply, pending_address
 from .claim_grounding import ground_phase1_fact_claims
-from .external_dialogue_grounding import ground_phase1_external_dialogue_refs
 from .extraction_contracts import (
     L2ExtractionEventDecision,
     L2ExtractionPlan,
@@ -644,16 +643,6 @@ class BatchExtractor:
     def _ground_phase1_result(
         self, batch: _PreparedExtractionBatch, phase1_result: Any
     ) -> None:
-        external_dialogue_stats = ground_phase1_external_dialogue_refs(
-            phase1_result,
-            batch.event_window,
-        )
-        if any(external_dialogue_stats.values()):
-            logger.info(
-                "L2 external dialogue speaker grounding applied",
-                event_id=batch.stored_event.event_id,
-                **external_dialogue_stats,
-            )
         rejected_count = self.values.filter_ungrounded_profile_signal_claims(
             phase1_result,
             batch.event_window.events,

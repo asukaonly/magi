@@ -97,7 +97,7 @@
     "name": "external_observation",
     "event": {
       "event_id": "evt-browser-observation",
-      "content": "Visited the Rust language documentation.",
+      "content": "Alex visited the Rust language documentation.",
       "source": "browser_history",
       "event_type": "browser.history",
       "author_type": "source"
@@ -106,8 +106,8 @@
       "entities": [],
       "fact_claims": [
         {
-          "subject_ref": "user:self",
-          "subject_type": "user",
+          "subject_ref": "person:alex",
+          "subject_type": "person",
           "predicate": "VISITED",
           "object_ref": "Rust language documentation",
           "object_type": "web_resource",
@@ -116,7 +116,7 @@
           "raw_time_expression": "",
           "polarity": "positive",
           "specificity": "concrete",
-          "evidence_text": "Visited the Rust language documentation.",
+          "evidence_text": "Alex visited the Rust language documentation.",
           "confidence": 0.99,
           "supporting_event_ids": [],
           "assertion_mode": "asserted"
@@ -132,7 +132,7 @@
       "object_ref": "Rust language documentation",
       "object_type": "web_resource",
       "fact_kind": "interaction_evidence",
-      "evidence_text": "Visited the Rust language documentation.",
+      "evidence_text": "Alex visited the Rust language documentation.",
       "supporting_event_ids": [
         "evt-browser-observation"
       ],

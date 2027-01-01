@@ -289,6 +289,14 @@ def _contextual_claim_rejection_reason(
     assertion_mode = L2AssertionMode(claim.assertion_mode)
     if assertion_mode is not L2AssertionMode.ASSERTED:
         return f"non_asserted_proposition:{assertion_mode.value}"
+    subject = claim.subject_ref.casefold()
+    if (
+        claim.subject_type.casefold() == "user" or subject in {"user", "self"} or subject.startswith("user:")
+    ) and any(
+        event.author_type.strip().casefold() != "user"
+        for event, _ in eligible_events if event.event_id in grounded_event_ids
+    ):
+        return "user subject lacks authored evidence"
     mode = L2ClaimEvidenceMode.from_value(claim.evidence_mode)
     antecedent_ids = _unique_event_ids(claim.antecedent_event_ids)
     if mode is L2ClaimEvidenceMode.DIRECT:

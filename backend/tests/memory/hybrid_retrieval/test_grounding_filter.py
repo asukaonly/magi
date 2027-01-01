@@ -277,17 +277,22 @@ async def test_model_content_cap_preserves_exact_prefix(kind, excess):
 
 
 @pytest.mark.asyncio
-async def test_dialogue_prompt_identifies_speaker_without_inventing_query_people():
+async def test_dialogue_prompt_uses_attribution_only_from_statement_provenance():
     event = {
         "content": 'DATE: 3:40 pm on 12 June, 2023\nMelanie said, "I bought new running shoes."'
     }
     chat = AsyncMock(return_value='{"keep":[]}')
     await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(
-        RetrievalPayload(l1_events=[event]), _request("What are Caroline's new shoes used for?")
+        RetrievalPayload(l1_events=[event, {
+            **event, "statement_attribution": {"role": "external", "speaker": "Sam"},
+        }]), _request("What are Caroline's new shoes used for?")
     )
     body = json.loads(chat.await_args.kwargs["messages"][0]["content"])
     assert "query_named_people" not in body
-    assert body["candidates"][0]["speaker"] == "Melanie"
+    raw, attributed = body["candidates"]
+    assert raw["content"] == event["content"]
+    assert "speaker" not in raw
+    assert attributed["speaker"] == "external Sam"
 
 
 @pytest.mark.asyncio

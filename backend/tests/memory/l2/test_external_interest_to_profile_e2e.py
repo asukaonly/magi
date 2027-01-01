@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-from _shared.memory_events import projected_event
-from _shared.memory_stores import build_memory_store
-
-import asyncio
 import json
-import tempfile
 import time
-from pathlib import Path
 
 import pytest
 
+from _shared.memory_events import projected_event
 from magi.memory.l2.assertions.interest_aggregation import aggregate_interests
+from memory.journeys.test_chinese_memory_journey import memory_at, wait_for_projection
 
-from .test_pipeline import _FakeAdapter, _FakeScenarioPool
+from .test_pipeline import _FakeAdapter
 
 
 def _external_interest_phase1() -> str:
@@ -55,91 +51,51 @@ def _external_interest_phase1() -> str:
     )
 
 
-async def _wait_for_relationships(store, *, entity_id: str, attempts: int = 300):
-    rows: list = []
-    for _ in range(attempts):
-        rows = await store.l2.get_relationships(
-            subject_id=entity_id,
-            predicates=["INTERESTED_IN"],
-            limit=50,
-        )
-        if rows:
-            return rows
-        await asyncio.sleep(0.02)
-    return rows
-
-
 @pytest.mark.asyncio
-async def test_external_interest_surfaces_via_recent_interest_in_snapshot():
-    adapter = _FakeAdapter([_external_interest_phase1()])
-    with tempfile.TemporaryDirectory() as temp_dir:
-        base = Path(temp_dir)
-        store = build_memory_store(
-            l1_db_path=str(base / "l1_events.db"),
-            memory_db_path=str(base / "memory.db"),
-            persist_dir=str(base / "memories"),
-            l2_batch_flush_interval_seconds=0,
-            scenario_llm_pool=_FakeScenarioPool(adapter),
-        )
-        await store.initialize()
-        try:
-            now = time.time()
-            ingest_result = await store.ingest_event(
-                projected_event(
-                    event_type='SOURCE_EVENT', source='chrome_history', author_type='external',
-                    content_type='observation', content='browsed rock climbing gear reviews',
-                    user_id='u1', source_item_id='web:evt-ext-interest-1', event_id='evt-ext-interest-1',
-                    timestamp=now - 2 * 86400,
-                )
-            )
-            assert ingest_result["l1_written"] is True
-            assert ingest_result["l2_job_enqueued"] is True
+@pytest.mark.parametrize("explicit", [False, True], ids=["passive_browsing", "explicit_interests"])
+async def test_external_interest_requires_source_authority(tmp_path, explicit):
+    adapter = _FakeAdapter(_external_interest_phase1())
+    store = memory_at(tmp_path, adapter)
+    await store.initialize()
+    try:
+        now = time.time()
+        for index, item in enumerate(("gear", "routes", "techniques")):
+            hints = {
+                "content_id": item,
+                "structured_entity_hints": [{
+                    "mention_text": "rock climbing", "entity_type": "activity",
+                    "source_entity_key": "rock-climbing", "semantic_role": "topic",
+                }],
+                "structured_graph_hints": [{
+                    "subject_ref": "user:self", "subject_type": "user", "predicate": "INTERESTED_IN",
+                    "object_ref": "rock climbing", "object_type": "activity",
+                    "fact_kind": "explicit_fact", "origin_mode": "source_explicit", "confidence": 0.95,
+                }],
+            } if explicit else {}
+            result = await store.ingest_event(projected_event(
+                event_type="SOURCE_EVENT", source="subscriptions" if explicit else "chrome_history",
+                author_type="external", content_type="observation",
+                content=f"selected rock climbing {item}" if explicit else f"browsed rock climbing {item} reviews",
+                user_id="u1", source_item_id=f"web:{index}", event_id=f"observation-{index}",
+                timestamp=now - (2 - index) * 86400, metadata_json=hints,
+            ))
+            assert result["l1_written"] and result["l2_job_enqueued"]
+            await wait_for_projection(store, timeout=6, poll_interval=0.02)
 
-            relationships = await _wait_for_relationships(store, entity_id="user:u1")
-            assert len(relationships) == 1, f"expected one graph edge, got {relationships!r}"
-            assert relationships[0]["predicate"] == "INTERESTED_IN"
-            first_edge = relationships[0]
-
-            for index in range(2):
-                event_id = f"evt-ext-interest-extra-{index + 1}"
-                observed_at = now - (1 - index) * 86_400
-                await store.l1.store(projected_event(
-                    event_type='SOURCE_EVENT', source='chrome_history', author_type='external',
-                    content_type='observation',
-                    content=['read rock climbing route guides', 'read rock climbing technique tutorials'][index],
-                    user_id='u1', source_item_id=f'web:{event_id}', event_id=event_id,
-                    timestamp=observed_at,
-                ))
-                await store.l2.upsert_knowledge_edge(
-                    subject_id="user:u1",
-                    subject_type="user",
-                    predicate="INTERESTED_IN",
-                    object_id=first_edge["object_id"],
-                    object_type=first_edge["object_type"],
-                    evidence_event_ids=[event_id],
-                    confidence=0.7,
-                    observed_at=observed_at,
-                    source_type="chrome_history",
-                )
-
-            agg_stats = await aggregate_interests(
-                store.l2,
-                l1_store=store.l1,
-                entity_id="user:u1",
-                min_observations=3,
-            )
-            assert agg_stats["topics_aggregated"] == 1
-
-            snapshot = await store.l2.refresh_entity_snapshot(
-                entity_id="user:u1", entity_type="user"
-            )
-            assert snapshot is not None
-            preferences = snapshot.get("preferences") or {}
-            interest_keys = [key for key in preferences if key.startswith("interest.")]
-            assert len(interest_keys) == 1, f"preference not in snapshot: {preferences!r}"
-            pref = preferences[interest_keys[0]]
-            assert pref["value"] == "rock climbing"
-            assert pref["family"] == "interest_profile"
-            assert pref["source_tier"] == "inferred"
-        finally:
-            await store.shutdown()
+        relationships = await store.l2.get_relationships(subject_id="user:u1", predicates=["INTERESTED_IN"])
+        stats = await aggregate_interests(store.l2, l1_store=store.l1, entity_id="user:u1", min_observations=3)
+        if not explicit:
+            assert any("browsed rock climbing" in call["prompt"] for call in adapter.calls)
+            assert not relationships
+            assert not stats["topics_aggregated"]
+            return
+        assert len(relationships) == 1
+        assert stats["topics_aggregated"] == 1
+        snapshot = await store.l2.refresh_entity_snapshot(entity_id="user:u1", entity_type="user")
+        preferences = snapshot["preferences"]
+        pref, = [value for key, value in preferences.items() if key.startswith("interest.")]
+        assert pref["value"] == "rock climbing"
+        assert pref["family"] == "interest_profile"
+        assert pref["source_tier"] == "inferred"
+    finally:
+        await store.shutdown()

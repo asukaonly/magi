@@ -6,7 +6,6 @@ import datetime as _dt
 import json
 from typing import Any
 
-from magi.memory.dialogue_transcripts import extract_dialogue_speaker
 from magi.memory.privacy_filter import redact_cloud_egress_text
 from magi.memory.statements import attribution_label
 
@@ -73,9 +72,8 @@ Rules:
     is about that same named person, directly mentions that person, or
     clearly supports answering about that person's situation. Do not keep
     a candidate merely because another participant has a similar fact.
-    For dialogue events, check the `speaker` field and quoted first-person
-    statements: "Melanie said, I bought shoes" is about Melanie, not
-    Caroline.
+    Use speaker metadata when supplied. Distinguish each quoted speaker
+    from the author of the containing record.
 
 Two worked examples (notice each rationale stays in the source
 language, and unrelated-but-superficially-matching candidates are
@@ -150,8 +148,7 @@ def build_unified_prompt_payload(
         candidate["content"] = content
         if event.get("author_type") in ("user", "assistant"):
             candidate["author"] = event["author_type"]
-        speaker = attribution_label(event) or extract_dialogue_speaker(content)
-        if speaker:
+        if speaker := attribution_label(event):
             candidate["speaker"] = speaker
         if event.get("event_id") in linked_subject_ids:
             candidate["subject_link"] = "Verified alias of the requested subject."
