@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import re
-from magi.events.literals import QUOTED
+from decimal import Decimal
 
-from .query_temporal import ROLLING_UNIT_SECONDS, QueryTemporalJudgment
+from magi.events.literals import QUOTED
+from magi.memory.l2.literal_grounding import parse_integer_literal
+
+ROLLING_UNIT_SECONDS = {"minute": 60, "hour": 3600, "day": 86400, "week": 604800}
 
 _QUOTES = re.compile(rf"{QUOTED.pattern}|《[^》\n]*》")
-_NUMBER_WORDS = {
-    word: count
-    for words in ("one two three four five six seven eight nine ten", "一 二 三 四 五 六 七 八 九 十")
-    for count, word in enumerate(words.split(), 1)
-}
-_NUMBER_WORDS["两"] = 2
+_NUMBER_WORDS = {word: i for i, word in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+_DIGITS = r"\d零〇一二两三四五六七八九十百千"
 _DURATION_PART = re.compile(
-    r"(?:(?P<number>(?<!\d)\d{1,5}(?:\.5)?|[零〇一二两三四五六七八九十百千]{1,9}|半|"
-    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)(?:\s+an?)?)\s*个?\s*|"
+    rf"(?:(?P<number>(?<![{_DIGITS}.,+\-])(?:\d{{1,5}}\.\d{{1,6}}|[{_DIGITS}]{{1,9}})|半|"
+    rf"\b(?:{'|'.join(_NUMBER_WORDS)}|half)(?:\s+an?)?)\s*个?\s*|"
     r"\b(?:last|past|an?)\s+)"
     r"(?:(?P<minute>(?:minutes?|mins?|m)\b|分钟|分鐘)|(?P<hour>(?:hours?|hrs?|h)\b|小时|小時)|"
     r"(?P<day>(?:days?|d)\b|天|日)|(?P<week>(?:weeks?|w)\b|周|週|星期))",
@@ -40,25 +39,34 @@ def unquoted_text(text: str) -> str:
     return _QUOTES.sub(_spaces, text)
 
 
-def supported_browse_time(judgment: QueryTemporalJudgment | None) -> QueryTemporalJudgment | None:
-    """Validate the model's quoted duration without extracting a new date from prose."""
-    if judgment is None or judgment.kind != "rolling_window":
-        return judgment
-    total = 0.0
-    for part in _DURATION_PART.finditer(judgment.raw_expression or ""):
+def duration_matches(query: str, expression: str, seconds: int) -> bool:
+    """Verify every cited quantity at its original boundaries, before applying a filter."""
+    parts = list(_DURATION_PART.finditer(expression))
+    total = Decimal(0)
+    for part in parts:
         unit = part.lastgroup
         if unit is None:
-            return None
+            return False
         number = (part["number"] or "one").casefold().split()[0]
         if number in {"半", "half"}:
-            count = 0.5
-        elif number[0].isdecimal():
-            count = float(number)
-        elif number in _NUMBER_WORDS:
-            count = _NUMBER_WORDS[number]
+            count = Decimal("0.5")
+        elif "." in number:
+            count = Decimal(number)
         else:
-            # Leave compound numerals to the classifier if the cited unit agrees.
-            return judgment if unit == judgment.unit else None
+            value = _NUMBER_WORDS.get(number) or parse_integer_literal(number)
+            if value is None:
+                return False
+            count = Decimal(value)
         total += count * ROLLING_UNIT_SECONDS[unit]
-    expected = (judgment.count or 0) * ROLLING_UNIT_SECONDS.get(judgment.unit or "", 0)
-    return judgment if total > 0 and total == expected else None
+    if seconds <= 0 or total != seconds:
+        return False
+    # A substring such as "3 days" cannot cite the end of "13 days".
+    start = query.find(expression)
+    while start >= 0:
+        if all(
+            (source := _DURATION_PART.match(query, start + part.start())) and source[0] == part[0]
+            for part in parts
+        ):
+            return True
+        start = query.find(expression, start + len(expression))
+    return False

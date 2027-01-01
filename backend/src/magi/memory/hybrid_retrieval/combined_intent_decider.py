@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from magi.utils.calendar_timezone import local_calendar_timezone_id
 
-from .explicit_intent import supported_browse_time, unquoted_text
+from .explicit_intent import unquoted_text
 from .query_temporal import planned_day, resolve_query_temporal
 from .intent_evaluation import EvaluationRecord, compute_diff
 from .llm_intent import IntentFallback, LLMIntentDecider, LLMRefinement
@@ -75,8 +75,6 @@ class IntentDecider:
             time_range = rule_decision.time_range
             if inp.raw_time_range is None:
                 temporal = llm_refinement.query_temporal
-                if inp.searches_originals:
-                    temporal = supported_browse_time(temporal)
                 time_range = resolve_query_temporal(
                     temporal,
                     query=unquoted_text(inp.query),

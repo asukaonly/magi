@@ -11,10 +11,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from magi.memory.l2.calendar_expression import ClaimCalendarExpression
 from magi.memory.l2.pipeline.temporal_expressions import resolve_calendar_expression
 
+from .explicit_intent import ROLLING_UNIT_SECONDS, duration_matches
 from .models import TimeRange
 
 _CALENDAR_MODES = frozenset({"during", "as_of", "since", "before", "after"})
-ROLLING_UNIT_SECONDS = {"minute": 60, "hour": 3600, "day": 86400, "week": 604800}
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,10 +85,10 @@ def resolve_query_temporal(
     if judgment.kind == "rolling_window":
         if not judgment.unit or judgment.unit not in ROLLING_UNIT_SECONDS or judgment.count is None:
             return None
-        return TimeRange(
-            start=anchor_timestamp - ROLLING_UNIT_SECONDS[judgment.unit] * judgment.count,
-            end=anchor_timestamp,
-        )
+        seconds = ROLLING_UNIT_SECONDS[judgment.unit] * judgment.count
+        if not duration_matches(query, judgment.raw_expression, seconds):
+            return None
+        return TimeRange(start=anchor_timestamp - seconds, end=anchor_timestamp)
     if not timezone_id:
         return None
     try:

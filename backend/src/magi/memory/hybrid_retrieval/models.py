@@ -150,10 +150,6 @@ class IntentDeciderInput:
         if self.query_mode_hint is not None:
             require_query_mode(self.query_mode_hint)
 
-    @property
-    def searches_originals(self) -> bool:
-        return self.purpose == "browse_originals"
-
 
 @dataclass
 class TimeRange:

@@ -196,10 +196,13 @@ Unknown meaning remains unresolved rather than inventing a date. Calendar
 exclusive endpoints are translated explicitly to the inclusive retrieval API.
 An automatic interactive original-record search supplies the host-owned
 `browse_originals` purpose. The planner interprets the question and any
-requested details. A model-proposed rolling filter for this purpose also
-needs a duration in its cited span. The host checks the declared unit and
-directly readable quantities in English and Chinese. A topic or a generic
-recency word alone cannot remove older records. This check can only reject
+requested details. Automatic and interactive searches share one check for
+rolling filters. The model must cite a duration in the unquoted request.
+The host checks complete numeric boundaries and sums the cited English or
+Chinese duration parts in seconds, including compound numbers and fractional
+quantities. The total must equal the declared window. An unverifiable duration
+leaves retrieval unbounded and cannot support an exhaustive filtered count.
+A topic or generic recency word alone cannot hide records. This check only vetoes
 a proposed filter. It never creates one or changes caller-selected dates.
 
 A date can qualify when a user intended to do something. The query-only

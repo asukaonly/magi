@@ -48,7 +48,7 @@ def canonical_literal_value(predicate: str, value: Any) -> str | int | None:
         year, month, day = parts
         return f"{year:04d}-{month:02d}-{day:02d}" if year is not None else f"{month:02d}-{day:02d}"
     if canonical in _INTEGER_PREDICATES:
-        integer = _integer_value(text)
+        integer = parse_integer_literal(text)
         lower, upper = (1900, 2200) if canonical == "BIRTH_YEAR" else (0, 130)
         return integer if integer is not None and lower <= integer <= upper else None
     return text[:MAX_LITERAL_LENGTH]
@@ -81,8 +81,11 @@ def grounded_literal_surface(
     return None
 
 
-def _integer_value(text: str) -> int | None:
+def parse_integer_literal(text: str) -> int | None:
+    """Read an entire bounded decimal or Chinese integer without guessing a scale."""
     text = unicodedata.normalize("NFKC", text)
+    if len(text) > MAX_LITERAL_LENGTH:
+        return None
     if text.isascii() and text.isdigit():
         return int(text)
     if not text or any(character not in _DIGITS and character not in _UNITS for character in text):
@@ -123,8 +126,8 @@ def _integer_value(text: str) -> int | None:
 
 
 def _date_parts(match: re.Match[str]) -> tuple[int | None, int, int] | None:
-    year = _integer_value(match.group("year")) if match.group("year") else None
-    month, day = _integer_value(match.group("month")), _integer_value(match.group("day"))
+    year = parse_integer_literal(match.group("year")) if match.group("year") else None
+    month, day = parse_integer_literal(match.group("month")), parse_integer_literal(match.group("day"))
     if month is None or day is None or (match.group("year") and year is None):
         return None
     try:
