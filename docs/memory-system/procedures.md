@@ -23,7 +23,8 @@ task category, literal task name and named aspect. A statement without an
 aspect defines a task-wide default. The ordinary post-turn observer can locate
 literal names and propose a set or withdrawal. It distinguishes a standing
 directive from a quotation, a past success, an opt-out or a temporary exception.
-A directive can contain a quoted value. The host requires a verbatim directive
+A directive can contain a quoted value. At least some authored text must remain
+outside the quotes. The host requires a verbatim directive
 covering the complete accepted user statement, a literal task and any named
 aspect, and the matching persona. A possible removal cannot install a new
 default. A worker update, a tool success and a relationship-only reply

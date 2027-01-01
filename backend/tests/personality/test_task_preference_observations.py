@@ -65,6 +65,8 @@ async def test_quoted_values_and_non_english_task_defaults_reach_only_matching_p
 
 @pytest.mark.asyncio
 async def test_task_rules_require_complete_evidence_and_literal_ownership(memory):
+    for text in ("“以后周报先写风险。”", "「以后周报先写风险」！", "`以后周报先写风险`"):
+        assert not await _observe(memory, text, dimension="风险")
     for index, text in enumerate([
         "你觉得以后周报先写风险好吗？", "同事说以后周报先写风险。", "“以后周报先写风险。”",
         "假设以后周报先写风险。", "今后周报先写风险，今天这次先写结论。",

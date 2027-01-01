@@ -255,6 +255,8 @@ async def test_boundary_norms_survive_overflow_of_new_shared_moments_and_active_
     ("믿어요.", "믿어요.", True),
     ("信。", "信。", True),
     ("I trust you.", "I trust you.", True),
+    ('"I trust you."', '"I trust you."', False),
+    ("“信。”", "“信。”", False),
     ("I never said I trust you.", "I trust you.", False),
     ("I  trust you.", "I trust you.", False),
     ("I TRUST YOU.", "I trust you.", False),
