@@ -142,3 +142,61 @@ def test_inbox_write_rejects_old_epoch(tmp_path, suffix, body, result):
     headers = {"x-magi-data-epoch": os.environ["MAGI_DATA_EPOCH"]}
     assert client.post(path, json=body, headers=headers).status_code == 200
     assert store.get(item).status == result
+
+
+@pytest.mark.parametrize(
+    ("language", "expected_title", "expected_reason"),
+    [
+        ("en", "Scheduled task could not run", "The bound workspace folder is no longer available."),
+        ("zh-CN", "定时任务未能执行", "绑定的工作目录已变更或不可用。"),
+    ],
+)
+def test_scheduled_dispatch_failure_materializes_safe_inbox_alert(
+    tmp_path, language, expected_title, expected_reason
+):
+    from magi.notifications.actions import materialize_scheduled_dispatch_failure
+
+    store = NotificationStore(tmp_path / "inbox.db")
+    store.ensure_schema()
+    with language_context(language):
+        for _ in range(2):
+            assert materialize_scheduled_dispatch_failure(
+                store,
+                user_id="local_user",
+                schedule_id="agent-task:review",
+                display_title="Project review",
+                triggered_at=1700000000.5,
+                reason_code="workspace_unavailable",
+                session_id="session-1",
+            )
+        assert materialize_scheduled_dispatch_failure(
+            store,
+            user_id="local_user",
+            schedule_id="agent-task:desktop",
+            display_title=None,
+            triggered_at=1700000001.0,
+            reason_code="unexpected_raw_code",
+            session_id=None,
+        )
+
+    rows = store.list_for_user("local_user")
+    assert len(rows) == 2
+    by_key = {row.dedupe_key: row for row in rows}
+    chat_row = by_key["scheduled-dispatch-failed:agent-task:review:1700000000"]
+    assert chat_row.kind == "background_task_finished"
+    assert chat_row.title == expected_title
+    assert chat_row.body == f"Project review: {expected_reason}"
+    assert json.loads(chat_row.payload_json) == {
+        "schedule_id": "agent-task:review",
+        "reason_code": "workspace_unavailable",
+        "session_id": "session-1",
+    }
+    assert notification_target(chat_row).model_dump() == {"kind": "chat", "id": "session-1"}
+
+    desktop_row = by_key["scheduled-dispatch-failed:agent-task:desktop:1700000001"]
+    assert json.loads(desktop_row.payload_json) == {
+        "schedule_id": "agent-task:desktop",
+        "reason_code": "execution_blocked",
+    }
+    assert notification_target(desktop_row).model_dump() == {"kind": "task", "id": "agent-task:desktop"}
+    assert len(store.push_feed("local_user", 0)["items"]) == 2

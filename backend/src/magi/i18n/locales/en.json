@@ -258,6 +258,11 @@
     }
   },
   "schedules": {
+    "inbox": {
+      "dispatch_failed": "Scheduled task could not run",
+      "workspace_unavailable": "The bound workspace folder is no longer available.",
+      "execution_blocked": "The scheduled task could not be started."
+    },
     "errors": {
       "not_found": "Schedule not found",
       "source_schedule_settings_only": "Source schedules must be updated from source settings",

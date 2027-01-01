@@ -51,6 +51,30 @@ describe('NotificationCenter', () => {
     expect(navigate).toHaveBeenCalledWith('/tasks/personal?item=item-one');
   });
 
+  it('opens schedules for a failed scheduled task notification', async () => {
+    vi.mocked(api.listNotifications).mockResolvedValue({
+      items: [{
+        id: 9,
+        kind: 'background_task_finished',
+        dedupe_key: 'scheduled-dispatch-failed:agent-task:review:1',
+        title: 'Scheduled task could not run',
+        body: 'Project review: The bound workspace folder is no longer available.',
+        payload: { schedule_id: 'agent-task:review', session_id: 'session-1', reason_code: 'workspace_unavailable' },
+        status: 'unread',
+        created_at_ms: 1,
+        read_at_ms: null,
+      }],
+      total: 1,
+      unread_count: 1,
+    });
+    render(<NotificationCenter />);
+    const row = await screen.findByTestId('notification-row');
+    await userEvent.click(within(row).getByText('Scheduled task could not run'));
+    expect(within(row).getByText('Project review: The bound workspace folder is no longer available.')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'notifications.openSchedules' }));
+    expect(navigate).toHaveBeenCalledWith('/tasks/schedules');
+  });
+
   it('marks a row read on expand', async () => {
     render(<NotificationCenter />);
     const row = await screen.findByTestId('notification-row');

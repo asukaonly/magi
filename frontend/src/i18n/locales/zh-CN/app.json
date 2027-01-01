@@ -152,6 +152,8 @@
     "conflictTitle": "有两条记忆需要核对",
     "conflictHint": "到待确认页核对两条记录。关闭这条提醒后，可以在「稍后处理」里找回。",
     "reviewConflict": "去核对",
+    "openSchedules": "查看定时任务",
+    "openConversation": "打开对话",
     "dismissFailed": "没能关闭提醒，请重试。"
   },
   "nav": {

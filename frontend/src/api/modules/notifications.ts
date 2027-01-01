@@ -14,7 +14,12 @@ import { api, unwrapGatewayPayload } from '../client';
 import type { SuggestionPlugin } from './systemSuggestions';
 import { enqueueNotificationRead } from '@/runtime/background-delivery';
 
-export type NotificationKind = 'suggestion' | 'personal_task_reminder' | 'attention_watch';
+export type NotificationKind =
+  | 'suggestion'
+  | 'personal_task_reminder'
+  | 'attention_watch'
+  | 'background_task_finished'
+  | 'interaction_required';
 export type NotificationStatus = 'unread' | 'read' | 'actioned' | 'dismissed';
 
 export interface NotificationItem {
@@ -26,6 +31,9 @@ export interface NotificationItem {
   payload: {
     watch_id?: string;
     personal_item_id?: string;
+    session_id?: string;
+    schedule_id?: string;
+    reason_code?: string;
     category?: string;
     plugins?: SuggestionPlugin[];
     conflict_type?: 'profile_conflict';

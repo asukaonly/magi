@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useSuggestionDismissals } from '@/hooks/useSuggestionDismissals';
 import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
+import { useConversationStore } from '@/stores/conversation-store';
 import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import type { NotificationItem } from '@/api/modules/notifications';
 import type { SuggestionPlugin } from '@/api/modules/systemSuggestions';
@@ -194,6 +195,28 @@ export function NotificationCenter(): JSX.Element {
                       <button type="button" className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground"
                         onClick={() => navigate(`/tasks/personal?item=${encodeURIComponent(n.payload.personal_item_id ?? '')}`)}>
                         {t('personalTasks.openReminder')}
+                      </button>
+                    ) : n.kind === 'background_task_finished' && n.payload.schedule_id ? (
+                      <button
+                        type="button"
+                        className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                        onClick={() => navigate('/tasks/schedules')}
+                      >
+                        {t('notifications.openSchedules')}
+                      </button>
+                    ) : (n.kind === 'background_task_finished' || n.kind === 'interaction_required') && n.payload.session_id ? (
+                      <button
+                        type="button"
+                        className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                        onClick={() => {
+                          const targetSessionId = n.payload.session_id;
+                          if (targetSessionId) {
+                            useConversationStore.getState().setCurrentSessionId(targetSessionId);
+                          }
+                          navigate('/chat');
+                        }}
+                      >
+                        {t('notifications.openConversation')}
                       </button>
                     ) : n.payload.conflict_type === 'profile_conflict' ? (
                       <button

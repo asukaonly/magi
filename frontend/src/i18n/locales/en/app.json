@@ -152,6 +152,8 @@
     "conflictTitle": "Two memories need review",
     "conflictHint": "Compare both records in Pending. Dismissing moves this decision to Later.",
     "reviewConflict": "Review in Pending",
+    "openSchedules": "View schedules",
+    "openConversation": "Open conversation",
     "dismissFailed": "Could not dismiss this reminder. Try again."
   },
   "nav": {

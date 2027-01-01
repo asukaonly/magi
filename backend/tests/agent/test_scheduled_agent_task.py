@@ -410,3 +410,65 @@ async def test_persisted_schedule_authority_follows_live_instruction(change):
     else:
         with pytest.raises(PermissionError):
             await task.spec.verify_access()
+
+
+@pytest.mark.asyncio
+async def test_automatic_workspace_dispatch_failure_emits_alert_while_manual_run_does_not(
+    tmp_path, runtime_paths_with_schema, monkeypatch,
+):
+    from functools import partial
+    from magi.agent.background import BackgroundTaskManager, BackgroundTaskStore
+    from magi.agent.scheduled_agent_task import verify_scheduled_scope
+    from magi.config.models import BackgroundTasksSettings
+    from magi.notifications.store import NotificationStore
+    from magi.runtime_trace.store import RuntimeTraceStore
+    from magi.scheduler.service import SchedulerService
+
+    paths = runtime_paths_with_schema
+    notif_store = NotificationStore(paths.runtime_trace_db_path)
+    notif_store.ensure_schema()
+    trace = RuntimeTraceStore(db_path=str(paths.runtime_trace_db_path))
+    await trace.initialize()
+    monkeypatch.setattr("magi.notifications.actions.get_notification_store", lambda: notif_store)
+    monkeypatch.setattr("magi.runtime_trace.provider.resolve_runtime_trace_store", lambda: trace)
+
+    workspace = tmp_path.resolve() / "project"
+    workspace.mkdir()
+    scheduler = SchedulerService(db_path=paths.scheduler_db_path, runtime_dir=paths.runtime_dir)
+    manager = BackgroundTaskManager(
+        store=BackgroundTaskStore(db_path=str(paths.background_tasks_db_path)),
+        run_fn=AsyncMock(),
+        settings=BackgroundTasksSettings(enabled=True),
+    )
+    manager.register_trigger_guard(
+        "scheduled",
+        partial(verify_scheduled_scope, read_schedule=scheduler.get_schedule),
+    )
+    contributor = UserAgentTaskScheduleContributor(manager)
+    await contributor.register_schedules(scheduler)
+    await manager.start()
+    await scheduler.start(paused=True)
+    try:
+        definition = _context().schedule
+        definition.metadata["workspace_path"] = str(workspace)
+        saved = await scheduler.schedule(definition)
+        workspace.rmdir()
+
+        # Manual execution propagates error directly without emitting a redundant inbox alert.
+        with pytest.raises(PermissionError, match="workspace has changed"):
+            await scheduler.execute_schedule(saved.schedule_id, manual=True)
+        assert notif_store.list_for_user("user-1") == []
+
+        # Automatic firing records the failure and publishes a safe, localized inbox alert.
+        with pytest.raises(PermissionError, match="workspace has changed"):
+            await scheduler.execute_schedule(saved.schedule_id)
+        rows = notif_store.list_for_user("user-1")
+        assert len(rows) == 1
+        assert rows[0].kind == "background_task_finished"
+        assert "Project summary" in rows[0].body
+        assert str(workspace) not in rows[0].body
+        assert notif_store.unread_count("user-1") == 1
+    finally:
+        await scheduler.stop()
+        await manager.stop()
+        await trace.shutdown()

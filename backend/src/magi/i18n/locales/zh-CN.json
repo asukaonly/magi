@@ -258,6 +258,11 @@
     }
   },
   "schedules": {
+    "inbox": {
+      "dispatch_failed": "定时任务未能执行",
+      "workspace_unavailable": "绑定的工作目录已变更或不可用。",
+      "execution_blocked": "定时任务未能启动。"
+    },
     "errors": {
       "not_found": "未找到计划任务",
       "source_schedule_settings_only": "数据来源计划任务必须在数据来源设置中更新",

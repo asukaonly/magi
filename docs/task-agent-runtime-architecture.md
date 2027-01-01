@@ -3049,7 +3049,9 @@ report success. System reminders have their own readiness.
 Scheduler targets own timing and enqueueing. The background runtime owns model
 and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
-available for audit.
+available for audit. When an automatic scheduled run is blocked before enqueue
+(for example because its bound workspace directory is no longer available), the
+contributor records a safe, localized inbox alert rather than failing silently.
 
 The authenticated task details show the last observed shared model charge
 and limit, validated effect counts and a public stop category. The charge is
