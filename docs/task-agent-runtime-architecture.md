@@ -669,7 +669,9 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   final, visible, unchanged user message from the selected session and turn;
 - standalone verbatim notes (for example `Remember this: …` or
   `记住这件事：…`) use the committed message as their sole L1 source. Empty
-  pointers ask for the content. A leading remember request whose text the
+  pointers ask for the content and remain L1-only interactions. They cannot
+  produce a second, contradictory save receipt from background extraction.
+  A leading remember request whose text the
   privacy policy excludes from cloud recall is handled locally, even without
   the literal delimiter. The handler checks the visible transcript and reads
   back the L1 original before issuing a receipt and a source link. When the

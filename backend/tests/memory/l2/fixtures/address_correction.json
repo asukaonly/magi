@@ -2,7 +2,7 @@
   {
     "message": "以后叫我小舟。",
     "extraction": {
-      "remember_refs": [],
+      "message_requests": {},
       "person_alias_declarations": [],
       "entities": [],
       "fact_claims": [
@@ -43,7 +43,7 @@
   {
     "message": "你记错了，我希望你一直叫我小周，不是小舟。",
     "extraction": {
-      "remember_refs": [],
+      "message_requests": {},
       "person_alias_declarations": [],
       "entities": [],
       "fact_claims": [

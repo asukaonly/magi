@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from ...events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
+from ...events.explicit_memory import MEMORY_CONTROL_INTERACTIONS
 from ...events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from ..event_contracts import MemoryDomain, MemoryEvent
 from ..chat_learning import LOCAL_FEEDBACK_REASON, chat_learning_scope
@@ -79,9 +79,9 @@ EVIDENCE_RULES: tuple[_EvidenceRule, ...] = (
         matches=lambda ctx: ctx.user_authored_history,
     ),
     _EvidenceRule(
-        name="user_memory_withdrawal",
+        name="user_memory_control",
         evidence_class=EvidenceClass.USER_REQUEST,
-        matches=lambda ctx: _is_user(ctx) and ctx.interaction_kind == FORGET_MEMORY_INTERACTION_KIND,
+        matches=lambda ctx: _is_user(ctx) and ctx.interaction_kind in MEMORY_CONTROL_INTERACTIONS,
     ),
     _EvidenceRule(
         name="user_recall_feedback_interaction",

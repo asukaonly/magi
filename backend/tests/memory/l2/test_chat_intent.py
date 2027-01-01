@@ -81,6 +81,7 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
     content = "记住，备用雨伞在门口。"
 
     def chat(key, text=content, **fields):
+        fields.setdefault("metadata_json", {"standalone_owner_turn": True})
         return L2BatchEvent(event_id=key, content=text, source="chat", event_type="UserMessage", **fields)
 
     events = [
@@ -91,12 +92,22 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
         chat("quoted", f"> {content}"),
         chat("snippet", f"{content}\n> Something else"),
         chat("private", f"{content} [REDACTED]"),
-        chat("feedback", metadata_json={"reply_feedback_scope": "turn"}),
+        chat("feedback", metadata_json={"standalone_owner_turn": True, "reply_feedback_scope": "turn"}),
         chat("pinned", content_source="pinned_payload"),
-        chat("imported", metadata_json={"history_import": {}}),
+        chat("imported", metadata_json={"standalone_owner_turn": True, "history_import": {}}),
         chat("duplicate"),
         chat("duplicate"),
         chat("event:#opaque"),
+        chat("inline", f"“{content}”"),
+        chat("label", "记住我的常用名是“和平”。"),
+        chat("note"),
+        chat("reminder"),
+        chat("question"),
+        chat("malformed"),
+        chat("alias"),
+        chat("not-an-action"),
+        chat("scoped", metadata_json={}),
+        chat("verbatim", metadata_json={"standalone_owner_turn": True, "explicit_memory": True}),
     ]
     adapter = _FakeAdapter(
         json.dumps(
@@ -104,10 +115,12 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
                 "entities": [],
                 "fact_claims": [],
                 "remember_event_ids": ["bot"],
-                "remember_refs": [
-                    "E1", "#E1", "E2", "E3", "other", "E4.S1", "C1", "unknown", {}, 1,
-                    "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "#E13",
-                ],
+                "message_requests": {
+                    **{f"E{i}": "save" for i in range(1, 16) if i != 4},
+                    "other": "save", "E4.S1": "save", "C1": "save", "unknown": "save",
+                    "E16": "none", "E17": "task", "E18": "recall", "E19": ["save"],
+                    "#E20": "save", "E21": True, "E22": "save", "E23": "save",
+                },
             }
         )
     )
@@ -115,7 +128,7 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
         event_window=L2EventWindow(events=events),
         focal_subject={"entity_ref": "user:self"},
     )
-    assert result.remember_event_ids == ("user", "event:#opaque")
+    assert result.remember_event_ids == ("user", "event:#opaque", "label")
     assert not result.fact_claims
     assert not adapter.review_calls
 

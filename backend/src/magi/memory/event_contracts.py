@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 from ..events.domain_payloads import TaskContext
 from ..events.events import Event, EventLevel, EventTypes
-from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
+from ..events.explicit_memory import MEMORY_CONTROL_INTERACTIONS
 from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from .chat_learning import chat_learning_scope
 
@@ -84,7 +84,7 @@ def _classify_event(
 ) -> Dict[str, Any]:
     local_only = chat_learning_scope(metadata) in {"turn", "relationship"}
     user_interaction = (interaction_kind or "").strip().lower() in {
-        RECALL_FEEDBACK_INTERACTION_KIND, FORGET_MEMORY_INTERACTION_KIND,
+        RECALL_FEEDBACK_INTERACTION_KIND, *MEMORY_CONTROL_INTERACTIONS,
     }
     if event_type == EventTypes.USER_MESSAGE and (local_only or user_interaction):
         return _classification(

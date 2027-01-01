@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
 from ..events.explicit_memory import declines_learning
-from ..events.literals import instruction_text
+from ..events.literals import has_unquoted_text
 from ..memory.authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
@@ -18,7 +18,7 @@ from .relationship_boundaries import norm_duration
 def is_authored_observation_source(text: str) -> bool:
     """Use the complete authored turn, excluding pasted sources and refusals."""
     return (
-        any(c.isalnum() for c in instruction_text(text))
+        has_unquoted_text(text)
         and not declines_learning(text)
         and all(
             span.kind is HistoryDocumentSpanKind.AUTHOR_PROSE

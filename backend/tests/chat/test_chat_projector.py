@@ -142,7 +142,8 @@ async def test_only_plain_remember_commands_own_the_explicit_marker(text, standa
 
 
 @pytest.mark.asyncio
-async def test_forget_command_projects_as_an_interaction_without_factual_authority():
+@pytest.mark.parametrize("content", ["忘记我的停车位", "记住这件事", "Remember this."])
+async def test_memory_controls_project_as_interactions_without_factual_authority(content):
     from magi.memory.evidence.classifier import classify_event_evidence
     from magi.memory.event_translation import translate
 
@@ -150,7 +151,7 @@ async def test_forget_command_projects_as_an_interaction_without_factual_authori
     await ChatProjector(event_bus=bus).project_user_message(
         standalone_text=True,
         message_id="user-message", session_id="session", turn_id="turn", user_id="user",
-        content="忘记我的停车位", created_at_ms=1000,
+        content=content, created_at_ms=1000,
     )
     event = translate(bus.events[0])
     assert event.cognition_eligible is False

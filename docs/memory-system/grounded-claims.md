@@ -70,9 +70,13 @@ recall corrections and withdrawal controls keep their own routes.
 - No reply evaluation is a procedural skill recording. The post-turn
   observer must honor the same learning scope independently.
 
-For explicit requests to remember information, Phase 1 can select a complete
-current user message by its window label in `remember_refs`. Only the host
-maps that label to a native L1 chat ID. A sentence, supplied ID, quote, context
+Phase 1 classifies the request in each complete current user message
+independently of the proposed facts. Only a `save` action keyed by the
+exact window label in `message_requests` can propose an explicit memory
+receipt. Tasks, recall queries and statements do not. Only the host
+maps that label to a native L1 chat ID with a standalone owner turn.
+Verbatim notes have their own host receipt. An unresolved pointer is a
+conversation-only request. A sentence, supplied ID, quote, context
 message or partially rendered source cannot authorize the receipt. Neither
 pasted material nor feedback can supply a request. Projection and storage
 treat the resulting event IDs as opaque, including any `event:` or `#` prefix. A graph

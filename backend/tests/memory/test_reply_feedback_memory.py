@@ -119,7 +119,7 @@ async def test_declined_learning_preserves_the_conversation_without_a_memory_rec
     await apply_memory_shared_schema(str(tmp_path / "memory.db"))
     writer = SqliteChatRepository(db_path=str(paths.chat_db_path), runtime_paths=paths)
     reader = build_chat_reader(runtime_paths=paths)
-    adapter = _FakeAdapter(json.dumps({"remember_refs": ["E1"], "entities": [], "fact_claims": []}))
+    adapter = _FakeAdapter(json.dumps({"message_requests": {"E1": "save"}, "entities": [], "fact_claims": []}))
     memory = memory_at(tmp_path, adapter)
     await memory.initialize()
     try:

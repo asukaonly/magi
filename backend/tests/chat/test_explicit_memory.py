@@ -120,7 +120,7 @@ async def test_conversational_save_remains_searchable_and_gets_a_source_receipt(
     make_request(text, mode=None)
     await apply_memory_shared_schema(str(tmp_path / "memory.db"))
     adapter = _FakeAdapter(json.dumps({
-        "entities": [], "fact_claims": [], "remember_refs": ["E1"],
+        "entities": [], "fact_claims": [], "message_requests": {"E1": "save"},
     }))
     memory = memory_at(tmp_path, adapter)
     await memory.initialize()

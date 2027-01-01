@@ -53,6 +53,8 @@ def remember_input(text: str) -> RememberInput | None:
 
 
 FORGET_MEMORY_INTERACTION_KIND = "memory_withdrawal"
+CLARIFY_MEMORY_INTERACTION_KIND = "memory_clarification"
+MEMORY_CONTROL_INTERACTIONS = frozenset({FORGET_MEMORY_INTERACTION_KIND, CLARIFY_MEMORY_INTERACTION_KIND})
 
 # Only a standalone command about a named personal topic can authorize withdrawal.
 # The optional Chinese tail repeats the same command without introducing a topic.

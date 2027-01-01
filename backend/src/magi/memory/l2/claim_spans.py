@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from ...events.events import EventTypes
+from ...events.literals import has_unquoted_text
 from ..event_contracts import MemoryEvent
 from ..chat_learning import chat_learning_scope
 from ..use_context import native_chat
@@ -108,12 +109,11 @@ class ClaimSpanIndex:
     _lines: Mapping[str, tuple[str, ...]]
     _chat_messages: Mapping[str, str]
 
-    def remember_event_ids(self, refs: object) -> tuple[str, ...]:
-        """Resolve only whole current authored messages, in source order."""
-        if not isinstance(refs, list):
+    def remember_event_ids(self, requests: object) -> tuple[str, ...]:
+        """Bind save requests to whole current authored messages, in source order."""
+        if not isinstance(requests, dict):
             return ()
-        labels = {ref.removeprefix("#") for ref in refs if isinstance(ref, str)}
-        return tuple(key for label, key in self._chat_messages.items() if label in labels)
+        return tuple(key for label, key in self._chat_messages.items() if requests.get(label) == "save")
 
     def take_reference(self, candidate: dict[str, object]) -> ClaimSpan | None:
         """Resolve a single wire reference. The provider cannot supply host fields."""
@@ -160,7 +160,12 @@ class ClaimSpanIndex:
                     complete = False
                     rendered.append(item)
             lines[event.event_id] = tuple(rendered)
-            if complete and rendered and provenance.authored_chat:
+            if (
+                complete and rendered and provenance.authored_chat
+                and event.metadata_json.get("standalone_owner_turn") is True
+                and not event.metadata_json.get("explicit_memory")
+                and has_unquoted_text(event.content)
+            ):
                 messages[label] = event.event_id
         return cls(MappingProxyType(by_ref), MappingProxyType(lines), MappingProxyType(messages))
 

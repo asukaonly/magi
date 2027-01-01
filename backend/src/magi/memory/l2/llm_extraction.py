@@ -124,7 +124,7 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
             ),
         )
         result = L2Phase1Result.from_dict(payload)
-        result.remember_event_ids = spans.remember_event_ids(payload.get("remember_refs"))
+        result.remember_event_ids = spans.remember_event_ids(payload.get("message_requests"))
         review_json = partial(
             self._generate_json,
             source_records=[
