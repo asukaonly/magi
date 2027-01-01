@@ -200,7 +200,9 @@ unresolved pronoun can have identical spelling.
 
 Preference evidence must support the user's own stance on the specific object.
 The existing Phase 1 self-report review independently checks `LIKES`, `DISLIKES`
-and `INTERESTED_IN` about the user. A supported attitude requires a
+and `INTERESTED_IN` about the user. The review request lists only the actual
+candidate indices under review, with a scope field on the preference rows.
+It supplies no example verdict. A supported attitude requires a
 `preference_scope` on that exact candidate. A bare `supported` verdict triggers
 normal contract validation and retry. Third-party reports, guesses and unclear
 attributions cannot establish the user's stance.

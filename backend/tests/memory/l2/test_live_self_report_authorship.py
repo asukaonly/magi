@@ -31,8 +31,6 @@ from magi.memory.l2.models import L2BatchEvent, L2EventWindow, L2Phase1Result
 from magi.memory.l2.pipeline.chat_reply import ADDRESS_REPLY_INSTRUCTION
 from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
 from magi.memory.l2.self_report_review import review_self_report_claims
-from magi.memory.l2.pipeline.prompts import PHASE1_EXTRACT_SYSTEM_PROMPT
-from magi.memory.l2.self_report_review import SELF_REPORT_REVIEW_PROMPT
 from magi.user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
 from memory.l2.test_conversation_portrait import _profiles
 from memory.l2 import test_personal_document_portrait as documents
@@ -63,6 +61,7 @@ class _RecordingService(L2LLMService):
                 "request_kind": kwargs["call"].request_kind,
                 "model": selected.model_id,
                 "provider": selected.provider_id,
+                "system_prompt_sha256": hashlib.sha256(kwargs["call"].system_prompt.encode()).hexdigest(),
                 "input_sha256": hashlib.sha256(
                     (kwargs["call"].system_prompt + kwargs["call"].prompt).encode()
                 ).hexdigest(),
@@ -98,9 +97,6 @@ def _report(name, pool, service, **result):
                     ),
                     "corpus_sha256": hashlib.sha256(
                         (_FIXTURES / "self_report_authorship.json").read_bytes()
-                    ).hexdigest(),
-                    "prompts_sha256": hashlib.sha256(
-                        (PHASE1_EXTRACT_SYSTEM_PROMPT + SELF_REPORT_REVIEW_PROMPT).encode()
                     ).hexdigest(),
                     "responses": service.responses,
                     **result,

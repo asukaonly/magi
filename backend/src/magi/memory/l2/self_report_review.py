@@ -98,10 +98,6 @@ the directive and its value. Otherwise leave directive_ref empty. Never copy tex
 - "remember": explicitly asks to retain this fact. Prefer the more specific
   actions above where applicable. Do not decide whether anything is saved.
 
-Return JSON only: {"reviews":[{"claim_index":0,"verdict":"supported","chat_action":"none","directive_ref":""}]}.
-A supported preference entry also needs its scope, for example
-{"claim_index":1,"verdict":"supported","preference_scope":"occasion","chat_action":"none","directive_ref":""}.
-Copy each candidate's integer claim_index exactly once. Never omit a candidate.
 """
 
 _VERDICTS = frozenset(
@@ -236,7 +232,22 @@ async def review_self_report_claims(
         event_id for candidate in candidates for event_id in candidate["antecedent_event_ids"]
     }
     messages = [_review_message(event) for event in event_window.events]
-    instructions = SELF_REPORT_REVIEW_PROMPT
+    rows = [
+        {
+            "claim_index": index,
+            "verdict": "verdict",
+            **({"preference_scope": "occasion|recent|general"} if predicate in _PREFERENCE_PREDICATES else {}),
+            "chat_action": "none",
+            "directive_ref": "",
+        }
+        for index, predicate in expected.items()
+    ]
+    instructions = (
+        SELF_REPORT_REVIEW_PROMPT
+        + "Return JSON only. Judge each supplied index once in this structure:\n"
+        + json.dumps({"reviews": rows}, separators=(",", ":"))
+        + "\n"
+    )
     if len(event_window.events) == 1 and chat_learning_scope(event_window.events[0].metadata_json) == "user":
         instructions += (
             "\nReply feedback is one cited span. Only support a self-contained standing "

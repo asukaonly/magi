@@ -147,6 +147,32 @@ async def test_review_failure_prevents_extraction_success(response):
 
 
 @pytest.mark.asyncio
+async def test_review_requests_only_the_actual_self_indices_and_their_required_fields():
+    result = L2Phase1Result.from_dict({"fact_claims": [
+        {"subject_ref": owner, "predicate": predicate, "object_ref": name}
+        for owner, predicate, name in [
+            ("person:a", "LIKES", "music"), ("user:self", "VISITED", "Kyoto"),
+            ("person:b", "USES", "Vim"), ("user:self", "LIKES", "coffee"),
+        ]
+    ]})
+
+    async def review(**kwargs):
+        schema = json.loads(kwargs["system_prompt"].strip().splitlines()[-1])["reviews"]
+        assert [row["claim_index"] for row in schema] == [1, 3]
+        assert "preference_scope" not in schema[0]
+        assert set(schema[1]["preference_scope"].split("|")) == {"occasion", "recent", "general"}
+        assert kwargs["contract_validator"]({"reviews": schema})
+        return {"reviews": [
+            {"claim_index": 3, "verdict": "uncertain"}, {"claim_index": 1, "verdict": "supported"},
+        ]}
+
+    await review_self_report_claims(
+        generate_json=review, result=result, event_window=L2EventWindow(), context_messages=[],
+    )
+    assert [row.object_ref for row in result.fact_claims] == ["music", "Kyoto", "Vim"]
+
+
+@pytest.mark.asyncio
 async def test_empty_or_third_party_results_need_no_self_review():
     async def never_call(**kwargs):
         pytest.fail("No self claim should request semantic review")
