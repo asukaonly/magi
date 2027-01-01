@@ -1079,7 +1079,10 @@ async def test_native_recall_never_discovers_connections_from_semantic_hints(tmp
     assert recall["access"]["checked"] == ["native_chat"]
     assert recall["access"]["matched"] == {"retained": int(has_match), "live": 0}
     text = compact_historical_recall(recall, max_items=4, max_text_chars=500)
-    assert "native_chat" in text and "gmail" not in text and "work" not in text
+    assert 'search_scope: {"sources": "native_chat"' in text
+    assert "permitted" not in text and "matched" not in text
+    assert "gmail" not in text and "work" not in text
+    assert recall["access"]["permitted"] == "native_chat"
     assert "no_matching_source" not in text
 
 

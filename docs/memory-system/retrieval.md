@@ -80,8 +80,10 @@ The personal retrieval result and diagnostic trace distinguish the permitted
 universe and effective read policy from completed checks and the number of
 retained and live findings on this page. Source reports identify actual
 connection and contribution checks, including coverage reused from sync.
-Eligibility is not a completed read. A timeout or denial is not an empty
-search. Only records delivered within the model's evidence window are
+The model receives `search_scope` with source coverage, policy and completed
+checks. This describes where retrieval looked. Only delivered findings can
+establish a match for this consumer. Permission for an action is evaluated
+at its own dispatch boundary. A timeout or denial is not an empty search. Only records delivered within the model's evidence window are
 available as references. Page counts never imply completeness.
 
 Under `query_only`, asking about a personal detail does not grant
