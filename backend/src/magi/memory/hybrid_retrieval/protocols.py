@@ -110,6 +110,21 @@ class L1StoreProtocol(Protocol):
 class L2StoreProtocol(Protocol):
     """Interface expected by :class:`L2Handler` from the L2 knowledge-graph store."""
 
+    async def list_episodes(
+        self, *, statuses: list[str], time_start: float | None, time_end: float | None, limit: int,
+    ) -> list[dict[str, Any]]: ...
+
+    async def get_episode(self, *, episode_id: str) -> dict[str, Any] | None: ...
+
+    async def list_experiences(
+        self, *, statuses: list[str], time_start: float | None, time_end: float | None,
+        owner: str | None, terms: list[str], limit: int | None,
+    ) -> list[dict[str, Any]]: ...
+
+    async def list_experience_members(
+        self, *, experience_id: str, limit: int,
+    ) -> list[dict[str, Any]]: ...
+
     async def batch_get_tom_snapshots(
         self,
         *,

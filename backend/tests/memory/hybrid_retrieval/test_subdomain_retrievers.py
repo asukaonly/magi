@@ -278,6 +278,32 @@ async def test_episode_retrieval_filters_real_intervals_and_ranks_entity_overlap
     real_store.search_episodes_fts.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "context,episode_range,experience_range",
+    [
+        (TemporalContext(), (None, None), (None, None)),
+        (TemporalContext(mode="current"), (33 * 86400, None), (10 * 86400, None)),
+        (TemporalContext(mode="as_of", anchor=40 * 86400),
+         (39 * 86400, 41 * 86400), (33 * 86400, 47 * 86400)),
+        (TemporalContext(mode="during", start=0, end=120), (0, 120), (0, 120)),
+        (TemporalContext(mode="since", start=0), (0, None), (0, None)),
+        (TemporalContext(mode="after", start=30), (30, None), (30, None)),
+        (TemporalContext(mode="before", end=0), (None, 0), (None, 0)),
+    ],
+)
+async def test_episode_and_experience_windows(monkeypatch, context, episode_range, experience_range):
+    monkeypatch.setattr(temporal_module.time, "time", lambda: 40 * 86400)
+    store = _make_store()
+    plan = _make_plan(temporal_context=context)
+    await retrieve_episodes(plan, store)
+    await retrieve_experiences(plan, store, owner="user:test")
+    for read, expected in [(store.list_episodes, episode_range), (store.list_experiences, experience_range)]:
+        options = read.await_args.kwargs
+        assert (options.get("time_start"), options.get("time_end")) == expected
+    assert store.list_experiences.await_args.kwargs["owner"] == "user:test"
+
+
 class TestRetrieveExperiences:
     @pytest.mark.asyncio
     async def test_matches_user_curated_experience_text_and_expands_members(self):

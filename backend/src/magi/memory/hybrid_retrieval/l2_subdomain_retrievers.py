@@ -21,7 +21,8 @@ from .governed_l2_recall import GovernedL2RecallView
 from .grounding import L2GroundingPlan
 from .assertion_relevance import ASSERTION_PAGE_SIZE, rank_assertions
 from .assertion_semantic import AssertionSemanticSelector, MAX_CANDIDATES, assertion_semantic_identity
-from .models import RetrievalConfig
+from .models import RetrievalConfig, TemporalContext
+from .protocols import L2StoreProtocol
 from .temporal import compute_temporal_score
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ async def retrieve_assertions(
 
     async def pages() -> AsyncIterator[list[dict[str, Any]]]:
         """Use the same subject and target scope before selection and at revalidation."""
-        for target_id in plan.object_entity_ids or [None]:
+        for target_id in plan.object_entity_ids or (None,):
             async for page in store.iter_tom_assertions(
                 entity_ids=entity_ids, trait_families=trait_families,
                 validation_states=validation_states, target_entity_id=target_id,
@@ -99,9 +100,9 @@ async def retrieve_assertions(
             trace["page_count"] += 1
             trace["slot_candidate_count"] += page_trace.get("slot_candidate_count", 0)
             trace["ranking"] = page_trace.get("ranking", "not_needed")
-            for key in ("relevance_gate", "relevance_gate_floor", "relevance_gate_calibrated"):
-                if key in page_trace:
-                    trace[key] = page_trace[key]
+            for field in ("relevance_gate", "relevance_gate_floor", "relevance_gate_calibrated"):
+                if field in page_trace:
+                    trace[field] = page_trace[field]
             if page_trace.get("fallback_reason"):
                 trace["fallback_reason"] = page_trace["fallback_reason"]
             assertions.extend(ranked)
@@ -187,13 +188,13 @@ def _infer_assertion_trait_families(plan: L2GroundingPlan) -> list[str] | None:
     return None
 
 
-def _infer_assertion_states(tc: Any) -> list[str] | None:
+def _infer_assertion_states(tc: TemporalContext) -> list[str] | None:
     """Determine which validation states to include based on temporal mode.
 
     Must mirror the states `derive_validation_state` actually emits — including
     the graduated ``stable`` state — so the strongest ToM facts stay retrievable.
     """
-    if tc is None or tc.mode in ("none", "current"):
+    if tc.mode in ("none", "current"):
         return list(ACTIVE_VALIDATION_STATES)
     return list(HISTORICAL_VALIDATION_STATES)
 
@@ -205,7 +206,7 @@ def _infer_assertion_states(tc: Any) -> list[str] | None:
 
 async def retrieve_snapshots(
     plan: L2GroundingPlan,
-    store: Any,
+    store: L2StoreProtocol,
 ) -> list[dict[str, Any]]:
     """Retrieve ToM snapshots, splitting current vs historical evidence."""
     entities = _snapshot_query_entities(plan)
@@ -262,7 +263,7 @@ def _snapshot_query_entities(plan: L2GroundingPlan) -> list[dict[str, str]]:
 
 def _extract_snapshot_history(
     snapshot: dict[str, Any],
-    tc: Any,
+    tc: TemporalContext,
 ) -> list[dict[str, Any]]:
     """Extract timestamped history entries from snapshot that match the temporal context."""
     results: list[dict[str, Any]] = []
@@ -312,9 +313,9 @@ def _parse_json_field(raw: Any) -> list[dict[str, Any]]:
     return []
 
 
-def _timestamp_in_window(ts: float, tc: Any) -> bool:
+def _timestamp_in_window(ts: float, tc: TemporalContext) -> bool:
     """Check if a timestamp falls within the temporal context window."""
-    if tc is None or tc.mode == "none":
+    if tc.mode == "none":
         return True
     if tc.mode == "current":
         return True
@@ -338,7 +339,7 @@ def _timestamp_in_window(ts: float, tc: Any) -> bool:
 
 async def retrieve_episodes(
     plan: L2GroundingPlan,
-    store: Any,
+    store: L2StoreProtocol,
     *,
     limit: int = 10,
 ) -> list[dict[str, Any]]:
@@ -350,7 +351,8 @@ async def retrieve_episodes(
     them match on content mostly spends token budget on noise.
     """
     tc = plan.temporal_context
-    episodes = await _query_episodes_by_time(store, tc, limit=limit)
+    start, end = _narrative_window(tc, recent_days=7, anchor_days=1)
+    episodes = await store.list_episodes(statuses=["active"], time_start=start, time_end=end, limit=limit)
 
     for ep in episodes:
         ep["_temporal_score"] = _compute_episode_temporal_score(ep, tc)
@@ -369,36 +371,25 @@ async def retrieve_episodes(
     return episodes[:limit]
 
 
-async def _query_episodes_by_time(
-    store: Any,
-    tc: Any,
-    *,
-    limit: int = 10,
-) -> list[dict[str, Any]]:
-    """Query episodes using temporal window."""
-    kwargs: dict[str, Any] = {"limit": limit}
-
-    if tc is not None and tc.mode != "none":
-        if tc.mode == "current":
-            kwargs["time_start"] = time.time() - 86400 * 7
-        elif tc.mode == "as_of" and tc.anchor is not None:
-            kwargs["time_start"] = tc.anchor - 86400
-            kwargs["time_end"] = tc.anchor + 86400
-        elif tc.mode == "during" and tc.start is not None and tc.end is not None:
-            kwargs["time_start"] = tc.start
-            kwargs["time_end"] = tc.end
-        elif tc.mode == "since" and tc.start is not None:
-            kwargs["time_start"] = tc.start
-        elif tc.mode == "before" and tc.end is not None:
-            kwargs["time_end"] = tc.end
-        elif tc.mode == "after" and tc.start is not None:
-            kwargs["time_start"] = tc.start
-
-    kwargs["statuses"] = ["active"]
-    return await store.list_episodes(**kwargs)
+def _narrative_window(
+    tc: TemporalContext, *, recent_days: int, anchor_days: int,
+) -> tuple[float | None, float | None]:
+    """Use the same explicit interval, with domain-specific recency and anchor windows."""
+    if tc.mode == "current":
+        return time.time() - 86400 * recent_days, None
+    if tc.mode == "as_of" and tc.anchor is not None:
+        radius = 86400 * anchor_days
+        return tc.anchor - radius, tc.anchor + radius
+    if tc.mode == "during" and tc.start is not None and tc.end is not None:
+        return tc.start, tc.end
+    if tc.mode in ("since", "after"):
+        return tc.start, None
+    if tc.mode == "before":
+        return None, tc.end
+    return None, None
 
 
-def _compute_episode_temporal_score(ep: dict[str, Any], tc: Any) -> float:
+def _compute_episode_temporal_score(ep: dict[str, Any], tc: TemporalContext) -> float:
     """Score episode temporal fit."""
     return compute_temporal_score(
         tc,
@@ -431,7 +422,7 @@ def _compute_entity_overlap(ep: dict[str, Any], plan: L2GroundingPlan) -> float:
 
 async def retrieve_experiences(
     plan: L2GroundingPlan,
-    store: Any,
+    store: L2StoreProtocol,
     *,
     owner: str | None = None,
     limit: int = 10,
@@ -442,15 +433,14 @@ async def retrieve_experiences(
     keeps matching conservative: a query with textual/entity signals must match
     experience text or anchors before it can surface.
     """
-    if not callable(getattr(store, "list_experiences", None)):
-        return []
-
     tc = plan.temporal_context
     terms = _experience_search_terms(plan)
     anchors = [*plan.subject_entity_ids, *plan.object_entity_ids]
     has_query_signal = bool(terms or anchors)
-    experiences = await _query_experiences_by_time(
-        store, tc, owner=owner, terms=list(dict.fromkeys([*terms, *(key.lower() for key in anchors)])),
+    start, end = _narrative_window(tc, recent_days=30, anchor_days=7)
+    experiences = await store.list_experiences(
+        owner=owner, terms=list(dict.fromkeys([*terms, *(key.lower() for key in anchors)])),
+        statuses=list(_ACTIVE_EXPERIENCE_STATUSES), time_start=start, time_end=end,
         limit=None if has_query_signal else max(limit * 4, 20),
     )
 
@@ -487,35 +477,6 @@ async def retrieve_experiences(
     for experience in selected:
         await _attach_experience_members(experience, store)
     return selected
-
-
-async def _query_experiences_by_time(
-    store: Any,
-    tc: Any,
-    *,
-    owner: str | None,
-    terms: list[str],
-    limit: int | None,
-) -> list[dict[str, Any]]:
-    kwargs: dict[str, Any] = {
-        "limit": limit, "statuses": list(_ACTIVE_EXPERIENCE_STATUSES), "terms": terms, "owner": owner,
-    }
-    if tc is not None and tc.mode != "none":
-        if tc.mode == "current":
-            kwargs["time_start"] = time.time() - 86400 * 30
-        elif tc.mode == "as_of" and tc.anchor is not None:
-            kwargs["time_start"] = tc.anchor - 86400 * 7
-            kwargs["time_end"] = tc.anchor + 86400 * 7
-        elif tc.mode == "during" and tc.start is not None and tc.end is not None:
-            kwargs["time_start"] = tc.start
-            kwargs["time_end"] = tc.end
-        elif tc.mode == "since" and tc.start is not None:
-            kwargs["time_start"] = tc.start
-        elif tc.mode == "before" and tc.end is not None:
-            kwargs["time_end"] = tc.end
-        elif tc.mode == "after" and tc.start is not None:
-            kwargs["time_start"] = tc.start
-    return await store.list_experiences(**kwargs)
 
 
 def _experience_is_visible(experience: dict[str, Any]) -> bool:
@@ -637,9 +598,9 @@ def _compute_experience_quality_score(experience: dict[str, Any]) -> float:
     return min(1.0, narrative * 0.35 + episode_count * 0.20 + event_count * 0.25 + user_signal)
 
 
-async def _attach_experience_members(experience: dict[str, Any], store: Any) -> None:
+async def _attach_experience_members(experience: dict[str, Any], store: L2StoreProtocol) -> None:
     experience_id = str(experience.get("experience_id") or "").strip()
-    if not experience_id or not callable(getattr(store, "list_experience_members", None)):
+    if not experience_id:
         experience["members"] = []
         experience["source_episode_ids"] = []
         experience["source_event_ids"] = []
@@ -666,8 +627,8 @@ async def _attach_experience_members(experience: dict[str, Any], store: Any) -> 
     experience["source_episodes"] = await _load_member_episodes(store, episode_ids)
 
 
-async def _load_member_episodes(store: Any, episode_ids: list[str]) -> list[dict[str, Any]]:
-    if not episode_ids or not callable(getattr(store, "get_episode", None)):
+async def _load_member_episodes(store: L2StoreProtocol, episode_ids: list[str]) -> list[dict[str, Any]]:
+    if not episode_ids:
         return []
     episodes: list[dict[str, Any]] = []
     for episode_id in episode_ids[:_MAX_SOURCE_EPISODES_PER_EXPERIENCE]:

@@ -354,6 +354,7 @@ BOUNDARY_TARGETS=(
   magi/memory/history_discovery.py magi/memory/history_scan.py magi/memory/history_ranking.py
   magi/memory/history_anchor.py magi/memory/history_signals.py
   magi/memory/hybrid_retrieval/models.py magi/memory/hybrid_retrieval/protocols.py
+  magi/memory/hybrid_retrieval/l2_subdomain_retrievers.py
   magi/memory/retrieval_projection.py magi/memory/retrieval_projection_summary.py
   magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
   magi/memory/l0/working/projection.py magi/memory/hybrid_retrieval/planned_mentions.py
