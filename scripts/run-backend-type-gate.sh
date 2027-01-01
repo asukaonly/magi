@@ -282,6 +282,7 @@ BOUNDARY_TARGETS=(
   magi/chat/attachment_storage.py magi/chat/channel_sessions.py magi/chat/client_environment.py
   magi/chat/code_delegation_artifacts.py magi/chat/contracts.py magi/chat/conversation_log
   magi/chat/errors.py magi/chat/first_context_projection.py magi/chat/memory_projection_clear.py
+  magi/chat/memory_withdrawal.py
   magi/chat/message_frontier.py magi/chat/message_notifications.py magi/chat/model_context.py
   magi/chat/ownership_ports.py magi/chat/pdf_attachment_parser.py magi/chat/portrait/contracts.py
   magi/chat/ports.py magi/chat/projector.py magi/chat/provider.py

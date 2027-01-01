@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from magi.events.events import EventTypes
 from magi.events.explicit_memory import remember_input
@@ -14,6 +14,17 @@ from magi.memory.chat_turn_links import is_chat_original
 from magi.memory.use_context import current_use, native_chat, private_original
 from magi.memory.evidence.policy import FACT_CANDIDATE_SCOPES, is_user_fact_candidate
 from magi.memory.unified_store import UnifiedMemoryStore
+
+
+class _OriginalSelection(TypedDict):
+    """Identical filters for counting and reading the complete set of originals."""
+
+    user_id: str
+    source_filters: list[str]
+    event_type: str
+    query: str
+    end_time: float
+    l1_retrieval_scopes: list[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +117,7 @@ async def withdraw_chat_memory(
     async with memory.chat_forget_operation_guard():
         # Read the complete matching set in one provider query, including ties and
         # old values, without treating a ranked or truncated page as authorization.
-        filters = dict(
+        filters = _OriginalSelection(
             user_id=user_id,
             source_filters=["chat"],
             event_type=EventTypes.USER_MESSAGE,
@@ -150,8 +161,8 @@ async def withdraw_chat_memory(
                 first_owner = min(first_owner, event["timestamp"])
             else:
                 first_update = min(first_update, event["timestamp"])
-            identity = (event["session_id"], event["turn_id"], event["source_item_id"])
-            if selected.setdefault(event["event_id"], identity) != identity:
+            origin = (event["session_id"], event["turn_id"], event["source_item_id"])
+            if selected.setdefault(event["event_id"], origin) != origin:
                 raise RuntimeError("Conflicting identities for a selected chat event")
         if not selected:
             return WithdrawalResult("not_found")
