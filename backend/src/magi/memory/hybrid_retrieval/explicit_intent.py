@@ -28,6 +28,13 @@ def _spaces(match: re.Match[str]) -> str:
     return " " * len(match.group())
 
 
+def quoted_literals(text: str) -> list[str]:
+    """Return user-supplied literals intact, including titles and short identifiers."""
+    return list(dict.fromkeys(
+        value for match in _QUOTES.finditer(text) if (value := match[0][1:-1].strip())
+    ))
+
+
 def unquoted_text(text: str) -> str:
     """Keep corrections and cancellations visible when reading candidate evidence."""
     return _QUOTES.sub(_spaces, text)

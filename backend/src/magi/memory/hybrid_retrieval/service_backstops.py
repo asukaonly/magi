@@ -24,7 +24,7 @@ from .models import (
 )
 from .service_plan_augmentation import _apply_request_constraints
 from .service_plan_execution import HybridRetrievalPlanExecutionMixin
-from .service_policy import comparison_backstop_queries, plan_signature, rule_backstop_reason
+from .service_policy import missing_literals, plan_signature, rule_backstop_reason
 
 
 _ARCHIVE_CANDIDATE_WINDOW = 20
@@ -43,9 +43,9 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
         l1: Optional[L1Handler],
         primary_plans: list[LayerQueryPlan],
     ) -> None:
-        """Run rule-based and comparison backstops when primary results are insufficient."""
+        """Retry the original plan when needed and recover uncovered quoted terms."""
         host = cast(Any, self)
-        backstop_reason = self._rule_backstop_reason(
+        backstop_reason = rule_backstop_reason(
             query=request.query,
             payload=payload,
             decision_source=decision.source,
@@ -81,13 +81,8 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
                 payload.trace["rule_backstop_reason"] = backstop_reason
                 payload.trace["rule_backstop_count"] = host._count_results(payload)
 
-        backstop_queries = self._comparison_backstop_queries(
-            query=request.query,
-            payload=payload,
-            decision_source=decision.source,
-        )
-        if backstop_queries:
-            comparison_plans = [
+        if literals := missing_literals(request.query, payload):
+            literal_plans = [
                 LayerQueryPlan(
                     layer="L1",
                     conditions=L1Conditions(
@@ -100,13 +95,13 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
                     time_range=decision.time_range,
                     is_fallback=False,
                 )
-                for content_query in backstop_queries
+                for content_query in literals
             ]
             await self._execute_and_merge_plans(
-                comparison_plans, payload, l1=l1, request=request, label="Comparison backstop plan",
+                literal_plans, payload, l1=l1, request=request, label="Quoted literal plan",
             )
-            payload.trace["comparison_backstop_triggered"] = True
-            payload.trace["comparison_backstop_count"] = host._count_results(payload)
+            payload.trace["literal_backstop_triggered"] = True
+            payload.trace["literal_backstop_count"] = host._count_results(payload)
 
     async def _run_fallback_if_needed(
         self,
@@ -309,24 +304,6 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
         added += len(originals)
         if added:
             payload.trace["cold_archive_hits"] = added
-
-    @staticmethod
-    def _rule_backstop_reason(
-        *,
-        query: str,
-        payload: RetrievalPayload,
-        decision_source: str,
-    ) -> str | None:
-        return rule_backstop_reason(query=query, payload=payload, decision_source=decision_source)
-
-    @staticmethod
-    def _comparison_backstop_queries(
-        *,
-        query: str,
-        payload: RetrievalPayload,
-        decision_source: str,
-    ) -> list[str]:
-        return comparison_backstop_queries(query=query, payload=payload, decision_source=decision_source)
 
 
 __all__ = ["HybridRetrievalBackstopMixin"]

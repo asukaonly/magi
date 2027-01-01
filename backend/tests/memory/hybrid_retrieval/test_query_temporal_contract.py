@@ -408,8 +408,6 @@ async def test_service_augmentation_and_rule_backstop_share_semantic_range():
     payload = RetrievalPayload()
     primary = service._prepare_primary_plans(decision, request=request, payload=payload)
     assert all(plan.time_range == decision.time_range for plan in primary)
-    service._rule_backstop_reason = lambda **kwargs: "synthetic backstop"
-    service._comparison_backstop_queries = lambda **kwargs: []
     service._execute_and_merge_plans = AsyncMock()
     await service._run_backstops(request, decision, inp, payload, l1=None, primary_plans=[])
     backstop = service._execute_and_merge_plans.call_args.args[0]

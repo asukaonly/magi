@@ -373,7 +373,10 @@ the topology constraint. Platform checks may follow a person's `PRESENCE_OF`
 links to verify an `ON_PLATFORM` relation. Unproven targets are excluded.
 
 The classifier interprets the operation, domain, freshness, time and query
-terms together. Respect quoted titles and rejected requests. The semantic
+terms together. The existing expansion slots can search two subjects independently.
+The host retries uncovered quoted literals with the original source, context
+and time constraints. Connectives, month names and mention order confer no
+comparison or date authority. Respect quoted titles and rejected requests. The semantic
 frame alone supplies entity roles and relation direction. A proposed
 search phrase may be a paraphrase. It cannot change the caller's mode,
 source, identity or calendar constraints. Structured counts and layer

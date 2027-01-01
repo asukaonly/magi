@@ -25,7 +25,7 @@ def compact_trace_meta(trace: Any) -> dict[str, Any]:
         "l2_query_trace",
         "rule_backstop_triggered",
         "rule_backstop_reason",
-        "comparison_backstop_triggered",
+        "literal_backstop_triggered",
     )
     return {key: trace.get(key) for key in allowed_keys if key in trace}
 

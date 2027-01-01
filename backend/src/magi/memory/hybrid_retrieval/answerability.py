@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
+from .explicit_intent import quoted_literals
+
 _RERANK_STOP_WORDS = {
     "a",
     "an",
@@ -189,29 +191,7 @@ def extract_query_phrases(tokens: Sequence[str]) -> list[str]:
 
 def extract_quoted_spans(text: str) -> list[str]:
     """Extract normalized quoted spans from a query."""
-    quoted: list[str] = []
-    for match in re.finditer(r"""["']([^"']{3,})["']""", str(text or "")):
-        normalized = " ".join(extract_query_tokens(match.group(1)))
-        if normalized:
-            quoted.append(normalized)
-    return quoted
-
-
-def extract_comparison_spans(text: str) -> list[str]:
-    """Extract lightweight unquoted comparison candidates from a query."""
-    spans: list[str] = []
-    query = str(text or "")
-    pattern = re.compile(
-        r"(?:^|[,:;]|\bbetween\b)\s*(?:the\s+)?([a-z][a-z0-9]*(?:\s+[a-z0-9]+){0,3})\s+or\s+"
-        r"(?:the\s+)?([a-z][a-z0-9]*(?:\s+[a-z0-9]+){0,3})(?=$|[?.!,])",
-        re.IGNORECASE,
-    )
-    for match in pattern.finditer(query):
-        for group in (1, 2):
-            normalized = " ".join(extract_query_tokens(match.group(group)))
-            if normalized and normalized not in spans:
-                spans.append(normalized)
-    return spans
+    return [" ".join(tokens) for span in quoted_literals(text) if (tokens := extract_query_tokens(span))]
 
 
 def has_temporal_anchor(content: str) -> bool:

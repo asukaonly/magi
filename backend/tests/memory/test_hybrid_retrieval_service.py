@@ -28,6 +28,7 @@ from magi.memory.hybrid_retrieval.service import (
     HybridRetrievalService,
     build_retrieval_config_from_app_config,
 )
+from magi.memory.hybrid_retrieval.service_policy import missing_literals, rule_backstop_reason
 
 
 def _make_memory(**stores):
@@ -258,16 +259,17 @@ def test_build_retrieval_config_reads_memory_reranker_settings():
 
 
 @pytest.mark.asyncio
-async def test_comparison_backstop_preserves_request_scope_and_decision_time():
+async def test_literal_backstop_preserves_request_scope_and_decision_time():
     svc = HybridRetrievalService(
         _make_memory(),
         config=RetrievalConfig(intent_decider_llm_enabled=False),
     )
     time_range = TimeRange(as_of=1_700_000_000.0)
-    decision = IntentDecision(query_mode="exact_fact", source="llm", time_range=time_range)
-    request = _make_request(context_scope=context_scope(project="magi", activity="coding"))
-    svc._rule_backstop_reason = MagicMock(return_value=None)
-    svc._comparison_backstop_queries = MagicMock(return_value=["expanded comparison"])
+    decision = IntentDecision(query_mode="exact_fact", source="rule_fallback", time_range=time_range)
+    request = _make_request(
+        query="二月说过的《Tea or Coffee》是哪本书？", source_filters=["chat"], domain_filters=["user_authored"],
+        context_scope=context_scope(project="magi", activity="coding"),
+    )
     svc._execute_and_merge_plans = AsyncMock()
 
     await svc._run_backstops(
@@ -281,6 +283,9 @@ async def test_comparison_backstop_preserves_request_scope_and_decision_time():
 
     plans = svc._execute_and_merge_plans.await_args.args[0]
     assert len(plans) == 1
+    assert plans[0].conditions.content_query == "Tea or Coffee"
+    assert plans[0].conditions.source_filters == ["chat"]
+    assert plans[0].conditions.domain_filters == ["user_authored"]
     assert plans[0].conditions.context_scope == context_scope(project="magi", activity="coding")
     assert plans[0].time_range == time_range
 
@@ -1506,276 +1511,47 @@ class TestServiceFallback:
         assert result.trace["rule_backstop_triggered"] is True
         assert result.trace["rule_backstop_reason"] == "missing_quoted_coverage"
 
-    @pytest.mark.asyncio
-    async def test_rule_backstop_runs_when_llm_primary_misses_an_unquoted_comparison_candidate(
-        self,
-    ):
-        mem = _make_memory(l2=_make_governance_l2_store())
-        svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
-        llm_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(content_query="compare February vehicle care", limit=10),
-            is_fallback=False,
-        )
-        rule_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(content_query="bike car February", limit=10),
-            is_fallback=False,
-        )
-        svc._intent_decider.decide = AsyncMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[llm_plan],
-                source="llm",
-                reasoning="llm broadened the comparison into a generic maintenance query",
-            )
-        )
-        svc._intent_decider._rule_engine.evaluate = MagicMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[rule_plan],
-                source="rule_fallback",
-                reasoning="rule preserves both compared vehicles",
-            )
-        )
+    @pytest.mark.parametrize("query", [
+        "Which came first in February, the bike or the car?",
+        "Can you find my order number for the coffee or tea sampler?",
+        "先去了南京还是苏州？",
+        "Don't split words I didn't quote.",
+    ])
+    def test_unquoted_prose_does_not_authorize_extra_searches(self, query):
+        payload = RetrievalPayload(l1_events=[{"content": "I repaired the bike."}])
+        assert rule_backstop_reason(query=query, payload=payload, decision_source="llm") is None
+        assert missing_literals(query, payload) == []
 
-        llm_events = [
-            {
-                "event_id": "evt-bike",
-                "session_id": "answer_b535969f_2",
-                "turn_id": "answer_b535969f_2:turn-11",
-                "timestamp": 11.0,
-                "content": "I got my bike repaired back in mid-February.",
-                "author_type": "user",
-            }
-        ]
-        rule_event = {
-            "event_id": "evt-car",
-            "session_id": "answer_b535969f_1",
-            "turn_id": "answer_b535969f_1:turn-1",
-            "timestamp": 1.0,
-            "content": "I washed my current Corolla on Monday, February 27th.",
-            "author_type": "user",
-        }
-
-        async def _execute_plan_side_effect(plan, **kwargs):
-            if plan.conditions.content_query == llm_plan.conditions.content_query:
-                return llm_events
-            if plan.conditions.content_query == rule_plan.conditions.content_query:
-                return [rule_event]
-            raise AssertionError(f"Unexpected query plan: {plan.conditions.content_query}")
-
-        with patch(
-            "magi.memory.hybrid_retrieval.service_plan_execution.execute_layer_plan",
-            new=AsyncMock(side_effect=_execute_plan_side_effect),
-        ):
-            result = await svc.query(
-                _make_request(
-                    query="Which vehicle did I take care of first in February, the bike or the car?"
-                )
-            )
-
-        assert {event["event_id"] for event in result.l1_events} == {"evt-bike", "evt-car"}
-        assert result.trace["rule_backstop_triggered"] is True
-        assert result.trace["rule_backstop_reason"] == "missing_comparison_coverage"
+    def test_missing_literals_preserve_titles_and_ignore_months_and_duplicates(self):
+        query = "In February I mentioned 'The Crown', “Game of Thrones”, 《去或留》 and “Game of Thrones”."
+        payload = RetrievalPayload(l1_events=[{"content": "I watched The Crown."}])
+        assert missing_literals(query, payload) == ["Game of Thrones", "去或留"]
 
     @pytest.mark.asyncio
-    async def test_rule_backstop_runs_when_unquoted_comparison_spans_only_appear_in_one_noisy_event(
-        self,
-    ):
-        mem = _make_memory(l2=_make_governance_l2_store())
-        svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
-        llm_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(content_query="vehicle care order in February", limit=10),
-            is_fallback=False,
-        )
-        rule_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(content_query="bike car February maintenance", limit=10),
-            is_fallback=False,
-        )
-        svc._intent_decider.decide = AsyncMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[llm_plan],
-                source="llm",
-                reasoning="llm found one semantically related event that mentions both vehicles",
-            )
-        )
-        svc._intent_decider._rule_engine.evaluate = MagicMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[rule_plan],
-                source="rule_fallback",
-                reasoning="rule broadens search to recover separate vehicle events",
-            )
-        )
+    async def test_model_planned_searches_find_separately_recorded_subjects(self, tmp_path):
+        from _shared.memory_events import projected_event
+        from magi.events.events import EventTypes
 
-        llm_events = [
-            {
-                "event_id": "evt-mixed",
-                "session_id": "answer_b535969f_1",
-                "turn_id": "answer_b535969f_1:turn-9",
-                "timestamp": 21.0,
-                "content": (
-                    "I recently had to take my bike in for repairs, and it made me realize how much "
-                    "I rely on my car for daily errands."
-                ),
-                "author_type": "user",
-            }
-        ]
-        rule_events = [
-            {
-                "event_id": "evt-bike",
-                "session_id": "answer_b535969f_2",
-                "turn_id": "answer_b535969f_2:turn-11",
-                "timestamp": 11.0,
-                "content": "I got my bike repaired back in mid-February.",
-                "author_type": "user",
-            },
-            {
-                "event_id": "evt-car",
-                "session_id": "answer_b535969f_1",
-                "turn_id": "answer_b535969f_1:turn-1",
-                "timestamp": 1.0,
-                "content": "I washed my current Corolla on Monday, February 27th.",
-                "author_type": "user",
-            },
-        ]
-
-        async def _execute_plan_side_effect(plan, **kwargs):
-            if plan.conditions.content_query == llm_plan.conditions.content_query:
-                return llm_events
-            if plan.conditions.content_query == rule_plan.conditions.content_query:
-                return rule_events
-            raise AssertionError(f"Unexpected query plan: {plan.conditions.content_query}")
-
-        with patch(
-            "magi.memory.hybrid_retrieval.service_plan_execution.execute_layer_plan",
-            new=AsyncMock(side_effect=_execute_plan_side_effect),
-        ):
-            result = await svc.query(
-                _make_request(
-                    query="Which vehicle did I take care of first in February, the bike or the car?"
-                )
-            )
-
-        assert {event["event_id"] for event in result.l1_events} == {
-            "evt-mixed",
-            "evt-bike",
-            "evt-car",
-        }
-        assert result.trace["rule_backstop_triggered"] is True
-        assert result.trace["rule_backstop_reason"] == "missing_comparison_coverage"
-
-    @pytest.mark.asyncio
-    async def test_comparison_backstop_runs_candidate_queries_when_rule_backstop_still_misses_coverage(
-        self,
-    ):
-        mem = _make_memory(l2=_make_governance_l2_store())
-        svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
-        llm_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(content_query="vehicle care order in February", limit=10),
-            is_fallback=False,
+        store = build_l1_store(db_path=str(tmp_path / "l1.db"), vector_enabled=False)
+        for key, text, owner in [
+            ("bike", "I repaired my bike on the tenth.", "u1"),
+            ("car", "My car was serviced on the twelfth.", "u1"),
+            ("foreign", "I had my car and bike repaired.", "u2"),
+        ]:
+            await store.store(projected_event(
+                event_id=key, event_type=EventTypes.USER_MESSAGE, content=text, source="chat", author_type="user",
+                session_id="s1", turn_id=key, user_id=owner,
+            ))
+        service = HybridRetrievalService(_make_memory(l1=store), config=RetrievalConfig(intent_decider_llm_enabled=False))
+        decision = IntentDecision(
+            query_mode="event_stream", source="llm", expanded_queries=["bike", "car"],
+            plans=[LayerQueryPlan(layer="L1", conditions=L1Conditions(content_query="vehicle chronology"))],
         )
-        rule_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(
-                content_query="Which vehicle did I take care of first in February, the bike or the car?",
-                limit=10,
-            ),
-            is_fallback=False,
-        )
-        svc._intent_decider.decide = AsyncMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[llm_plan],
-                source="llm",
-                reasoning="llm found one related comparison event",
-            )
-        )
-        svc._intent_decider._rule_engine.evaluate = MagicMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[rule_plan],
-                source="rule_fallback",
-                reasoning="rule retries the original query",
-            )
-        )
-
-        mixed_event = {
-            "event_id": "evt-mixed",
-            "session_id": "answer_b535969f_1",
-            "turn_id": "answer_b535969f_1:turn-9",
-            "timestamp": 21.0,
-            "content": "I recently had to take my bike in for repairs, and it made me realize how much I rely on my car.",
-            "author_type": "user",
-        }
-        car_event = {
-            "event_id": "evt-car",
-            "session_id": "answer_b535969f_1",
-            "turn_id": "answer_b535969f_1:turn-1",
-            "timestamp": 1.0,
-            "content": "I washed my current Corolla on Monday, February 27th.",
-            "author_type": "user",
-        }
-
-        async def _execute_plan_side_effect(plan, **kwargs):
-            query = plan.conditions.content_query
-            if query == llm_plan.conditions.content_query:
-                return [mixed_event]
-            if query == rule_plan.conditions.content_query:
-                return [mixed_event]
-            if query == "bike february":
-                return []
-            if query == "car february":
-                return [car_event]
-            raise AssertionError(f"Unexpected query plan: {query}")
-
-        with patch(
-            "magi.memory.hybrid_retrieval.service_plan_execution.execute_layer_plan",
-            new=AsyncMock(side_effect=_execute_plan_side_effect),
-        ):
-            result = await svc.query(
-                _make_request(
-                    query="Which vehicle did I take care of first in February, the bike or the car?"
-                )
-            )
-
-        assert {event["event_id"] for event in result.l1_events} == {"evt-mixed", "evt-car"}
-        assert result.trace["comparison_backstop_triggered"] is True
-        assert result.trace["comparison_backstop_count"] == 3
-
-    @pytest.mark.parametrize(
-        "time_suffix, expected", [("", "missing_comparison_coverage"), (" on February 12", None)]
-    )
-    def test_comparison_coverage_requires_time_for_each_otherwise_distinct_event(
-        self, time_suffix, expected
-    ):
-        payload = RetrievalPayload(
-            l1_events=[
-                {
-                    "event_id": "bike",
-                    "content": "I repaired the bike on February 10.",
-                    "author_type": "user",
-                },
-                {
-                    "event_id": "car",
-                    "content": f"I repaired the car{time_suffix}.",
-                    "author_type": "user",
-                },
-            ]
-        )
-        assert (
-            HybridRetrievalService._rule_backstop_reason(
-                query="Which vehicle did I take care of first in February, the bike or the car?",
-                payload=payload,
-                decision_source="llm",
-            )
-            == expected
-        )
+        request = _make_request(query="Which vehicle needed attention first?")
+        payload = RetrievalPayload()
+        await service._maybe_run_query_expansion(service, decision, request, payload, l1=service._l1)
+        assert {row["event_id"] for row in payload.l1_events} == {"bike", "car"}
+        assert payload.trace["query_expansion_source"] == "merged_intent"
 
     def test_rule_backstop_triggers_when_l1_empty_but_l2_has_data(self):
         """When the LLM routes entirely to L2, the backstop should trigger
@@ -1785,7 +1561,7 @@ class TestServiceFallback:
             l2_relationships=[{"subject": "user", "predicate": "owns", "object": "hamster"}],
             l2_assertions=[],
         )
-        reason = HybridRetrievalService._rule_backstop_reason(
+        reason = rule_backstop_reason(
             query="What is the name of my hamster?",
             payload=payload,
             decision_source="llm",
@@ -1798,7 +1574,7 @@ class TestServiceFallback:
             l1_events=[{"event_id": "e1", "content": "My hamster is named Biscuit"}],
             l2_relationships=[{"subject": "user", "predicate": "owns", "object": "hamster"}],
         )
-        reason = HybridRetrievalService._rule_backstop_reason(
+        reason = rule_backstop_reason(
             query="What is the name of my hamster?",
             payload=payload,
             decision_source="llm",
@@ -1806,70 +1582,7 @@ class TestServiceFallback:
         assert reason is None
 
     @pytest.mark.asyncio
-    async def test_comparison_backstop_runs_for_rule_fallback_when_primary_is_empty(self):
-        mem = _make_memory(l2=_make_governance_l2_store())
-        svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
-        rule_plan = LayerQueryPlan(
-            layer="L1",
-            conditions=L1Conditions(
-                content_query="Which vehicle did I take care of first in February, the bike or the car?",
-                limit=10,
-            ),
-            is_fallback=False,
-        )
-        svc._intent_decider.decide = AsyncMock(
-            return_value=IntentDecision(
-                query_mode="event_stream",
-                plans=[rule_plan],
-                source="rule_fallback",
-                reasoning="rule routed directly to L1",
-            )
-        )
-
-        bike_event = {
-            "event_id": "evt-bike",
-            "session_id": "answer_b535969f_2",
-            "turn_id": "answer_b535969f_2:turn-11",
-            "timestamp": 11.0,
-            "content": "I got my bike repaired back in mid-February.",
-            "author_type": "user",
-        }
-        car_event = {
-            "event_id": "evt-car",
-            "session_id": "answer_b535969f_1",
-            "turn_id": "answer_b535969f_1:turn-1",
-            "timestamp": 1.0,
-            "content": "I washed my current Corolla on Monday, February 27th.",
-            "author_type": "user",
-        }
-
-        async def _execute_plan_side_effect(plan, **kwargs):
-            query = plan.conditions.content_query
-            if query == rule_plan.conditions.content_query:
-                return []
-            if query == "bike february":
-                return [bike_event]
-            if query == "car february":
-                return [car_event]
-            raise AssertionError(f"Unexpected query plan: {query}")
-
-        with patch(
-            "magi.memory.hybrid_retrieval.service_plan_execution.execute_layer_plan",
-            new=AsyncMock(side_effect=_execute_plan_side_effect),
-        ):
-            result = await svc.query(
-                _make_request(
-                    query="Which vehicle did I take care of first in February, the bike or the car?"
-                )
-            )
-
-        assert {event["event_id"] for event in result.l1_events} == {"evt-bike", "evt-car"}
-        assert result.trace["comparison_backstop_triggered"] is True
-
-    @pytest.mark.asyncio
-    async def test_comparison_backstop_uses_quoted_spans_for_single_quoted_entities(self):
-        """When entities are single-quoted ('The Crown' or 'Game of Thrones'),
-        extract_comparison_spans returns [] but extract_quoted_spans succeeds."""
+    async def test_literal_backstop_retries_only_the_uncovered_title(self):
         mem = _make_memory(l2=_make_governance_l2_store())
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         llm_plan = LayerQueryPlan(
@@ -1927,10 +1640,8 @@ class TestServiceFallback:
                 return [got_event]
             if query == rule_plan.conditions.content_query:
                 return [got_event]
-            if query == "crown":
+            if query == "The Crown":
                 return [crown_event]
-            if query == "game throne":
-                return [got_event]
             raise AssertionError(f"Unexpected query plan: {query}")
 
         with patch(
@@ -1944,7 +1655,7 @@ class TestServiceFallback:
             )
 
         assert {event["event_id"] for event in result.l1_events} == {"evt-got", "evt-crown"}
-        assert result.trace["comparison_backstop_triggered"] is True
+        assert result.trace["literal_backstop_triggered"] is True
 
 
 class TestServiceEvidencePackaging:

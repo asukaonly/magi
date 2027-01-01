@@ -3,13 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .answerability import (
-    extract_comparison_spans,
-    extract_query_tokens,
-    extract_quoted_spans,
-    has_temporal_anchor,
-)
 from .evidence_selection import has_strong_match
+from .explicit_intent import quoted_literals
 from .models import IntentDecision, IntentPurpose, RetrievalPayload, RetrievalQuery
 
 
@@ -84,99 +79,16 @@ def rule_backstop_reason(
     if not payload.l1_events:
         return "l1_empty_with_l2_data"
 
-    coverage_spans = extract_quoted_spans(query)
-    missing_reason = "missing_quoted_coverage"
-    if not coverage_spans:
-        coverage_spans = extract_comparison_spans(query)
-        missing_reason = "missing_comparison_coverage"
-    if not coverage_spans:
-        return None
-
-    normalized_events = [
-        {
-            "event_id": str(event.get("event_id") or ""),
-            "content": " ".join(extract_query_tokens(str(event.get("content") or ""))),
-            "raw_content": str(event.get("content") or ""),
-        }
-        for event in payload.l1_events
-    ]
-    if not normalized_events:
-        return missing_reason
-
-    span_matches = {
-        span: {
-            event["event_id"] or f"idx:{index}"
-            for index, event in enumerate(normalized_events)
-            if span in event["content"]
-        }
-        for span in coverage_spans
-    }
-    if any(not matched_event_ids for matched_event_ids in span_matches.values()):
-        return missing_reason
-    if missing_reason == "missing_comparison_coverage":
-        anchored_span_matches = {
-            span: {
-                event["event_id"] or f"idx:{index}"
-                for index, event in enumerate(normalized_events)
-                if span in event["content"] and has_temporal_anchor(event["raw_content"])
-            }
-            for span in coverage_spans
-        }
-        if any(not matched_event_ids for matched_event_ids in anchored_span_matches.values()):
-            return missing_reason
-        distinct_match_count = len(
-            {event_id for matched_event_ids in anchored_span_matches.values() for event_id in matched_event_ids}
-        )
-        if distinct_match_count < len(coverage_spans):
-            return missing_reason
-    return None
+    return "missing_quoted_coverage" if missing_literals(query, payload) else None
 
 
-def comparison_backstop_queries(
-    *,
-    query: str,
-    payload: RetrievalPayload,
-    decision_source: str,
-) -> list[str]:
-    comparison_spans = extract_comparison_spans(query)
-    if not comparison_spans:
-        comparison_spans = extract_quoted_spans(query)
-    if not comparison_spans:
+def missing_literals(query: str, payload: RetrievalPayload) -> list[str]:
+    """Check literal coverage only. Retrieval does not decide whether a claim is supported."""
+    literals = quoted_literals(query)
+    if not literals:
         return []
-    if count_payload_results(payload) > 0:
-        backstop_reason = rule_backstop_reason(
-            query=query,
-            payload=payload,
-            decision_source=decision_source,
-        )
-        if backstop_reason not in ("missing_comparison_coverage", "missing_quoted_coverage"):
-            return []
-
-    temporal_tokens = [
-        token
-        for token in extract_query_tokens(query)
-        if token in {
-            "january",
-            "february",
-            "march",
-            "april",
-            "may",
-            "june",
-            "july",
-            "august",
-            "september",
-            "october",
-            "november",
-            "december",
-        }
-    ]
-    temporal_suffix = " ".join(dict.fromkeys(temporal_tokens))
-    queries: list[str] = []
-    for span in comparison_spans:
-        candidate_query = " ".join(part for part in (span, temporal_suffix) if part).strip()
-        if candidate_query and candidate_query not in queries:
-            queries.append(candidate_query)
-    return queries
+    contents = [str(event.get("content") or "").casefold() for event in payload.l1_events]
+    return [value for value in literals if not any(value.casefold() in text for text in contents)]
 
 
 def bundle_neighbor_window(_query: str) -> int:
