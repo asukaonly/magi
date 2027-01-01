@@ -10,7 +10,7 @@ longer access store internals.  The protocols below cover L1-L4 stores.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
 from ..event_retrieval import EventSearchScope, LexicalAuthorization
@@ -115,16 +115,19 @@ class L2StoreProtocol(Protocol):
         entities: List[Dict[str, str]],
     ) -> List[Dict[str, Any]]: ...
 
-    async def batch_list_tom_assertions(
+    def iter_current_assertions(
         self,
-        entity_ids: List[str],
-        trait_families: List[str] | None = ...,
-        validation_states: List[str] | None = ...,
-        include_expired: bool = ...,
-        include_superseded: bool = ...,
-        target_entity_id: str | None = ...,
-        limit_per_entity: int = ...,
-    ) -> Dict[str, List[Dict[str, Any]]]: ...
+        *,
+        entity_ids: list[str],
+        trait_families: list[str] | None,
+        validation_states: list[str] | None,
+        target_entity_id: str | None,
+        context_scope: dict[str, Any],
+        effective_at: float,
+        effective_range: tuple[float | None, float | None] | None,
+        committed_only: bool,
+        page_size: int,
+    ) -> AsyncIterator[list[dict[str, Any]]]: ...
 
     async def batch_list_current_assertions(
         self,
@@ -141,16 +144,6 @@ class L2StoreProtocol(Protocol):
         committed_only: bool | None = ...,
         limit_per_entity: int = ...,
     ) -> Dict[str, List[Dict[str, Any]]]: ...
-
-    async def list_tom_assertions(
-        self,
-        trait_families: List[str] | None = ...,
-        validation_states: List[str] | None = ...,
-        include_expired: bool = ...,
-        include_superseded: bool = ...,
-        target_entity_id: str | None = ...,
-        limit: int = ...,
-    ) -> List[Dict[str, Any]]: ...
 
     async def batch_get_relationships(
         self,

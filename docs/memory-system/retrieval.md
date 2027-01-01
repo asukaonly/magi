@@ -718,7 +718,11 @@ canonical assertion predicates. An `any` value scope requests a known slot witho
 requiring the question to contain its unknown answer, including translated profile
 questions; it does not prove that the chosen slot answers the question. Governed current
 views, temporal scope, explicit correction and forgetting filter candidates before
-slot matching. The intent call receives the public slot catalog, not stored fact
+slot matching. Reads require a bound subject. If the question names multiple
+objects, all resolved object identities constrain both candidate collection
+and revalidation. Their original mentions can label those targets for ranking
+and selection without replacing authorized evidence or stored names.
+The intent call receives the public slot catalog, not stored fact
 values. For both `any` and `constrained` slots, the configured model judges a compact shortlist
 of governed trait values and targets against the original question, including
 category inference such as music to jazz. Existing local relevance ranks candidates

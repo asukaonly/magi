@@ -68,7 +68,10 @@ class AssertionSemanticSelector:
         self._eligible_count = 0
         self._oversized_count = 0
 
-    def consider(self, page: list[dict[str, Any]], ranked: list[dict[str, Any]]) -> None:
+    def consider(
+        self, page: list[dict[str, Any]], ranked: list[dict[str, Any]],
+        *, target_names: dict[str, str] | None = None,
+    ) -> None:
         """Use existing local relevance across every page before the fixed cap."""
         scores = {
             str(item.get("assertion_id") or ""): float(item.get("_query_relevance_score") or 0.0)
@@ -76,13 +79,14 @@ class AssertionSemanticSelector:
         }
         for item in assertion_slot_candidates(page, self._selection):
             identity = str(item.get("assertion_id") or "")
-            if not identity or not _answer_text(item, allow_trait_match=False):
+            alias = (target_names or {}).get(item.get("target_entity_id", ""))
+            if not identity or not (alias or _answer_text(item, allow_trait_match=False)):
                 continue
             self._eligible_count += 1
             fact = {
                 "trait": str(item.get("trait_name") or ""),
                 "value": str(item.get("trait_value") or ""),
-                "target": str(item.get("target_entity_name") or item.get("target") or ""),
+                "target": alias or str(item.get("target_entity_name") or item.get("target") or ""),
             }
             if sum(len(value) for value in fact.values()) > MAX_FACT_CHARS:
                 self._oversized_count += 1

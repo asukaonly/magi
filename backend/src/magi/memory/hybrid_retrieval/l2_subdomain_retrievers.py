@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 from ..l2.assertions.state_machine import (
@@ -58,7 +59,20 @@ async def retrieve_assertions(
 
     entity_ids = [plan.literal_owner_id] if plan.literal_owner_id else plan.subject_entity_ids
     trace = trace if trace is not None else {}
-    target_entity_id = plan.object_entity_ids[0] if plan.object_entity_ids else None
+    if not entity_ids or plan.fact_abstention_reason:
+        return []
+    targets = {target.entity_id: target.surface for target in plan.object_candidates}
+
+    async def pages() -> AsyncIterator[list[dict[str, Any]]]:
+        """Use the same subject and target scope before selection and at revalidation."""
+        for target_id in plan.object_entity_ids or [None]:
+            async for page in store.iter_tom_assertions(
+                entity_ids=entity_ids, trait_families=trait_families,
+                validation_states=validation_states, target_entity_id=target_id,
+                page_size=ASSERTION_PAGE_SIZE,
+            ):
+                yield page
+
     retrieval_config = config or RetrievalConfig()
     semantic = (
         AssertionSemanticSelector(
@@ -69,20 +83,17 @@ async def retrieve_assertions(
         and plan.assertion_query is not None
         else None
     )
-    if plan.literal_owner_id or plan.content_query.strip() or plan.assertion_query is not None:
+    if plan.literal_owner_id or targets or plan.content_query.strip() or plan.assertion_query is not None:
         assertions = []
         trace.update({"coverage": "all_governed_slots", "page_size": ASSERTION_PAGE_SIZE,
                       "candidate_count": 0, "page_count": 0, "slot_candidate_count": 0})
-        async for page in store.iter_tom_assertions(
-            entity_ids=entity_ids or None, trait_families=trait_families,
-            validation_states=validation_states, target_entity_id=target_entity_id,
-            page_size=ASSERTION_PAGE_SIZE,
-        ):
+        async for page in pages():
             page_trace: dict[str, Any] = {}
             ranked = await rank_assertions(
                 page,
                 query=(plan.original_query or plan.content_query)
-                if plan.literal_owner_id or plan.assertion_query is not None else plan.content_query,
+                if plan.literal_owner_id or targets or plan.assertion_query is not None else plan.content_query,
+                target_names=targets,
                 literal_only=plan.literal_owner_id is not None,
                 limit=max(limit, MAX_CANDIDATES) if semantic else limit,
                 config=retrieval_config, trace=page_trace,
@@ -90,7 +101,7 @@ async def retrieve_assertions(
                 assertion_query=plan.assertion_query,
             )
             if semantic is not None:
-                semantic.consider(page, ranked)
+                semantic.consider(page, ranked, target_names=targets)
             trace["candidate_count"] += len(page)
             trace["page_count"] += 1
             trace["slot_candidate_count"] += page_trace.get("slot_candidate_count", 0)
@@ -121,11 +132,7 @@ async def retrieve_assertions(
             if assertions:
                 wanted = {assertion_semantic_identity(item): item for item in assertions}
                 current: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-                async for page in store.iter_tom_assertions(
-                    entity_ids=entity_ids or None, trait_families=trait_families,
-                    validation_states=validation_states, target_entity_id=target_entity_id,
-                    page_size=ASSERTION_PAGE_SIZE,
-                ):
+                async for page in pages():
                     for item in page:
                         key = assertion_semantic_identity(item)
                         if key in wanted:
@@ -140,20 +147,14 @@ async def retrieve_assertions(
             }
         trace["selected_count"] = len(assertions)
         trace["abstained"] = not assertions
-    elif entity_ids:
+    else:
         batch_result = await store.batch_list_tom_assertions(
             entity_ids=entity_ids, trait_families=trait_families,
             validation_states=validation_states, include_expired=False,
-            include_superseded=include_superseded, target_entity_id=target_entity_id,
+            include_superseded=include_superseded,
             limit_per_entity=limit, temporal_clause=clause_arg,
         )
         assertions = [item for items in batch_result.values() for item in items][:limit]
-    else:
-        assertions = await store.list_tom_assertions(
-            trait_families=trait_families, validation_states=validation_states,
-            include_expired=False, include_superseded=include_superseded,
-            target_entity_id=target_entity_id, limit=limit, temporal_clause=clause_arg,
-        )
 
     for assertion in assertions:
         first_observed = assertion.get("first_inferred_at")

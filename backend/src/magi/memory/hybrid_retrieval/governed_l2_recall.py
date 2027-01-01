@@ -90,38 +90,6 @@ class GovernedL2RecallView:
         ):
             yield [self._mark_governed(item) for item in page]
 
-    async def list_tom_assertions(
-        self,
-        *,
-        entity_id: str | None = None,
-        entity_type: str | None = None,
-        trait_families: list[str] | None = None,
-        validation_states: list[str] | None = None,
-        include_expired: bool = False,
-        include_inactive: bool = False,
-        include_superseded: bool = False,
-        target_entity_id: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-        temporal_clause: tuple[str, list[Any]] | None = None,
-        query: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """Return governed assertions; raw lifecycle flags cannot widen recall."""
-        del include_expired, include_inactive, include_superseded, offset, temporal_clause, query
-        assertions = await self._store.list_current_assertions(
-            entity_id=entity_id,
-            entity_type=entity_type,
-            trait_families=trait_families,
-            validation_states=validation_states,
-            target_entity_id=target_entity_id,
-            context_scope=self._context_scope,
-            effective_at=self._effective_at,
-            effective_range=self._effective_range,
-            committed_only=not self._include_relationship_history,
-            limit=limit,
-        )
-        return [self._mark_governed(item) for item in assertions]
-
     async def batch_list_tom_assertions(
         self,
         *,

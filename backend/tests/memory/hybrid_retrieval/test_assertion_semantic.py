@@ -15,7 +15,7 @@ from magi.memory.hybrid_retrieval.assertion_semantic import (
     MAX_FACT_CHARS,
 )
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
-from magi.memory.hybrid_retrieval.grounding import L2GroundingPlan
+from magi.memory.hybrid_retrieval.grounding import GroundedEntityCandidate, L2GroundingPlan
 from magi.memory.hybrid_retrieval.l2_subdomain_retrievers import retrieve_assertions
 from magi.memory.hybrid_retrieval.models import (
     AssertionQuery,
@@ -330,6 +330,7 @@ def _name_plan(query="我现在住在哪里？"):
     return L2GroundingPlan(
         query_kind="exact_fact", content_query="陈验证", original_query=query,
         subject_scope="self", predicate_family="profile_fact", answer_kind="place",
+        subject_candidates=[GroundedEntityCandidate("user:u1", "person", "self", 1.0)],
         assertion_query=AssertionQuery(predicates=["REAL_NAME"], value_scope="any"),
     )
 
@@ -385,3 +386,49 @@ async def test_any_slot_failure_uses_only_original_query_value_matches(failure, 
     assert trace["semantic_selection"]["complete"] is False
     assert trace["relevance_gate"] == "positive_answer_field_overlap"
     assert trace["ranking"] == "lexical"
+
+
+@pytest.mark.asyncio
+async def test_alias_targets_share_scope_between_ranking_selection_and_revalidation(tmp_path):
+    from _shared.memory_schema import apply_memory_shared_schema
+    from magi.memory.l2.entities.catalog import L2EntityCatalog
+    from magi.memory.l2.store import L2CognitionStore
+
+    path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(path)
+    store = L2CognitionStore(db_path=path)
+    catalog = L2EntityCatalog(db_path=path, vector_enabled=False)
+    try:
+        for identity, name, alias in [("a", "Tea", "Chai"), ("b", "Coffee", "Kaffee"), ("c", "Milk", "Milch")]:
+            key = f"topic:{identity}"
+            await catalog.upsert_entity(entity_id=key, entity_type="topic", canonical_name=name)
+            await catalog.add_alias(entity_id=key, alias_text=alias)
+            for owner in ("u1", "other"):
+                await _seed(
+                    store, identity, f"{owner} likes {name}", user_id=owner,
+                    trait_name="preference.affinity", trait_value="like",
+                    target_entity_id=key, target_entity_type="topic",
+                )
+
+        for aliases in (["Chai", "Kaffee"], ["Kaffee", "Chai"]):
+            for semantic in (False, True):
+                bridge = _Bridge('{"keep":[0,1]}')
+                handler = L2Handler(store, catalog, llm_provider_bridge=bridge if semantic else None)
+                result = await handler.execute(L2Conditions(
+                    content_query="favorite drinks",
+                    original_query="Do I like " + " and ".join(aliases) + "?",
+                    semantic_frame=L2SemanticFrame(
+                        "affinity", "self", "topic", object_mentions=aliases,
+                        assertion_query=AssertionQuery(predicates=["LIKES"], value_scope="constrained"),
+                    ),
+                    include_relationships=False, include_tom_snapshot=False,
+                ), user_id="u1")
+                assert {(a["entity_id"], a["target_entity_id"]) for a in result["assertions"]} == {
+                    ("user:u1", "topic:a"), ("user:u1", "topic:b"),
+                }
+                assert len(bridge.calls) == int(semantic)
+                if semantic:
+                    assert {item["target"] for item in bridge.calls[0]["candidates"]} == set(aliases)
+                    assert result["trace"]["assertion_retrieval"]["semantic_selection"]["complete"]
+    finally:
+        await catalog.close()

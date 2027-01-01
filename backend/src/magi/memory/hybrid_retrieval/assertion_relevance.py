@@ -43,6 +43,7 @@ async def rank_assertions(
     trace: dict[str, Any],
     allow_trait_match: bool = False,
     literal_only: bool = False,
+    target_names: dict[str, str] | None = None,
     assertion_query: AssertionQuery | None = None,
 ) -> list[dict[str, Any]]:
     """Score one governed page and abstain when no candidate is relevant."""
@@ -85,8 +86,11 @@ async def rank_assertions(
     ranking_config = replace(
         config, reranker_top_k=len(assertions), reranker_layers=("assertion",),
     )
+    target_names = target_names or {}
     lexical_candidates = [{
-        "id": str(index), "content": _answer_text(item, allow_trait_match=allow_trait_match),
+        "id": str(index),
+        "content": target_names.get(item.get("target_entity_id", ""))
+        or _answer_text(item, allow_trait_match=allow_trait_match),
     } for index, item in enumerate(assertions)]
     if config.cross_encoder_enabled:
         semantic_candidates = [{

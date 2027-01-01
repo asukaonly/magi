@@ -64,7 +64,7 @@ async def real_store(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["none", "current"])
-@pytest.mark.parametrize("scoped", [True, False], ids=["subject-batch", "global-list"])
+@pytest.mark.parametrize("scoped", [True, False], ids=["scoped", "missing-subject"])
 async def test_assertion_retrieval_selects_stored_states_owners_and_targets(
     real_store, monkeypatch, mode, scoped
 ):
@@ -131,12 +131,14 @@ async def test_assertion_retrieval_selects_stored_states_owners_and_targets(
     )
     if not scoped:
         plan.subject_candidates = []
-    result = await retrieve_assertions(plan, real_store)
-    expected = {"tentative", "corroborated", "stable"} | ({"other_owner"} if not scoped else set())
+    from magi.memory.hybrid_retrieval.governed_l2_recall import GovernedL2RecallView
+    view = GovernedL2RecallView(real_store, context_scope=None, effective_at=now)
+    result = await retrieve_assertions(plan, view)
+    expected = {"tentative", "corroborated", "stable"} if scoped else set()
     assert {r["assertion_id"] for r in result} == {ids[n] for n in expected}
     assert {r["trait_value"] for r in result} == {f"value-{n}" for n in expected}
     assert all(r["_candidate_kind"] == "assertion" for r in result)
-    expected_scores = {"tentative": 1.0, "corroborated": 0.8, "stable": 0.6, "other_owner": 1.0}
+    expected_scores = {"tentative": 1.0, "corroborated": 0.8, "stable": 0.6}
     assert {r["trait_name"]: r["_temporal_score"] for r in result} == {
         name: expected_scores[name] if mode == "current" else 1.0 for name in expected
     }
