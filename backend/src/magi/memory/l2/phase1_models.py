@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from .calendar_expression import ClaimCalendarExpression
 from .claim_spans import ClaimSpan
+from .person_aliases import PersonAliasDeclaration
 from .phase_model_utils import _optional_text
 
 
@@ -282,30 +283,6 @@ class L2Phase1ResolvedRef:
 
 
 @dataclass(frozen=True, slots=True)
-class PersonAliasDeclaration:
-    """A model-proposed, event-local statement of a person's name and nickname."""
-
-    event_id: str
-    name: str
-    alias: str
-    evidence_text: str
-    assertion_mode: str = "asserted"
-    polarity: str = "positive"
-
-    @classmethod
-    def from_dict(cls, value: object) -> PersonAliasDeclaration | None:
-        if not isinstance(value, dict):
-            return None
-        fields: list[str] = []
-        for key in ("event_id", "name", "alias", "evidence_text", "assertion_mode", "polarity"):
-            text = value.get(key)
-            if not isinstance(text, str) or not text.strip():
-                return None
-            fields.append(text.strip())
-        return cls(*fields)
-
-
-@dataclass(frozen=True, slots=True)
 class AddressReply:
     choice: str
     name: str
@@ -339,10 +316,6 @@ class L2Phase1Result:
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1Result":
         return cls(
             address_reply=AddressReply.parse(payload.get("address_reply")),
-            person_alias_declarations=[
-                item for raw in (payload.get("person_alias_declarations") or [])
-                if (item := PersonAliasDeclaration.from_dict(raw)) is not None
-            ] if isinstance(payload.get("person_alias_declarations"), list) else [],
             entities=[
                 L2Phase1Entity.from_dict(e)
                 for e in payload.get("entities", [])

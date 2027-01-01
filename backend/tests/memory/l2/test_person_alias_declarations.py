@@ -12,11 +12,9 @@ from magi.memory.l2.claim_spans import ClaimSpanIndex
 from magi.memory.l2.batch_models import L2EventWindow
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.models import L2BatchEvent, L2Phase1Entity, L2Phase1FactClaim, L2Phase1Result
-from magi.memory.l2.phase1_models import PersonAliasDeclaration
+from magi.memory.l2.person_aliases import bind_person_aliases
 from magi.memory.l2.pipeline import L2Pipeline
 from magi.memory.l2.pipeline.claim_persistence import _declared_person_binding
-from magi.memory.l2.pipeline.entities.person_aliases import personal_alias_declarations
-from magi.memory.l2.prompt_evidence_refs import restore_evidence_refs
 
 
 def _event(event_id, content, **kwargs):
@@ -46,43 +44,23 @@ async def _project(pipeline, events, result):
     )
 
 
-def _split_result(event, name, old_id, *, ref="E1.S1"):
+def _bound(event, name, alias, name_ref="E1.S1", alias_ref="E1.S1"):
     index = ClaimSpanIndex.build(L2EventWindow(events=[event]), {event.event_id: "E1"})
-    span = index.by_ref[ref]
-    return L2Phase1Result(
-        entities=[_candidate(name, is_new=False), _candidate("老林", resolved_id=old_id)],
-        fact_claims=[
-            L2Phase1FactClaim(
-                subject_ref="user:self",
-                predicate="KNOWS",
-                object_type="person",
-                object_ref=name,
-                assertion_mode="asserted",
-                evidence_text=span.text,
-                evidence_span=span,
-                supporting_event_ids=[event.event_id],
-            )
-        ],
+    [item] = bind_person_aliases(
+        [dict(name=name, alias=alias, name_ref=name_ref, alias_ref=alias_ref)], index
     )
-
-
-def test_later_same_name_cannot_authorize_an_earlier_alias():
-    event = _event("neighbor", "我的邻居叫林川，我平时也叫他老林。林川经常帮我收快递。")
-    assert not personal_alias_declarations([event], _split_result(event, "林川", "old", ref="E1.S2"))
-    wrong_object = _split_result(event, "林川", "old")
-    wrong_object.fact_claims[0].object_ref = "老林"
-    assert not personal_alias_declarations([event], wrong_object)
+    return item
 
 
 @pytest.mark.asyncio
-async def test_split_nickname_uses_new_contact_and_separate_event_evidence(tmp_path):
+async def test_declared_nickname_uses_new_contact_and_separate_event_evidence(tmp_path):
     path = tmp_path / "memory.db"
     pipeline = _pipeline(path)
     first = _event("coworker", "同事林舟跟我一起上夜班，我平时叫他老林。")
     second = _event("neighbor", "我的邻居叫林川，我平时也叫他老林，他经常帮我收快递。")
     result = L2Phase1Result(
         person_alias_declarations=[
-            PersonAliasDeclaration(first.event_id, "林舟", "老林", first.content)
+            _bound(first, "林舟", "老林")
         ]
     )
     first_mentions = await _project(pipeline, [first], result)
@@ -91,7 +69,10 @@ async def test_split_nickname_uses_new_contact_and_separate_event_evidence(tmp_p
         first_id and (await pipeline.state.entity_catalog.resolve_alias("老林"))["entity_id"] == first_id
     )
 
-    second_result = _split_result(second, "林川", first_id)
+    second_result = L2Phase1Result(
+        entities=[_candidate("林川", is_new=False), _candidate("老林", resolved_id=first_id)],
+        person_alias_declarations=[_bound(second, "林川", "老林")],
+    )
     second_mentions = await _project(pipeline, [second], second_result)
     second_id = second_mentions[0].resolved_entity_id
     assert second_id and second_id != first_id
@@ -142,8 +123,8 @@ async def test_batch_two_declarations_for_one_nickname_and_source_forgetting(
     result = L2Phase1Result(
         entities=[_candidate("Red")],
         person_alias_declarations=[
-            PersonAliasDeclaration(first.event_id, "Riley", "Red", first.content),
-            PersonAliasDeclaration(second.event_id, "Morgan", "Red", second.content),
+            _bound(first, "Riley", "Red"),
+            _bound(second, "Morgan", "Red"),
         ],
     )
     mentions = await _project(pipeline, [first, second], result)
@@ -169,54 +150,82 @@ async def test_batch_two_declarations_for_one_nickname_and_source_forgetting(
     assert not await _project(pipeline, [second], result)
 
 
-@pytest.mark.parametrize("mode,polarity", [("hypothetical", "positive"), ("asserted", "negative")])
 @pytest.mark.asyncio
-async def test_denied_or_hypothetical_alias_cannot_leak_through_entity_alias_signals(
-    tmp_path, mode, polarity
-):
+@pytest.mark.parametrize(
+    "content", ["我认识林川，我叫他老林。以上是假设。", "我从来不叫林川老林。", "我认识林川，我叫他老林。"]
+)
+async def test_entity_hints_cannot_supply_an_omitted_naming_decision(tmp_path, content):
     pipeline = _pipeline(tmp_path / "memory.db")
-    event = _event("denial", "我从来不叫林川老林。")
+    event = _event("missing", content)
+    index = ClaimSpanIndex.build(L2EventWindow(events=[event]), {"missing": "E1"})
+    span = index.by_ref["E1.S1"]
     result = L2Phase1Result(
-        entities=[_candidate("林川", alias_signals=["老林"]), _candidate("老林")],
-        person_alias_declarations=[
-            PersonAliasDeclaration(event.event_id, "林川", "老林", event.content, mode, polarity)
+        entities=[
+            _candidate("林川", alias_signals=["老林"]), _candidate("老林", normalized_name="林川"),
+        ],
+        fact_claims=[
+            L2Phase1FactClaim(
+                subject_ref="user:self", predicate="KNOWS", object_type="person", object_ref="林川",
+                assertion_mode="asserted", evidence_text=span.text, evidence_span=span,
+                supporting_event_ids=[event.event_id],
+            )
         ],
     )
-    await _project(pipeline, [event], result)
-    assert (await pipeline.state.entity_catalog.resolve_alias("老林"))["candidate_count"] == 0
+    mentions = await _project(pipeline, [event], result)
+    assert not any(m.declared_person for m in mentions)
+    assert not await pipeline.state.entity_catalog.person_alias_owners("老林")
 
 
-@pytest.mark.parametrize(
-    "text", ["陈岚和陈敏是校友，我平时叫她小陈。", "他原话是：“陈岚，我平时叫她小陈。”"]
-)
-def test_split_fallback_requires_one_grounded_antecedent(text):
-    event = _event("ambiguous", text)
-    result = _split_result(event, "陈岚", "old")
-    result.entities.extend([_candidate("陈敏"), _candidate("小陈")])
-    assert not personal_alias_declarations([event], result)
+@pytest.mark.asyncio
+async def test_rejected_identification_is_not_recovered_from_an_entity_or_a_clause(tmp_path):
+    from .test_claim_text_pipeline import _entity, _ingest, _open_store
 
-
-def test_declaration_requires_current_authored_quote_and_decodes_prompt_event_label():
-    quote = "I call my teammate Julia Jules."
     payload = {
+        "entities": [
+            _entity("林川", "林川", "person", alias_signals=["老林"]),
+            _entity("老林", "林川", "person"),
+        ],
+        "fact_claims": [], "resolved_refs": [],
         "person_alias_declarations": [
-            {
-                "event_id": "#E1",
-                "name": "Julia",
-                "alias": "Jules",
-                "evidence_text": quote,
-                "assertion_mode": "asserted",
-                "polarity": "positive",
-            }
-        ]
+            {"name": "林川", "name_ref": "E1.S1", "alias": "老林", "alias_ref": "E1.S1"},
+        ],
     }
-    restore_evidence_refs(payload, {"evt": "E1"})
-    result = L2Phase1Result.from_dict(json.loads(json.dumps(payload)))
-    assert personal_alias_declarations([_event("evt", quote)], result)
-    assert not personal_alias_declarations([_event("another", quote)], result)
-    assert not personal_alias_declarations([_event("evt", "Today was sunny.")], result)
-    assert not personal_alias_declarations([_event("evt", "> " + quote)], result)
-    assert not personal_alias_declarations([_event("evt", quote, author_type="assistant")], result)
+    store, adapter = await _open_store(tmp_path, json.dumps(payload, ensure_ascii=False))
+    adapter.review_response = json.dumps({"reviews": [{"claim_index": 0, "verdict": "unsupported"}]})
+    try:
+        text = "我认识林川，我叫他老林。以上是假设。"
+        await _ingest(store, event_id="hypothesis", content=text)
+        [review] = adapter.review_calls
+        assert text in review["prompt"]
+        assert not await store.l2_entity_catalog.person_alias_owners("老林")
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_model_id_cannot_introduce_a_nickname(tmp_path):
+    pipeline = _pipeline(tmp_path / "memory.db")
+    catalog = pipeline.state.entity_catalog
+    await catalog.upsert_entity(entity_id="known", canonical_name="林川", entity_type="person")
+    event = _event("missing", "我昨天遇到老林了。")
+    result = L2Phase1Result(entities=[_candidate("老林", resolved_id="known")])
+    assert not await _project(pipeline, [event], result)
+    assert not await catalog.person_alias_owners("老林")
+
+
+def test_name_and_nickname_need_distinct_occurrences_in_one_current_authored_event():
+    events = [
+        _event("one", "Morgan came over."),
+        _event("two", "I call her Mo."),
+        _event("three", "> Morgan goes by Mo."),
+        _event("four", "Morgan goes by Mo.", author_type="assistant"),
+    ]
+    spans = ClaimSpanIndex.build(
+        L2EventWindow(events=events), {e.event_id: f"E{i}" for i, e in enumerate(events, 1)}
+    )
+    for left, right in [(1, 2), (1, 1), (3, 3), (4, 4)]:
+        row = dict(name="Morgan", alias="Mo", name_ref=f"E{left}.S1", alias_ref=f"E{right}.S1")
+        assert not bind_person_aliases([row], spans)
 
 
 @pytest.mark.asyncio
@@ -244,12 +253,7 @@ async def test_two_people_in_one_relationship_keep_their_own_persisted_endpoints
     )
     payload["person_alias_declarations"] = [
         {
-            "event_id": "E1",
-            "name": "林川",
-            "alias": "老林",
-            "polarity": "positive",
-            "evidence_text": content.split("。")[0],
-            "assertion_mode": "asserted",
+            "name": "林川", "name_ref": "E1.S1", "alias": "老林", "alias_ref": "E1.S1",
         }
     ]
     store, _ = await _open_store(tmp_path, json.dumps(payload, ensure_ascii=False))
@@ -300,8 +304,8 @@ async def test_bare_shared_alias_cannot_attach_evidence_from_a_model_id_or_norma
     second = _event("b", "我也叫邻居陈凯阿凯。")
     result = L2Phase1Result(
         person_alias_declarations=[
-            PersonAliasDeclaration(first.event_id, "周凯", "阿凯", first.content),
-            PersonAliasDeclaration(second.event_id, "陈凯", "阿凯", second.content),
+            _bound(first, "周凯", "阿凯"),
+            _bound(second, "陈凯", "阿凯"),
         ]
     )
     introductions = await _project(pipeline, [first, second], result)
@@ -313,16 +317,19 @@ async def test_bare_shared_alias_cannot_attach_evidence_from_a_model_id_or_norma
     extracted = L2Phase1Result(
         entities=[
             _candidate("阿凯", normalized_name="周凯", resolved_id=first_id),
-        ]
+        ],
+        person_alias_declarations=[_bound(named, "陈凯", "阿凯")],
     )
     both = _event("both", "阿凯昨天跟周凯吵了。")
     quoted = _event("quote", "> 我说的阿凯指的是周凯。")
-    output = await _project(pipeline, [bare, named, both, quoted], extracted)
+    withheld = _event("withheld", named.content)
+    output = await _project(pipeline, [bare, named, both, quoted, withheld], extracted)
     assert {(m.evidence_event_ids[0], m.resolved_entity_id) for m in output} == {
         ("bare", None),
         ("named", second_id),
         ("both", None),
         ("quote", None),
+        ("withheld", None),
     }
     claim = L2Phase1FactClaim(
         object_ref=first_id,
@@ -342,13 +349,17 @@ async def test_bare_shared_alias_cannot_attach_evidence_from_a_model_id_or_norma
         assert not rows
 
 
-def test_declared_name_offset_is_in_the_original_authored_text():
-    quote = "I call my teammate Julia Jules."
-    content = "> " + quote + "\n\n" + quote.replace("teammate Julia", "teammate  Julia")
+def test_name_can_follow_a_longer_alias_that_contains_it():
+    event = _event("intro", "Annie is my nickname for Ann.")
+    assert _bound(event, "Ann", "Annie").locate(event) == event.content.rindex("Ann")
+
+
+def test_declared_name_offset_uses_the_selected_snapshot_across_sentences():
+    quote = "Morgan called."
+    content = "> " + quote + "\n\n" + quote + " I call her Mo."
     event = _event("evt", content)
-    proposal = PersonAliasDeclaration("evt", "Julia", "Jules", quote)
-    assert personal_alias_declarations(
-        [event], L2Phase1Result(person_alias_declarations=[proposal])
-    ) == [
-        (proposal, content.rindex("Julia")),
-    ]
+    proposal = _bound(event, "Morgan", "Mo", alias_ref="E1.S2")
+    assert proposal.locate(event) == content.rindex("Morgan")
+    assert proposal.locate(_event("evt", content + " Only joking.")) is None
+    assert proposal.locate(_event("other", content)) is None
+    assert proposal.locate(_event("evt", content, author_type="assistant")) is None

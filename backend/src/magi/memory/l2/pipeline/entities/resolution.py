@@ -31,10 +31,10 @@ from ...models import (
     L2ProjectionLease,
     ResolvedEntityMention,
 )
-from ...phase1_models import L2EntityReferentKind, PersonAliasDeclaration
+from ...person_aliases import PersonAliasDeclaration
+from ...phase1_models import L2EntityReferentKind
 from .id_resolution import allocate_identity
 from .mention_evidence import PendingEntityResolution, mention_evidence_event_ids
-from .person_aliases import explicitly_selected_person, personal_alias_declarations
 
 logger = get_logger(__name__)
 
@@ -87,15 +87,16 @@ class EntityResolver:
         lease_items = tuple(projection_leases)
 
         source_events = {source.event_id: source for source in evidence_events or [event]}
-        declarations = personal_alias_declarations(tuple(source_events.values()), phase1_result)
+        declared_mentions: list[ResolvedEntityMention] = []
+        owned_sources: dict[str, set[str]] = {}
+        declarations = phase1_result.person_alias_declarations
         if allowed_entity_types is not None and "person" not in allowed_entity_types:
             declarations = []
-        declared_mentions = []
-        owned_sources: dict[str, set[str]] = {}
-        for declaration, offset in declarations:
-            owned_sources.setdefault(declaration.alias.casefold(), set()).add(declaration.event_id)
-            if declaration.assertion_mode != "asserted" or declaration.polarity != "positive":
+        for declaration in declarations:
+            source = source_events.get(declaration.event_id)
+            if not isinstance(source, L2BatchEvent) or (offset := declaration.locate(source)) is None:
                 continue
+            owned_sources.setdefault(declaration.alias.casefold(), set()).add(declaration.event_id)
             owned_sources.setdefault(declaration.name.casefold(), set()).add(declaration.event_id)
             declared_mentions.extend(await self._resolve_declared_person_alias(
                 declaration, offset, phase1_result, lease_items,
@@ -133,7 +134,7 @@ class EntityResolver:
                 projection_leases=lease_items,
             )
             resolved = await self._record_phase1_entity_mention(
-                pending_item, projection_leases=lease_items,
+                pending_item, projection_leases=lease_items, introduce_alias=event.source != "chat",
             )
             if resolved is not None:
                 resolved_mentions.append(resolved)
@@ -158,6 +159,13 @@ class EntityResolver:
                 name, entity_type="person",
             ) if row["entity_id"] in canonical_proposals
         ]
+        if not matches and not any(e.surface == name and e.is_new for e in source_mentions):
+            # A clarification may identify a known owner by both labels, never by one alone.
+            owners = await self.catalog.person_alias_owners(alias)
+            matches = [
+                key for key, canonical in owners.items()
+                if normalized_entity_name(canonical) == normalized_entity_name(name)
+            ]
         entity_id = matches[0] if len(matches) == 1 else None
         for surface in (name, alias):
             active = await self.catalog.filter_projection_source_event_ids(
@@ -188,7 +196,7 @@ class EntityResolver:
                 resolved_confidence=1.0 if entity_id else 0.0, source_event_ids=source_ids,
             )
             recorded = await self._record_phase1_entity_mention(
-                pending, projection_leases=projection_leases,
+                pending, projection_leases=projection_leases, introduce_alias=True,
             )
             if recorded is not None:
                 recorded.declared_person = True
@@ -245,13 +253,6 @@ class EntityResolver:
                 )
             )
             if pending_item.entity_type == "person" and pending_item.source_event_ids:
-                pending_item.entity = replace(
-                    pending_item.entity,
-                    alias_signals=[
-                        alias for alias in pending_item.entity.alias_signals
-                        if not owned_sources.get(alias.casefold(), set()).intersection(pending_item.source_event_ids)
-                    ],
-                )
                 covered = owned_sources.get(pending_item.mention_text.casefold(), set())
                 pending_item.source_event_ids = tuple(
                     source_id for source_id in pending_item.source_event_ids if source_id not in covered
@@ -313,7 +314,7 @@ class EntityResolver:
                 resolved_entity_id=entity_id, resolved_confidence=pending.mention_confidence if entity_id else 0.0,
             )
             mention = await self._record_phase1_entity_mention(
-                scoped, projection_leases=leases,
+                scoped, projection_leases=leases, introduce_alias=False,
             )
             if mention is not None:
                 mention.declared_person = True
@@ -325,7 +326,7 @@ class EntityResolver:
     def _grounded_person_owners(
         source: MemoryEvent | L2BatchEvent, surface: str, owners: dict[str, str],
     ) -> set[str]:
-        matches = explicitly_selected_person(source.content, surface, owners)
+        matches: set[str] = set()
         for hint in (source.metadata_json or {}).get("structured_entity_hints", []):
             if (isinstance(hint, dict) and hint.get("source_entity_key")
                 and hint.get("mention_text") == surface and hint.get("entity_type") == "person"):
@@ -389,8 +390,10 @@ class EntityResolver:
             )
             return None
         mention_text = entity.surface
-        normalized_surface = entity.normalized_name or mention_text
         entity_type = self.values.normalize_entity_type(entity.entity_type)
+        if event.source == "chat" and entity_type == "person":
+            entity = replace(entity, normalized_name=mention_text, alias_signals=[])
+        normalized_surface = entity.normalized_name or mention_text
         if entity_type not in EXTRACTABLE_ENTITY_TYPES and not entity.resolved_id:
             return None
         if not self._phase1_entity_passes_filters(
@@ -666,6 +669,7 @@ class EntityResolver:
         pending_item: PendingEntityResolution,
         *,
         projection_leases: tuple[L2ProjectionLease, ...],
+        introduce_alias: bool,
     ) -> ResolvedEntityMention | None:
         entity_id = pending_item.resolved_entity_id
         current = None
@@ -675,6 +679,12 @@ class EntityResolver:
                 return None
             current = rows[0]
             pending_item.entity_type = current["entity_type"]
+            if (
+                current["entity_type"] == "person" and not introduce_alias
+                and normalized_entity_name(current["canonical_name"]) != normalized_entity_name(pending_item.mention_text)
+                and entity_id not in await self.catalog.person_alias_owners(pending_item.mention_text)
+            ):
+                return None
         allowed_event_ids = await self.catalog.filter_projection_source_event_ids(
             target_entity_id=entity_id,
             normalized_surface=pending_item.normalized_surface,
@@ -695,13 +705,14 @@ class EntityResolver:
                     source_event_ids=allowed_event_ids,
                     projection_leases=projection_leases,
                 )
-            await self.catalog.add_alias(
-                entity_id=current["entity_id"],
-                alias_text=pending_item.mention_text,
-                confidence=float(pending_item.resolved_confidence or 0.5),
-                source_event_ids=allowed_event_ids,
-                projection_leases=projection_leases,
-            )
+            if introduce_alias or current["entity_type"] != "person":
+                await self.catalog.add_alias(
+                    entity_id=current["entity_id"],
+                    alias_text=pending_item.mention_text,
+                    confidence=float(pending_item.resolved_confidence or 0.5),
+                    source_event_ids=allowed_event_ids,
+                    projection_leases=projection_leases,
+                )
 
         mention_event_ids = list(allowed_event_ids)
         await self.catalog.record_mention(

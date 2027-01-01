@@ -13,10 +13,11 @@ from .claim_spans import ClaimSpanIndex
 from .chat_intent import ground_remember_requests
 from .model_egress import bind_recipient, prepare_window
 from .models import L2EventWindow, L2Phase1Result
+from .person_aliases import bind_person_aliases
 from .prompt_evidence_refs import evidence_ref_labels, restore_evidence_refs
 from .llm_json_client import L2LLMJsonClientMixin
 from .llm_priority import l2_llm_priority_for_event_window
-from .self_report_review import review_self_report_claims
+from .self_report_review import review_person_aliases, review_self_report_claims
 from .pipeline.claim_grounding import (
     normalize_phase1_claim_contract,
 )
@@ -126,16 +127,20 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
         )
         result = L2Phase1Result.from_dict(payload)
         result.remember_event_ids = ground_remember_requests(payload.get("remember_requests"), event_window)
+        review_json = partial(
+            self._generate_json,
+            source_records=[
+                *(event.to_dict() for event in event_window.events),
+                *(row.to_dict() for row in event_window.history_contexts),
+                *context_messages,
+                *existing_entities,
+            ],
+        )
+        result.person_alias_declarations = await review_person_aliases(
+            review_json, event_window, bind_person_aliases(payload.get("person_alias_declarations"), spans)
+        )
         await review_self_report_claims(
-            generate_json=partial(
-                self._generate_json,
-                source_records=[
-                    *(event.to_dict() for event in event_window.events),
-                    *(row.to_dict() for row in event_window.history_contexts),
-                    *context_messages,
-                    *existing_entities,
-                ],
-            ),
+            generate_json=review_json,
             result=result,
             event_window=event_window,
             context_messages=context_messages,

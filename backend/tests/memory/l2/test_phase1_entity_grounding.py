@@ -146,6 +146,14 @@ def test_does_not_rewrite_ambiguous_translated_claim_reference() -> None:
     assert claims[0]["object_ref"] == translated
 
 
+def test_chat_person_surfaces_do_not_supply_alternate_claim_references() -> None:
+    payload = {"entities": [_entity("陈凯", "周凯", "person", alias_signals=["阿凯"])]}
+    normalize_phase1_entity_contract(payload, _window("陈凯、周凯和阿凯是同学。", source="chat"))
+    [person] = payload["entities"]
+    assert person["normalized_name"] == "陈凯"
+    assert person["alias_signals"] == []
+
+
 def test_keeps_only_aliases_observed_in_current_evidence() -> None:
     payload: dict[str, object] = {
         "entities": [

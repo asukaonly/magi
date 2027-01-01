@@ -133,7 +133,12 @@ An explicit resolved entity ID is not replaced merely because a catalog row shar
 Name and alias indexes omit ambiguous labels instead of selecting the first row. Maintenance never chooses among ambiguous ghost targets by popularity, and does not merge mention/source-scoped identities by name. This intentionally prefers separate or unresolved concrete entities over false identity merges; new source integrations should provide stable object keys. No existing catalog data is rewritten by this change.
 
 An affirmative chat introduction can establish a person’s name and nickname in
-one source event. Both mentions retain that event ID. A later introduction of a
+one source event. The model cites current sentence references for both labels.
+The host checks distinct literal occurrences in the same user-authored message
+and rechecks that snapshot at projection. A separate identity review reads the
+whole cited message only for these proposals. An unsupported or absent proposal,
+an alternate spelling from the entity list, or a model ID cannot create a new
+nickname link. Both mentions retain that event ID. A later introduction of a
 different person can establish the same nickname on a second identity. Claims
 from each introduction resolve their person references against that event.
 A later bare nickname shared by those people remains unresolved until evidence

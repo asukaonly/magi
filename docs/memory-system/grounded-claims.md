@@ -239,7 +239,10 @@ normalization remains allowed. Non-Latin entity names therefore keep their
 original script in catalog names; ASCII slugs are storage identifiers only and
 must not replace the source-language name in user-facing evidence.
 
-Phase 1 alias signals are provenance-bearing names, not a place for speculative
+Chat person nicknames use [reviewed introductions](quality.md) with two bound
+sentence references. Generic entity normalization cannot introduce another
+person name as a claim reference.
+For other entity sources, Phase 1 alias signals are provenance-bearing names, not a place for speculative
 translations. An alias may be persisted only when that exact alternate name also
 occurs in eligible current evidence; existing catalog aliases may participate in
 matching without being copied into new event provenance. A normalized alias that

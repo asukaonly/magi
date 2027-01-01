@@ -9,6 +9,7 @@ from typing import Any
 
 from ..entity_names import valid_entity_name
 from ..models import L2BatchEvent, L2EventWindow
+from ..ontology import normalize_entity_type
 from ..document_policy import is_personal_document
 from .history_markdown import (
     find_history_document_author_occurrence,
@@ -37,6 +38,7 @@ def normalize_phase1_entity_contract(
         return []
 
     eligible_sources = _eligible_evidence_sources(event_window)
+    chat = any(event.source == "chat" for event in event_window.events)
     normalizations: list[str] = []
     kept_entities: list[dict[str, object]] = []
     name_replacements: dict[tuple[str, str], set[str]] = {}
@@ -63,7 +65,11 @@ def normalize_phase1_entity_contract(
         entity_type = _non_empty_text(entity.get("entity_type")) or ""
         raw_normalized_name = _non_empty_text(entity.get("normalized_name"))
         normalized_name = raw_normalized_name or surface
-        if raw_normalized_name is None or _loses_source_script(surface, normalized_name):
+        if chat and normalize_entity_type(entity_type) == "person":
+            # An unreviewed alternate name must not become a claim reference.
+            entity["normalized_name"] = surface
+            entity["alias_signals"] = []
+        elif raw_normalized_name is None or _loses_source_script(surface, normalized_name):
             if raw_normalized_name and _canonical_text(raw_normalized_name) != _canonical_text(
                 surface
             ):

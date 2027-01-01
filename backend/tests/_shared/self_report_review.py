@@ -2,12 +2,12 @@
 
 import json
 
-from magi.memory.l2.self_report_review import SELF_REPORT_REVIEW_PROMPT
+from magi.memory.l2.self_report_review import PERSON_ALIAS_REVIEW_PROMPT, SELF_REPORT_REVIEW_PROMPT
 
 
 def supported_review_response(kwargs):
     messages = kwargs.get("messages", [])
-    if not any(str(m.get("content")).startswith(SELF_REPORT_REVIEW_PROMPT) for m in messages):
+    if not any(str(m.get("content")).startswith((SELF_REPORT_REVIEW_PROMPT, PERSON_ALIAS_REVIEW_PROMPT)) for m in messages):
         return None
     # A format retry appends repair instructions after the same JSON request.
     data, _ = json.JSONDecoder().raw_decode(messages[-1]["content"])
