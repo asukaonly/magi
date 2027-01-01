@@ -54,8 +54,8 @@ def _with_sources(tool: dict[str, Any], sources: list[str]) -> dict[str, Any]:
     choices = [*sources, "composed"] if name in {"file_write", "file_edit"} else sources
     source = {
         "type": "string", "enum": choices,
-        "description": "For an exact copy select its memory_ref. Use owner for a current user literal or "
-                       "composed for a new workspace document.",
+        "description": "Use the cited memory_ref to copy a recorded value exactly. Owner means a literal in "
+                       "the current user message. Composed means new writing, never a verbatim excerpt.",
     }
     parameters = {
         **parameters,

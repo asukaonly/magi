@@ -305,20 +305,23 @@ a property or a verification condition from the phrasing of a command.
 The model-facing `input_source` is separate from tool arguments. For
 verbatim reuse, supply the `memory_ref` of a released original. A reference
 identifies an original, never permission to use it. The memory owner
-requires the complete current L1 owner statement, a single direct
-assignment, a matching version and the exact value. Related conflicting
-assignments, corrections, qualifications, an unresolved withdrawal,
-undelivered pages or disagreement with a delivered factual review prevent
-use. A neighboring record cannot supply the value of the cited one.
-Unreviewed statements are eligible only within the existing standalone
-declaration format. These checks establish what the record says. The
-meaning of the request and the choice of record stay with the model.
+requires a complete current L1 owner statement, one directly supported
+value marked usable in a complete review of the current task, and the
+exact value and released version. An answer can be supported without
+supporting reuse. In particular, a record of a withdrawn code can still
+answer what the code used to be. The host never parses a declaration
+from prose. An absent, incomplete, clipped or conflicting review supplies
+no citation. A historical result alone cannot authorize reuse. A current
+review of that same unchanged original may establish the value. Reviews
+in one instruction revision must agree on the original and literal.
 
 A failed or empty lookup discloses nothing. Excerpts and structured
 results can disclose data without proving an exact value. After disclosure
 a current user literal (`owner`) or new workspace writing (`composed`)
-must be distinguished from a record citation. Neither is presented as a
-verified stored value. Supported writes require a fresh single-use decision.
+must be distinguished from a record citation. A verbatim excerpt of a
+released original cannot be relabeled as new composition. This check
+does not detect paraphrases. The workspace permission policy still
+applies to newly authored documents. Supported writes require a fresh single-use decision.
 A revision requires fresh evidence for stored input. Reads and ordinary
 discussion remain available. The
 [execution boundary](../task-agent-runtime-architecture.md) owns capability
@@ -987,21 +990,30 @@ does not preclude directly supported local evidence.
 
 For a bounded, event-only factual tool search, the grounding call reviews up
 to 16 leading originals even below the relevance batch threshold. It uses the
-current user question when the model has rewritten the search into keywords.
+current owner task, including an imperative, even when the search uses
+keywords. Authorized neighboring owner statements in the same session
+can qualify a candidate, including a later withdrawal without the original
+search terms. These neighbors have no citation index and cannot supply
+a value. They share the same model privacy checks and review budget.
 The search itself retains its source, identity and time restrictions. Reads
 by ID, current checks, exhaustive requests, conversational searches and latest
 observations keep their own contracts. Mixed candidate types continue to use
 the listwise relevance filter. A relevance verdict alone cannot prove a fact.
 
 The verifier selects a literal value and a relation for each requested
-detail, in order, and reports whether the question is completely covered.
+detail using a numbered slot in request order. It reports completeness
+and fitness for reuse independently. Explicit replacements can resolve
+an older value. Recency alone cannot. Multiple distinct values for one
+slot do not establish an unambiguous answer. Slots describe the model's
+interpretation. The host cannot detect an omitted subquestion by counting
+conjunctions.
 The host binds each value to one occurrence in a unique sentence in the
 selected original, including any negation. A selected currency amount must
 carry the original unit, an identifier and email address must match in full,
 and a date or time must be present in the selected value itself. A valid
 literal does not prove whose property it is or authorize using an address.
-It keeps only references, offsets, classifications
-and counts in the verification trace. No generated answer enters storage.
+The verification trace retains only references, offsets, content
+fingerprints, classifications and counts. No generated answer enters storage.
 A missing, invented, ambiguously located or clipped quotation cannot support
 an answer. An unavailable verifier leaves ordinary local evidence checks in
 place. The recall renderer owns evidence and limitations only. It does
@@ -1027,8 +1039,7 @@ conditional or multiply selected sentence cannot supply this shortcut.
 Two direct originals with different wording can corroborate the same exact
 literal for a single property. Agreement cannot turn an incomplete review
 into a complete answer or override an identity, version or scope restriction.
-When a single question has incompatible direct values for a recognized
-property, or the reviewer identifies competing answers, the page binds the
+When one slot has incompatible direct or competing values, the page binds the
 conflict to the surviving originals. It emits `conflicting_fact_values` only
 when there are distinct literals, one per original, with no other missing
 detail or independent question. A reviewer label by itself is insufficient.

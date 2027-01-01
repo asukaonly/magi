@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from typing import Any
 
 from magi.core.tool_scope import EXTERNAL_SEND_NAMES, is_external_send
-from magi.memory.evidence.released import record_key
-from magi.memory.fact_application import ReleasedPage, VerifiedLiteral, verify_literal
+from magi.memory.fact_application import ReleasedPage, VerifiedLiteral, verified_literal
 
 from .instructions import RunInstructions
 from .evidence import ToolExecutionEvidence
@@ -31,7 +30,7 @@ class InputBasis:
         if fact is None:
             return json.dumps({"parameter": self.parameter, "source": self.source, "verified_record": False})
         return json.dumps({
-            "subject": fact.subject or "self", "attribute": fact.attribute,
+            "quote": fact.quote,
             "parameter": self.parameter, "value": fact.value,
             "source": fact.memory_ref, "version": fact.version[:12], "range": [fact.start, fact.end],
         }, ensure_ascii=False)
@@ -54,22 +53,24 @@ def _disclosed_records(row: ToolExecutionEvidence) -> bool:
     )
 
 
+def _pages(reads: Sequence[ToolExecutionEvidence]) -> Iterator[ReleasedPage]:
+    for row in reads:
+        recall = row.result.get("recall") if row.success and isinstance(row.result, dict) else None
+        if isinstance(recall, dict):
+            yield ReleasedPage(row.evidence_id, recall, row.released_records)
+
+
+def _current_literal(reads: Sequence[ToolExecutionEvidence], revision: int) -> VerifiedLiteral | None:
+    return verified_literal(_pages([row for row in reads if row.instruction_version == revision]))
+
+
 def input_sources(evidence: Sequence[ToolExecutionEvidence], revision: int) -> list[str]:
-    """Offer only identifiers from whole records shown in this revision."""
+    """Offer the same citations the execution boundary can verify."""
     reads = [row for row in evidence if row.tool_name == "memory_query"]
     if not any(map(_disclosed_records, reads)):
         return []
-    refs = {"owner"}
-    for row in reads:
-        if not row.success or row.instruction_version != revision or not row.released_records:
-            continue
-        recall = row.result.get("recall") if isinstance(row.result, dict) else None
-        if not isinstance(recall, dict):
-            continue
-        for finding in recall.get("findings") or ():
-            if isinstance(finding, dict) and record_key(finding) in row.released_records:
-                refs.add(finding["memory_ref"])
-    return sorted(refs)
+    literal = _current_literal(reads, revision)
+    return sorted(["owner", literal.memory_ref]) if literal else ["owner"]
 
 
 def _proposed_input(name: str, arguments: Mapping[str, Any]) -> tuple[str, str] | None:
@@ -120,14 +121,11 @@ def verify_proposal(
     elif source == "composed":
         if name not in {"file_write", "file_edit"}:
             raise UnverifiedInput("A composed workspace document cannot prove a delivery or task value.")
+        if value.strip() and any(page.contains_excerpt(value.strip()) for page in _pages(reads)):
+            raise UnverifiedInput("A verbatim excerpt requires its own verified citation.")
     else:
-        pages = [
-            ReleasedPage(row.evidence_id, row.result["recall"], row.released_records)
-            for row in reads if row.success and row.instruction_version == instructions.version
-            and isinstance(row.result, dict) and isinstance(row.result.get("recall"), dict)
-        ]
-        literal = verify_literal(pages, memory_ref=source)
-        if literal is None or literal.value != value:
+        literal = _current_literal(reads, instructions.version)
+        if literal is None or literal.memory_ref != source or literal.value != value:
             raise UnverifiedInput("This citation does not establish the exact input. Request a current value.")
         return InputBasis(parameter, source, literal)
     return InputBasis(parameter, source) if disclosed else None

@@ -4,9 +4,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Iterator, Literal
+from typing import Any, Literal
 
 from .evidence.recall import requests_conversation
+from .fact_literals import original_sentences
 from .fact_fields import RequestedField, named_reading_field, requested_event, requested_field
 
 CONDITIONAL_GUIDANCE = (
@@ -125,16 +126,6 @@ def _terms(text: str) -> frozenset[str]:
         token for token in extract_query_tokens(text)
         if len(token) >= (3 if token.isascii() else 2) and token not in _STOP
     )
-
-
-def original_sentences(text: str) -> Iterator[tuple[int, int]]:
-    """Preserve full sentence boundaries so a quoted fragment cannot hide a negation."""
-    start = 0
-    for match in re.finditer(r"[。？！!?]+|\.(?=\s|$)|\n+|\Z", text):
-        segment = text[start:match.end()]
-        if segment.strip():
-            yield start + len(segment) - len(segment.lstrip()), start + len(segment.rstrip())
-        start = match.end()
 
 
 def _semantic_candidate(event: dict[str, Any]) -> bool:
@@ -361,7 +352,7 @@ def fact_limit(
         return None
     from .fact_guidance import assess_fact_page
 
-    assessment = assess_fact_page(query, trace, findings, events=events, order=order)
+    assessment = assess_fact_page(trace, findings, events=events, order=order)
     if assessment:
         return assessment.limit
     parts = fact_parts(query)

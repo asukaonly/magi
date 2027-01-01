@@ -478,7 +478,7 @@ class PersonalRetrievalService:
             )
         assessment = None
         if check_support and not (current or exhaustive or live or latest_observation):
-            assessment = assess_fact_page(question, payload.trace, evidence, events=payload.l1_events)
+            assessment = assess_fact_page(payload.trace, evidence, events=payload.l1_events)
         rejection = FactLimit.SUBJECT if unconfirmed_subject else None
         if not rejection and check_support:
             rejection = assessment.limit if assessment and evidence else fact_limit(

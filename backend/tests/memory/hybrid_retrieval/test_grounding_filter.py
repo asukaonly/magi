@@ -116,6 +116,8 @@ async def test_one_verdict_selects_exact_evidence(events, rels, keep, event_rows
 @pytest.mark.parametrize(
     "response,reason",
     [
+        pytest.param('One answer: {"keep":[1]} done.', "bad_response_shape", id="wrapped"),
+        pytest.param('{"keep":[1]} {"keep":[2]}', "bad_response_shape", id="contradictory-objects"),
         pytest.param("not JSON", "bad_response_shape", id="malformed-json"),
         pytest.param('{"no_keep_field":true}', "bad_response_shape", id="missing-key"),
         pytest.param("", "bad_response_shape", id="empty-response"),
@@ -205,17 +207,6 @@ async def test_unjudgeable_payload_skips_model(events, rels, query, reason):
     }
     assert "grounding_filter_l2" not in out.trace
     chat.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_prose_wrapped_verdict_is_applied():
-    payload = _payload(3, 0)
-    expected = deepcopy(payload.l1_events[1])
-    chat = AsyncMock(return_value='Sure! Here is the result:\n{"keep":[2],"why":"matched"}\nDone.')
-    out = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, _request())
-    assert out.l1_events == [expected]
-    assert out.trace["grounding_filter"]["why"] == "matched"
-    chat.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -396,7 +387,9 @@ async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_ne
 @pytest.mark.asyncio
 @pytest.mark.parametrize("response", [
     {"support": []}, {"keep": []}, {"support": [{"idx": 17, "quote": "Distinct OCR record 16"}]},
-    {"support": [{"idx": 2, "quote": "Distinct OCR record 1"}]},
+    {"complete": True, "usable": True, "support": [
+        {"idx": 2, "slot": 1, "value": "Distinct OCR record 1", "format": "text", "relation": "direct"},
+    ]},
 ])
 async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_record(response):
     payload = _payload(40, 0)
@@ -411,9 +404,8 @@ async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_
     verified = result.trace["fact_verification"]
     assert verified["input_count"] == 16
     assert ("degraded_reason" in verified) == (verified["verified_count"] == 0)
-    assert verified["verified_count"] == int(response.get("support", [{}]) == [
-        {"idx": 2, "quote": "Distinct OCR record 1"},
-    ])
+    assert verified["verified_count"] == int("complete" in response)
+    assert not verified.get("usable")  # Only the first 16 of 40 candidates were reviewed.
 
 
 @pytest.mark.asyncio

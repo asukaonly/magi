@@ -20,12 +20,12 @@ def _page(events):
     return [{"kind": "event", "statement": e["content"], "memory_ref": e["event_id"]} for e in events]
 
 
-def _claim(value, index=1, relation="direct"):
-    return {"idx": index, "value": value, "relation": relation}
+def _claim(value, index=1, relation="direct", *, slot=1, kind="text"):
+    return {"idx": index, "value": value, "relation": relation, "slot": slot, "format": kind}
 
 
 def _review(events, *claims, complete=True):
-    data = bind_details({"support": list(claims), "complete": complete}, events, content_cap=4000)
+    data = bind_details({"support": list(claims), "complete": complete, "usable": True}, events, content_cap=4000)
     return {"fact_verification": data}
 
 
@@ -35,7 +35,7 @@ async def test_verification_uses_original_question_and_keeps_untouched_candidate
     query = "What did the ceramics teacher suggest adding to the clay so my bowls wouldn't split?"
     request = RetrievalQuery(query="potter", exclude_user_text=query, for_finding_projection=True)
     bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps({
-        "complete": True, "support": [_claim("grog", 2)],
+        "complete": True, "usable": False, "support": [_claim("grog", 2)],
     })))
     result = await GroundingFilter(llm_bridge=bridge, min_candidates=16).apply(
         RetrievalPayload(l1_events=events), request,
@@ -47,8 +47,8 @@ async def test_verification_uses_original_question_and_keeps_untouched_candidate
     assert fact_limit(query, result.trace, findings, events=events, order=True) is None
     assert findings[0]["memory_ref"] == "record-1"
     assert result.l1_events[0]["event_id"] == "record-0"
-    assert assess_fact_page(query, result.trace, findings[:1], events=events).strategy == "answer"
-    assert assess_fact_page(query, result.trace, findings[1:], events=events).strategy == "abstain"
+    assert assess_fact_page(result.trace, findings[:1], events=events).strategy == "answer"
+    assert assess_fact_page(result.trace, findings[1:], events=events).strategy == "abstain"
 
 
 @pytest.mark.parametrize("operation", ["count", "enumerate", "aggregate", "latest_observation", "existence"])
@@ -64,59 +64,51 @@ def test_non_search_operations_are_outside_semantic_review(operation):
 def test_each_detail_must_still_be_visible_after_paging():
     events = _events("Bring linen to the lesson.", "Workshop room: 3B.")
     question = "What material did we need and which room was booked?"
-    trace = _review(events, _claim("linen"), _claim("3B", 2))
+    trace = _review(events, _claim("linen"), _claim("3B", 2, slot=2))
     page = _page(events)
-    assert assess_fact_page(question, trace, page, events=events).strategy == "answer"
+    assert assess_fact_page(trace, page, events=events).strategy == "answer"
     assert fact_limit(question, trace, page, events=events) is None
     for subset in (page[:1], page[1:], [page[0], dict(page[1], statement="Workshop room")]):
-        guidance = assess_fact_page(question, trace, subset, events=events)
+        guidance = assess_fact_page(trace, subset, events=events)
         assert guidance.strategy == "qualify"
         assert len(guidance.facts) == 1 and guidance.missing == ["other_requested_detail"]
         assert fact_limit(question, trace, subset, events=events)
     for invalid in (_claim("linen"), _claim("no such room", 2), _claim("3B", True)):
         trace = _review(events, _claim("linen"), invalid)
-        assert assess_fact_page(question, trace, page, events=events).strategy == "qualify"
+        assert assess_fact_page(trace, page, events=events).strategy == "qualify"
 
 
-@pytest.mark.parametrize(("question", "text", "value", "limit"), [
-    ("What did I actually buy?", "I planned to get a scanner.", "scanner", "outcome_unconfirmed"),
-    ("我实际去了哪里？", "预约地点是南门。", "南门", "outcome_unconfirmed"),
-    ("What was my suitcase color?", "A green ticket is inside.", "green", "identity_uncertain"),
-    ("What was my suitcase color?", "My suitcase is green.", "suitcase", "detail_missing"),
-    ("Which hotel did I stay at?", "I never stayed at the Pine.", "Pine", "detail_missing"),
-    ("What was under the table?", "The cork was not under it.", "cork", "detail_missing"),
-    ("Who wrote 《Spring》?", "Mara wrote Summer.", "Mara", "identity_uncertain"),
-    ("Where is my diary?", "His diary is inside the safe.", "safe", "detail_missing"),
+@pytest.mark.parametrize(("relation", "limit"), [
+    ("plan", "outcome_unconfirmed"), ("possible", "identity_uncertain"), ("context", "detail_missing"),
 ])
-def test_model_cannot_promote_a_known_mismatch(question, text, value, limit):
-    events = _events(text)
-    trace = _review(events, _claim(value))
-    result = assess_fact_page(question, trace, _page(events), events=events)
+def test_model_limit_is_preserved_with_the_whole_sentence(relation, limit):
+    events = _events("We never went to Park Hall.")
+    trace = _review(events, _claim("Park Hall", relation=relation))
+    result = assess_fact_page(trace, _page(events), events=events)
     assert result.strategy == "qualify" and result.missing == [limit]
-    assert result.facts[0]["quote"] == text
+    assert result.facts[0]["quote"] == events[0]["content"]
+    assert not result.usable and "value" not in result.facts[0]
 
 
 def test_no_evidence_from_changed_or_unidentifiable_original():
-    question = "What was the name of the lake?"
     events = _events("The trail leads to Fern Lake.")
     trace = _review(events, _claim("Fern Lake"))
     page = _page(events)
     for extra in ({"status": "conflicted"}, {"truncated": True}, {"correction_status": "later_corrected"}):
-        assert assess_fact_page(question, trace, [dict(page[0], **extra)], events=events).strategy == "abstain"
+        assert assess_fact_page(trace, [dict(page[0], **extra)], events=events).strategy == "abstain"
     trace["named_fact_subject_event_ids"] = []
-    assert assess_fact_page(question, trace, page, events=events).strategy == "abstain"
+    assert assess_fact_page(trace, page, events=events).strategy == "abstain"
     for value, text in [("Lake", "Lake one. Lake two."), ("Hill", "Fern Lake."), ("Lake", "x"*4100+"Lake")]:
         events = _events(text)
         trace = _review(events, _claim(value))
-        assert trace["fact_verification"] == {"details": [], "complete": False}
+        assert trace["fact_verification"] == {"details": [], "complete": False, "usable": False}
 
 
 @pytest.mark.parametrize("complete", [True, False])
 def test_different_originals_can_corroborate_the_same_literal(complete):
     events = _events("My jacket was red.", "The photo shows that my jacket was red.")
     trace = _review(events, _claim("red"), _claim("red", 2), complete=complete)
-    question = "What color was my jacket?"
-    result = assess_fact_page(question, trace, _page(events), events=events)
+    result = assess_fact_page(trace, _page(events), events=events)
     assert result.strategy == ("answer" if complete else "qualify")
     assert result.missing == ([] if complete else ["other_requested_detail"])
     assert [fact["value"] for fact in result.facts] == ["red", "red"]
@@ -126,7 +118,7 @@ def test_different_originals_can_corroborate_the_same_literal(complete):
 def test_conflicting_specific_values_require_clarification():
     events = _events("My jacket was red.", "My jacket was blue.")
     trace = _review(events, _claim("red"), _claim("blue", 2))
-    result = assess_fact_page("What color was my jacket?", trace, _page(events), events=events)
+    result = assess_fact_page(trace, _page(events), events=events)
     assert result.strategy == "clarify"
     assert result.missing == ["conflicting_records"]
     assert all(f["support"] != "direct" for f in result.facts)
@@ -147,7 +139,7 @@ def test_competing_values_require_two_bound_originals_for_one_detail(relations):
 
 def test_competing_values_do_not_swallow_independent_answers_or_identical_literals():
     events = _events("My jacket was red.", "My bag was blue.")
-    trace = _review(events, _claim("red"), _claim("blue", 2, relation="ambiguous"))
+    trace = _review(events, _claim("red"), _claim("blue", 2, relation="ambiguous", slot=2))
     question = "What color was my jacket and what color was my bag?"
     assert fact_limit(question, trace, _page(events), events=events) == "conditional_fact_support"
     events = _events("My jacket was red.", "The other jacket was red.")
@@ -161,80 +153,113 @@ def test_competing_values_do_not_swallow_independent_answers_or_identical_litera
 def test_malformed_review_cannot_unlock_a_direct_answer(claim):
     events = _events("yes")
     trace = _review(events, claim)
-    result = assess_fact_page("What did I say?", trace, _page(events), events=events)
+    result = assess_fact_page(trace, _page(events), events=events)
     assert result.strategy == "abstain" and result.facts == []
 
-def test_two_values_from_one_sentence_do_not_complete_two_independent_questions():
+def test_distinct_slots_can_share_a_quote_without_claiming_a_unique_action_value():
     events = _events("Bring linen and silk to the lesson.")
-    trace = _review(events, _claim("linen"), _claim("silk"))
-    guidance = assess_fact_page("What material did we need and which room was booked?", trace, _page(events), events=events)
-    assert guidance.strategy == "qualify"
-    assert guidance.missing == ["other_requested_detail"]
+    trace = _review(events, _claim("linen"), _claim("silk", slot=2))
+    result = assess_fact_page(trace, _page(events), events=events)
+    assert result.strategy == "answer"
+    assert [fact["value"] for fact in result.facts] == ["linen", "silk"]
+    assert not result.usable
 
 
 def test_direct_literal_preserves_source_units_and_original_sentence():
     events = _events("The note raised the cap from 24 to 72 hours.")
     trace = _review(events, _claim("72 hours"))
-    fact = assess_fact_page("How long was the new cap?", trace, _page(events), events=events).facts[0]
+    fact = assess_fact_page(trace, _page(events), events=events).facts[0]
     assert fact["value"] == "72 hours"
     assert fact["quote"] == events[0]["content"]
     assert "72 hours" not in json.dumps(trace)
 
 
-def test_multiple_literals_in_one_sentence_do_not_privilege_one_value():
+def test_two_values_for_one_slot_in_one_sentence_are_not_independent_witnesses():
     events = _events("The swatches were green and gold.")
     trace = _review(events, _claim("green"), _claim("gold"))
-    guidance = assess_fact_page("What colors were the swatches?", trace, _page(events), events=events)
-    assert len(guidance.facts) == 1 and "value" not in guidance.facts[0]
+    guidance = assess_fact_page(trace, _page(events), events=events)
+    assert guidance.strategy == "clarify" and guidance.limit == "conditional_fact_support"
+    assert all("value" not in f for f in guidance.facts)
 
 
-@pytest.mark.parametrize(("question", "text", "selected"), [
-    ("我那次宠物美容预约花了多少钱？", "日程里有一项宠物美容预约，地点为云杉小屋。", "云杉小屋"),
-    ("How much did I pay?", "I was assigned seat 53.", "53"),
-    ("What was the invoice amount?", "Invoice 48 was for $95.", "48"),
-    ("维修单价是多少？", "维修单价是98元，工单号是8612。", "8612"),
-    ("What date was confirmed?", "The confirmation for May 2 named Hill Lane.", "Hill Lane"),
-    ("我的订单编号是什么？", "我的订单编号是A42，B81已失效。", "B81"),
-    ("What was the parcel code?", "The parcel code is AA-1234.", "1234"),
-    ("What was the contact email address?", "The contact is Elin at the office.", "Elin"),
-    ("小周的邮箱地址是什么？", "小周的邮箱地址是 north@example.test。", "example.test"),
+@pytest.mark.parametrize(("text", "selected", "kind"), [
+    ("I was assigned seat 53.", "53", "money"),
+    ("Invoice 48 was for $95.", "48", "money"),
+    ("维修单价是98元，工单号是8612。", "8612", "money"),
+    ("The confirmation for May 2 named Hill Lane.", "Hill Lane", "time"),
+    ("The parcel code is AA-1234.", "1234", "identifier"),
+    ("The reference is Z-197.", "Z-19", "text"),
+    ("The reference is Z-197.", "197", "text"),
+    ("The contact is Elin at the office.", "Elin", "email"),
+    ("小周的邮箱地址是 north@example.test。", "example.test", "email"),
+    ("I paid 158.90 EUR.", "8.90 EUR", "money"),
+    ("I paid 158.90 EUR.", "158.90", "text"),
+    ("The price is $12.", "12", "identifier"),
+    ("Meet at 12:30.", "30", "text"),
+    ("Write to a+b@home.test.", "b@home.test", "email"),
+    ("Lane 30 was closed for 30 minutes.", "30", "text"),
 ])
-def test_a_literal_with_the_wrong_type_is_never_direct(question, text, selected):
+def test_bad_format_duplicate_and_partial_tokens_do_not_bind(text, selected, kind):
     events = _events(text)
-    guidance = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
-    assert guidance.strategy in {"qualify", "abstain"}
-    assert all(fact["support"] != "direct" and "value" not in fact for fact in guidance.facts)
+    trace = _review(events, _claim(selected, kind=kind))
+    result = assess_fact_page(trace, _page(events), events=events)
+    assert result.strategy == "abstain" and not result.facts
 
 
-@pytest.mark.parametrize(("question", "text", "selected"), [
-    ("我那次宠物美容预约花了多少钱？", "宠物美容预约花了168元。", "168元"),
-    ("How much did I pay?", "I paid $85.50.", "$85.50"),
-    ("What was the invoice amount?", "The invoice amount was USD 1,250.", "USD 1,250"),
-    ("What is the email address of Orchid?", "Orchid uses orchid@example.test.", "orchid@example.test"),
-    ("What was the contact email address?", "Contact email address: north-2@example.test.", "north-2@example.test"),
-    ("What date was confirmed?", "It was confirmed on May 2.", "May 2"),
-    ("我的订单编号是什么？", "我的订单编号是A42。", "A42"),
-    ("What was the parcel code?", "The parcel code is AA-1234.", "AA-1234"),
+@pytest.mark.parametrize(("text", "selected", "kind"), [
+    ("宠物美容预约花了168元。", "168元", "money"),
+    ("I paid $85.50.", "$85.50", "money"),
+    ("The invoice amount was USD 1,250.", "USD 1,250", "money"),
+    ("Orchid uses orchid@example.test.", "orchid@example.test", "email"),
+    ("Contact email address: north-2@example.test.", "north-2@example.test", "email"),
+    ("It was confirmed on May 2.", "May 2", "time"),
+    ("我的订单编号是A42。", "A42", "identifier"),
+    ("The parcel code is AA-1234.", "AA-1234", "identifier"),
 ])
-def test_a_checked_value_keeps_its_units_and_identifier(question, text, selected):
+def test_a_checked_value_keeps_its_units_and_identifier(text, selected, kind):
     events = _events(text)
-    guidance = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
+    trace = _review(events, _claim(selected, kind=kind))
+    guidance = assess_fact_page(trace, _page(events), events=events)
     assert guidance.strategy == "answer"
     assert guidance.facts[0]["value"] == selected
 
 
-@pytest.mark.parametrize(("question", "text", "selected"), [
-    ('What is the email address of "Orchid"?', "Try orchid@example.test.", "orchid@example.test"),
-    ("What is the email address of Orchid?", "Try orchid@example.test.", "orchid@example.test"),
-    ('What color is "Blue"?', "The boat is blue.", "blue"),
+def test_binding_loses_authority_if_original_changes_around_the_same_quote():
+    events = _events("My code is Z-19.")
+    trace = _review(events, _claim("Z-19"))
+    assert assess_fact_page(trace, _page(events), events=events).usable
+    events[0]["content"] += " Discard it."
+    result = assess_fact_page(trace, _page(events), events=events)
+    assert not result.usable and result.strategy == "abstain"
+
+
+@pytest.mark.parametrize("change", [
+    {"complete": 1}, {"usable": "yes"}, {"usable": None}, {"support": "yes"},
 ])
-def test_the_selected_literal_cannot_also_be_the_only_mention_of_its_owner(question, text, selected):
-    events = _events(text)
-    result = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
-    assert result.strategy != "answer"
-    assert all("value" not in fact for fact in result.facts)
+def test_invalid_structure_cannot_establish_a_review(change):
+    events = _events("A confirmed value.")
+    raw = {"support": [_claim("value")], "complete": True, "usable": True, **change}
+    assert not bind_details(raw, events, content_cap=4000)
 
 
-def test_a_literal_must_identify_one_occurrence_inside_the_selected_sentence():
-    events = _events("Lane 30 was closed for 30 minutes.")
-    assert _review(events, _claim("30"))["fact_verification"] == {"details": [], "complete": False}
+@pytest.mark.parametrize("slot", [None, 0, -1, True, 2, 88])
+def test_empty_invalid_or_missing_first_slot_never_completes_a_review(slot):
+    events = _events("A confirmed value.")
+    trace = _review(events, _claim("value", slot=slot))
+    assert not trace["fact_verification"]["complete"] and not trace["fact_verification"]["usable"]
+
+
+@pytest.mark.asyncio
+async def test_verifier_uses_the_owner_task_including_an_imperative_and_original_authorship():
+    request = RetrievalQuery(query="波止場", exclude_user_text="番号を原文のまま保存して。", for_finding_projection=True)
+    events = _events("予定は明日。番号は Z-19 です。", "The number is P-3.")
+    events[0].update(author_type="user", source="chat")
+    events[1].update(author_type="assistant", source="chat")
+    response = {"complete": True, "usable": True, "support": [_claim("Z-19", kind="identifier")]}
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(response)))
+    result = await GroundingFilter(llm_bridge=bridge, min_candidates=16).apply(RetrievalPayload(l1_events=events), request)
+    prompt = json.loads(bridge.chat.await_args.kwargs["messages"][0]["content"])
+    assert prompt["query"] == request.exclude_user_text
+    assert [c["author"] for c in prompt["candidates"]] == ["user", "assistant"]
+    assert result.trace["fact_verification"]["usable"]
+    assert "Z-19" not in str(result.trace)

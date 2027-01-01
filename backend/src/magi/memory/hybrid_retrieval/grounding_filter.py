@@ -20,9 +20,12 @@ from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .debug_detail import event_records, log_detail, relationship_records
 from ..fact_guidance import review_question
+from ..use_context import current_use, native_chat
 from .grounding_filter_prompt import (
+    CONTENT_CAP_CHARS,
     FACT_VERIFICATION_PROMPT,
     OBSERVATION_PROMPT,
+    OWNER_CONTEXT_PROMPT,
     SYSTEM_PROMPT as _SYSTEM_PROMPT,
     build_unified_prompt_payload as _build_unified_prompt_payload,
     parse_keep_response as _parse_keep_response,
@@ -62,6 +65,7 @@ class _GroundingCandidateWindow:
     latest_observation: bool
     planned_for_day: str | None
     verify_only: bool
+    owner_context: list[dict[str, Any]]
 
 
 @dataclass(slots=True)
@@ -89,6 +93,36 @@ class _GroundingResponseContext:
     elapsed_ms: float
 
 
+def _owner_context(events: list[dict[str, Any]], bundles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Supply only governed neighbors. They can limit a claim but cannot be cited as hits."""
+    use = current_use()
+    if not use:
+        return []
+    scope = current_retained_scope()
+    seen = {event.get("event_id") for event in events}
+    context = []
+    for bundle in bundles:
+        session = bundle.get("session_id")
+        near = [
+            i for i, event in enumerate(events, 1)
+            if session and event.get("session_id") == session and native_chat(event)
+            and event.get("event_id") in bundle.get("hit_event_ids", ())
+        ]
+        if not near:
+            continue
+        for row in bundle.get("answer_events", ()):
+            key = row.get("event_id")
+            if (
+                key and key not in seen and row.get("session_id") == session
+                and native_chat(row) and row.get("author_type") == "user" and use.allows_event(row)
+                and row.get("correction_status") not in ("later_corrected", "unknown")
+                and (scope is None or scope.allows(row))
+            ):
+                context.append({**row, "near": near})
+                seen.add(key)
+    return context
+
+
 class GroundingFilter:
     """Judge event and relationship candidates while preserving provenance."""
 
@@ -114,9 +148,10 @@ class GroundingFilter:
         if not self._enabled:
             return payload
 
+        bundles = payload.l1_evidence_bundles
         if scope := current_retained_scope():
             payload = scope.restrict(payload)
-        window = self._candidate_window(payload, request)
+        window = self._candidate_window(payload, request, bundles)
         skip_reason = self._skip_reason(window)
         if skip_reason is not None:
             self._write_skip_trace(
@@ -129,7 +164,7 @@ class GroundingFilter:
 
         prompt_payload = prepare_model_prompt(
             self._bridge, self._build_logged_prompt(window),
-            records=(*window.sliced_events, *window.sliced_rels),
+            records=(*window.sliced_events, *window.sliced_rels, *window.owner_context),
         )
         if prompt_payload is None:
             self._write_skip_trace(
@@ -148,14 +183,17 @@ class GroundingFilter:
             return payload
 
         if window.verify_only:
-            spans = verified_event_spans(raw, window.sliced_events, list(range(1, window.total + 1)))
             review = verified_details(raw, window.sliced_events)
-            if not review and not spans:
+            if not review:
                 review = {"degraded_reason": "bad_response_shape"}
+            elif len(window.events) + len(window.owner_context) > FACT_VERIFICATION_LIMIT or any(
+                len(row["content"]) > CONTENT_CAP_CHARS for row in window.owner_context
+            ):
+                review["usable"] = False
             payload.trace["fact_verification"] = {
                 **review,
-                "input_count": window.total, "verified_count": len(review.get("details", spans)),
-                "support_spans": spans, "elapsed_ms": round(elapsed_ms, 1),
+                "input_count": window.total, "verified_count": len(review.get("details", [])),
+                "elapsed_ms": round(elapsed_ms, 1),
             }
             return payload
 
@@ -176,7 +214,8 @@ class GroundingFilter:
     @staticmethod
     def _review_options(request: RetrievalQuery, window: _GroundingCandidateWindow) -> tuple[str, float]:
         if window.verify_only:
-            return FACT_VERIFICATION_PROMPT, 0.0
+            note = OWNER_CONTEXT_PROMPT if window.owner_context else ""
+            return FACT_VERIFICATION_PROMPT + note, 0.0
         # The page only needs comparable events. Preserve the full verification
         # contract for answer projection, mixed evidence and planned dates.
         if (
@@ -190,6 +229,7 @@ class GroundingFilter:
         self,
         payload: RetrievalPayload,
         request: RetrievalQuery,
+        bundles: list[dict[str, Any]],
     ) -> _GroundingCandidateWindow:
         query = str(request.query or "").strip()
         events = payload.l1_events or []
@@ -211,6 +251,7 @@ class GroundingFilter:
             planned_for_day=planned_for_day,
             latest_observation=payload.trace.get("recall_shape", {}).get("operation") == "latest_observation",
             verify_only=verify_only,
+            owner_context=_owner_context(sliced_events, bundles) if verify_only else [],
         )
 
     def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
@@ -232,6 +273,10 @@ class GroundingFilter:
             latest_observation=window.latest_observation,
             planned_for_day=window.planned_for_day,
             mask_truncated_values=should_mask_model_previews(self._bridge),
+            owner_context=[
+                row for row in window.owner_context[:FACT_VERIFICATION_LIMIT - len(window.sliced_events)]
+                if len(row["content"]) <= CONTENT_CAP_CHARS
+            ],
         )
         self._log_input_detail(
             query=window.query,

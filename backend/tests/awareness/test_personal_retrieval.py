@@ -643,7 +643,10 @@ async def test_exact_scope_precedes_grounding_and_does_not_enter_request_data(tm
     make_source(registry, connections, name="private", provider="qq")
     bridge = SimpleNamespace(
         llm=SimpleNamespace(base_url="https://provider.invalid/v1"),
-        chat=AsyncMock(return_value='{"complete":true,"support":[{"idx":1,"value":"black","relation":"direct"}]}'),
+        chat=AsyncMock(return_value=json.dumps({
+            "complete": True, "usable": False,
+            "support": [{"slot": 1, "idx": 1, "format": "text", "value": "black", "relation": "direct"}],
+        })),
     )
 
     async def query(request):

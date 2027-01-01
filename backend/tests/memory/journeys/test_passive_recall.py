@@ -418,7 +418,7 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
     )
     question = "Where was I supposed to take my string instrument for repairs?"
     evidence = "A luthier appointment at Ember Arcade."
-    verdicts = iter(["related", "invented", "verified", "detail", "missing"])
+    verdicts = iter(["related", "invalid", "detail", "missing"])
     calls = []
 
     async def chat(**kwargs):
@@ -432,11 +432,16 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
         candidate = next(row for row in json.loads(content)["candidates"] if evidence in row["content"])
         index = candidate["idx"]
         verdict = next(verdicts)
-        if verdict in {"detail", "missing"}:
-            value = "Ember Arcade" if verdict == "detail" else "Invented address"
-            return json.dumps({"complete": True, "support": [{"idx": index, "value": value, "relation": "direct"}]})
-        quote = candidate["content"] if verdict == "verified" else "The appointment was at another venue."
-        return json.dumps({"keep": [index], "support": [] if verdict == "related" else [{"idx": index, "quote": quote}]})
+        if verdict == "invalid":
+            return json.dumps({"keep": [index], "support": [{"idx": index, "quote": candidate["content"]}]})
+        return json.dumps({
+            "complete": verdict != "related", "usable": False,
+            "support": [{
+                "idx": index, "slot": 1, "format": "text",
+                "value": "Invented address" if verdict == "missing" else "Ember Arcade",
+                "relation": "context" if verdict == "related" else "direct",
+            }],
+        })
 
     try:
         await memory.initialize(start_projection_workers=False)
@@ -450,7 +455,7 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
             plugin_projection_service=PluginProjectionService(iter_loaded_plugins=tuple),
         ):
             for expected, strategy in [
-                ("partial", None), ("partial", None), ("sufficient", None),
+                ("partial", "qualify"), ("partial", None),
                 ("sufficient", "answer"), ("partial", "abstain"),
             ]:
                 with explicit_owner_read():
@@ -468,7 +473,91 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
                     if strategy == "answer":
                         assert guidance["facts"][0]["memory_ref"] == ids["repair"]
                         assert evidence in guidance["facts"][0]["quote"]
+                    elif strategy == "qualify":
+                        assert guidance["facts"][0]["support"] == "contextual"
+                        assert not guidance["usable"]
                     else:
                         assert not guidance["facts"] and "Invented address" not in str(recall)
+    finally:
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdrawn", [False, True])
+async def test_review_and_action_share_the_released_owner_original(tmp_path, withdrawn):
+    """Exercise the full chat projection and tool window with only the model response controlled."""
+    from magi.agent.execution.evidence import ToolExecutionEvidence
+    from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
+    from magi.agent.execution.function_calling.types import ToolCallResult
+    from magi.agent.execution.memory_proposal import input_sources
+    from magi.chat.projector import ChatProjector
+    from magi.memory.event_translation import translate
+
+    shared_db = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(shared_db)
+    memory = build_memory_store(
+        memory_db_path=shared_db, l1_db_path=str(tmp_path / "l1.db"), persist_dir=str(tmp_path / "memory"),
+    )
+    task = "Copy my confirmed West Pier reference into a note."
+    statement = "My reference for West Pier is Z-19."
+    qualification = "That one isn't valid anymore."
+    prompts = []
+    ids = []
+
+    async def capture(event):
+        ids.append((await memory.ingest_event(translate(event)))["event_id"])
+        return True
+
+    async def chat(**kwargs):
+        payload = json.loads(kwargs["messages"][0]["content"])
+        prompts.append(payload)
+        return json.dumps({
+            "complete": True, "usable": not payload.get("owner_context"),
+            "support": [{"idx": 1, "slot": 1, "value": "Z-19", "format": "identifier", "relation": "direct"}],
+        })
+
+    try:
+        await memory.initialize(start_workers=False)
+        projector = ChatProjector(event_bus=SimpleNamespace(publish=capture))
+        messages = [("old", statement), ("other", "Keep this separate.")]
+        if withdrawn:
+            messages.append(("old", qualification))
+        for i, (session, content) in enumerate(messages):
+            await projector.project_user_message(
+                message_id=f"m{i}", user_id="local_user", session_id=session, turn_id=f"turn{i}",
+                content=content, created_at_ms=int((time.time() - 200 + i * 10) * 1000),
+            )
+        service = HybridRetrievalService(
+            memory, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+            llm_provider_bridge=SimpleNamespace(chat=chat),
+        )
+        context = ToolExecutionContext(
+            agent_id="journey", env_vars={"user_id": "local_user", "current_user_text": task},
+            capabilities=build_tool_capabilities(),
+        )
+        with explicit_owner_read(), get_container().override_providers(
+            unified_memory=memory, hybrid_retrieval_service=service,
+            runtime_bootstrap_context=SimpleNamespace(plugins=SimpleNamespace(source_store=SourceStore(tmp_path / "sources.db"))),
+            source_registry=SourceRegistry(), plugin_manager=SimpleNamespace(connection_store={}),
+            plugin_projection_service=PluginProjectionService(iter_loaded_plugins=tuple),
+        ):
+            result = await invoke_tool(
+                MemoryQueryTool(), {"query": "West Pier reference", "query_mode": "exact_fact"}, context,
+            )
+        assert result.success, result.error
+        (prompt,) = prompts
+        assert prompt["query"] == task
+        assert [c["content"] for c in prompt["candidates"]] == [statement]
+        neighbors = prompt.get("owner_context", [])
+        assert [c["content"] for c in neighbors] == ([qualification] if withdrawn else [])
+        assert all(c["near"] == [1] and "idx" not in c for c in neighbors)
+        call = ToolCallResult("recall", "memory_query", result.success, data=result.data)
+        observation = FunctionCallingPostprocessor().project_tool_result("memory_query", call, evidence_ref="read")
+        assert qualification not in str(observation.message)
+        record = ToolExecutionEvidence(
+            tool_name="memory_query", success=True, effect_class="read_only", replay_policy="read_only",
+            result=result.data, released_records=observation.released_records,
+        )
+        assert input_sources([record], 0) == (["owner"] if withdrawn else sorted(["owner", ids[0]]))
     finally:
         await memory.shutdown()

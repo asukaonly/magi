@@ -34,12 +34,13 @@ class FactDelivery:
     strategy: str
     facts: list[dict[str, str]]
     missing: list[str]
+    usable: bool = False
 
     def model_hints(self) -> dict[str, Any]:
         """Give the model actionable limits without forwarding arbitrary hint text."""
         limits = dict.fromkeys([*self.missing, *(fact["limitation"] for fact in self.facts)])
         return {
-            "strategy": self.strategy,
+            "strategy": self.strategy, "usable": self.usable,
             "instruction": _ACTIONS[self.strategy],
             "facts": self.facts,
             "missing": self.missing,
@@ -147,7 +148,11 @@ def delivered_fact_guidance(
         strategy = "abstain"
     if strategy == "abstain":
         facts = []
-    return FactDelivery(strategy, facts, missing)
+    usable = (
+        raw.get("usable") is True and strategy == "answer" and len(facts) == 1
+        and "value" in facts[0] and not missing
+    )
+    return FactDelivery(strategy, facts, missing, usable)
 
 
 def reviewed_fact_page(

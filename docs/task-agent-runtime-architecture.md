@@ -2309,11 +2309,13 @@ memory lookup cannot use that unseen result in a concurrent effect.
 An empty or failed lookup supplies no input to an independent reminder.
 A cited value always needs proof. After disclosure, `owner` identifies a
 literal from the current owner message and `composed` identifies new
-workspace writing. Neither proves a memory claim. Unsupported consequential
+workspace writing. A literal excerpt of a released original still needs
+its citation. A historical lookup cannot supply a current value. Neither
+a declaration of origin nor a review grants permission to write. Unsupported consequential
 payloads cannot reuse a disclosure. A fresh approval binds the actual
 arguments, the source and the current revision through registry validation
 and dispatch. The private preview identifies a verified original by its
-property, literal, version and range. Channel fanout receives no source
+sentence, literal, version and range. Channel fanout receives no source
 details. No provenance declaration grants permission or proves execution.
 
 Detach transfers eligible foreground work into the background runtime through a

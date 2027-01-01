@@ -27,6 +27,7 @@ from magi.control.run_control import RunInputMessage
 from magi.control.settings import ControlSettings, PermissionMode
 from magi.llm.model_context import ModelContextProfile, ResolvedModel
 from magi.memory.evidence.released import record_key
+from magi.memory.fact_guidance import assess_fact_page, bind_details
 from magi.tools.registry import ToolRegistry
 from magi_plugin_sdk.tools import Tool, ToolResult, ToolSchema
 
@@ -40,11 +41,24 @@ def original(text="My reference for West Pier is Z-19.", ref="ticket", **changes
     }
 
 
-def read(*rows, revision=0):
+def read(*rows, revision=0, selected=1, value=None, usable=True):
+    recall = {"status": "found", "answerability": "unreviewed", "findings": list(rows)}
+    if value is not None:
+        events = [{"event_id": row["memory_ref"], "content": row["statement"]} for row in rows]
+        trace = {"fact_verification": bind_details({
+            "complete": True, "usable": usable, "support": [
+                {"idx": selected, "slot": 1, "value": value, "format": "text", "relation": "direct"},
+            ],
+        }, events, content_cap=4000)}
+        review = assess_fact_page(trace, list(rows), events=events)
+        recall.update(
+            answerability="sufficient" if not review.limit else "partial",
+            insufficient_evidence=bool(review.limit), fact_limit=review.limit,
+            answering_hints={"fact_guidance": review.hints()},
+        )
     return ToolExecutionEvidence(
         tool_name="memory_query", success=True, effect_class="read_only", replay_policy="read_only",
-        result={"recall": {"status": "found", "answerability": "unreviewed", "findings": list(rows)}},
-        instruction_version=revision, released_records=tuple(map(record_key, rows)),
+        result={"recall": recall}, instruction_version=revision, released_records=tuple(map(record_key, rows)),
     )
 
 
@@ -62,7 +76,7 @@ def propose(records, value, *, source="ticket", question=QUESTION, revision=0, f
     "我的西码头编号是 Z-19。",
 ])
 def test_same_literal_on_another_source_cannot_supply_the_cited_value(text):
-    records = read(original(text, ref="other"), original("My reference for West Pier is Y-1."))
+    records = read(original(text, ref="other"), original("My reference for West Pier is Y-1."), value="Z-19")
     with pytest.raises(UnverifiedInput):
         propose([records], "Z-19")
     assert propose([records], "Z-19", source="other").literal.memory_ref == "other"
@@ -70,22 +84,23 @@ def test_same_literal_on_another_source_cannot_supply_the_cited_value(text):
 
 @pytest.mark.parametrize("invalid", [
     {"author_type": "assistant"}, {"truncated": True}, {"status": "conflicted"},
+    {"attribution": {"role": "other"}}, {"attribution": {"role": "owner", "basis": "reported"}},
     {"correction_status": "later_corrected"}, {"correction_status": "unknown"},
     {"feedback_ref": "event:other"}, {"read": {"offset": 1}}, {"source_layer": "L2"},
 ])
 def test_proposal_requires_one_intact_owner_original(invalid):
     with pytest.raises(UnverifiedInput):
-        propose([read(original(**invalid))], "Z-19")
+        propose([read(original(**invalid), value="Z-19")], "Z-19")
 
 
 def test_one_detail_never_donates_evidence_to_another_field_revision_or_record():
     row = original()
     other = original("My reference for East Pier is X-3.", ref="other")
-    a = read(other, row)
+    a = read(other, row, selected=2, value="Z-19")
     basis = propose([a], "Z-19")
     assert basis.parameter == "text"
     fact = basis.literal
-    assert fact.subject == "West Pier" and fact.attribute == "reference"
+    assert fact.quote == row["statement"]
     assert row["statement"][fact.start:fact.end] == "Z-19"
     assert fact.memory_ref == "ticket" and fact.evidence_id == a.evidence_id
     assert fact.version == record_key(row)
@@ -96,7 +111,7 @@ def test_one_detail_never_donates_evidence_to_another_field_revision_or_record()
     with pytest.raises(UnverifiedInput):
         propose([a], "Z-19", revision=1)
     with pytest.raises(UnverifiedInput):
-        propose([a, read(original("My reference for West Pier is OTHER.", ref="b"))], "Z-19")
+        propose([a, read(original("My reference for West Pier is OTHER.", ref="b"), value="OTHER")], "Z-19")
     row["updated_at"] = 79
     with pytest.raises(UnverifiedInput):
         propose([a], "Z-19")
@@ -113,16 +128,23 @@ def test_one_detail_never_donates_evidence_to_another_field_revision_or_record()
     ("我的工号为 1079。", "1079"),
     ("My ID is B123.", "B123"),
     ("My month for West Pier is May.", "May"),
+    ("West Pier assigned me Z-19. Lunch is included.", "Z-19"),
+    ("端末番号は X-2 です。", "X-2"),
+    ("我的相册标题是未知之境。", "未知之境"),
+    ("My novel is titled Not Alone.", "Not Alone"),
 ])
 def test_cited_record_must_supply_the_actual_value(statement, value):
-    record = read(original(statement))
+    record = read(original(statement), value=value)
     with pytest.raises(UnverifiedInput):
         propose([record], "other")
     assert propose([record], value).literal.value == value
 
 
 def test_same_proposal_does_not_switch_to_an_uncited_neighbor():
-    event = read(original("我给周末市集选的入口是南门。"), original("我给年末市集选的入口是北门。", ref="b"))
+    event = read(
+        original("我给周末市集选的入口是南门。"), original("我给年末市集选的入口是北门。", ref="b"),
+        selected=2, value="北门",
+    )
     with pytest.raises(UnverifiedInput):
         propose([event], "北门")
     assert propose([event], "北门", source="b").literal.memory_ref == "b"
@@ -155,7 +177,12 @@ async def test_binding_in_the_running_loop_and_inert_delivery(case, runtime_path
             )
 
         async def execute(self, parameters, context):
-            return ToolResult(success=True, data=read(*findings).result)
+            east = case in {"revised_target", "old_target"}
+            page = read(
+                *findings, selected=2 if east else 1, value="X-9" if east else "Z-19",
+                usable=case not in {"guess", "conflict"},
+            )
+            return ToolResult(success=True, data=page.result)
 
     class Delivery(Tool):
         def _init_schema(self):
@@ -290,65 +317,72 @@ def test_revised_source_needs_a_new_release_and_literal_must_match_that_source()
     row = original("My reference for East Pier is X-3.", ref="east")
     follow_ups = ("Use NEW instead.", "What is my reference for East Pier? Verify it before sending.")
     with pytest.raises(UnverifiedInput):
-        propose([read(row, revision=1)], "X-3", follow_ups=follow_ups, source="east")
+        propose([read(row, revision=1, value="X-3")], "X-3", follow_ups=follow_ups, source="east")
     with pytest.raises(UnverifiedInput):
-        propose([read(row, revision=2)], "NEW", follow_ups=follow_ups, source="east")
-    supported = propose([read(row, revision=2)], "X-3", follow_ups=follow_ups, source="east")
-    assert supported.literal.subject == "East Pier"
+        propose([read(row, revision=2, value="X-3")], "NEW", follow_ups=follow_ups, source="east")
+    supported = propose([read(row, revision=2, value="X-3")], "X-3", follow_ups=follow_ups, source="east")
+    assert supported.literal.quote == row["statement"]
 
 
 @pytest.mark.parametrize("report", [
-    "He said:\nMy reference for West Pier is Z-19.",
-    "Example:\nMy reference for West Pier is Z-19.",
-    "My reference for West Pier is Z-19. I think.",
-    "My reference for West Pier is Z-19. Don't use it.",
-    "My reference for West Pier is Z-19. That one is outdated.",
-    "My reference for West Pier is Z-19. I don't know if that's correct.",
+    "My reference for West Pier is Z-19.",
+    "He said: My reference for West Pier is Z-19.",
+    "My reference for West Pier is Z-19. Do not use it.",
 ])
-def test_a_matching_fragment_cannot_establish_an_assignment_on_its_own(report):
+def test_unreviewed_grammar_never_establishes_an_action_value(report):
     with pytest.raises(UnverifiedInput):
         propose([read(original(report))], "Z-19")
 
 
-@pytest.mark.parametrize("note", [
-    "Discard Z-19.", "My reference for West Pier changed.", "Z-19 is outdated.",
-    "Don't use Z-19.", "I was wrong about Z-19.", "Z-19 is not current.",
-])
-def test_separate_owner_reservation_about_the_property_or_value_blocks_reuse(note):
+def test_an_answer_does_not_overrule_a_withdrawal_or_authorize_reuse():
+    page = read(original(), original("Discard Z-19.", ref="note"), value="Z-19", usable=False)
+    assert page.result["recall"]["answerability"] == "sufficient"
     with pytest.raises(UnverifiedInput):
-        propose([read(original(), original(note, ref="follow_up"))], "Z-19")
+        propose([page], "Z-19")
 
 
-def test_preceding_value_in_a_later_correction_is_not_a_current_self_report():
-    current = original("我的工号是 1079。")
-    note = original("我改了工号，1079 不能再用。", ref="follow_up")
+def test_history_cannot_supply_a_value_but_a_current_read_can_verify_the_same_original():
+    history = read(original(evidence_semantics="historical_record"), value="Z-19")
+    current = read(original(), value="Z-19")
     with pytest.raises(UnverifiedInput):
-        propose([read(current, note)], "1079")
+        propose([history], "Z-19")
+    assert propose([history, current], "Z-19").literal.version == record_key(original())
+    for changes in ({"updated_at": 80}, {"attribution": {"role": "someone_else"}}):
+        with pytest.raises(UnverifiedInput):
+            propose([history, read(original(**changes), value="Z-19")], "Z-19")
+    with pytest.raises(UnverifiedInput):
+        propose([history, read(original(), value="Z-19", usable=False)], "Z-19")
 
 
-@pytest.mark.parametrize("note", [
-    "My reference for East Pier is Z-19.", "My month for West Pier is May.",
-    "Discard Z-197.", "East Pier: the other reference may have changed.",
-])
-def test_unrelated_neighbors_do_not_withdraw_an_unambiguous_assignment(note):
-    page = read(original(), original(note, ref="neighbor"))
+def test_completed_review_must_cover_the_visible_context():
+    page = read(original(), original("A different pier uses Z-19 too.", ref="neighbor"), value="Z-19")
     assert propose([page], "Z-19").literal.memory_ref == "ticket"
+    outside = read(original("That is obsolete.", ref="new"))
+    with pytest.raises(UnverifiedInput):
+        propose([page, outside], "Z-19")
+
+
+@pytest.mark.parametrize("changes", [
+    {"pagination": {"next_offset": 2}}, {"pagination": {"offset": 2}},
+    {"coverage": {"reason": "local_retrieval_timeout"}},
+    {"coverage": {"archive_coverage": {"status": "partial"}}},
+    {"answerability": "unreviewed"}, {"insufficient_evidence": True},
+])
+def test_incomplete_page_cannot_authorize_an_action(changes):
+    page = read(original(), value="Z-19")
+    page.result["recall"].update(changes)
+    with pytest.raises(UnverifiedInput):
+        propose([page], "Z-19")
 
 
 @pytest.mark.parametrize("limit", [
     "conditional_fact_support", "unconfirmed_fact_subject", "unconfirmed_fact_attribute", "conflicting_fact_values",
 ])
 def test_explicit_limits_on_the_original_disallow_its_use_as_proof(limit):
-    page = read(original())
+    page = read(original(), value="Z-19")
     page.result["recall"]["fact_limit"] = limit
     with pytest.raises(UnverifiedInput):
         propose([page], "Z-19")
-
-
-@pytest.mark.parametrize("value", ["unknown", "unconfirmed", "未知", "不知道", "待定", "never"])
-def test_unknown_values_are_not_assignments(value):
-    with pytest.raises(UnverifiedInput):
-        propose([read(original(f"My reference for West Pier is {value}."))], value)
 
 
 @pytest.mark.parametrize("tool,arguments", [
@@ -359,7 +393,7 @@ def test_evidence_checks_do_not_intercept_discovery_or_the_named_write_prerequis
     question = "Verify my reference for West Pier and save it to reference.txt."
     assert verify_proposal(
         tool, arguments, effect=ToolEffectClass.READ_ONLY, instructions=RunInstructions(question),
-        evidence=(read(original()),),
+        evidence=(read(original(), value="Z-19"),),
     ) is None
 
 
@@ -414,21 +448,21 @@ def test_a_supplied_personal_title_does_not_borrow_an_unrelated_record():
     with pytest.raises(UnverifiedInput):
         verify_proposal(
             "personal_task_update", _task("喝水"), effect=ToolEffectClass.EXTERNAL_WRITE,
-            instructions=instructions, evidence=(read(original()),),
+            instructions=instructions, evidence=(read(original(), value="Z-19"),),
         )
     basis = verify_proposal(
         "personal_task_update", _task("喝水"), effect=ToolEffectClass.EXTERNAL_WRITE,
-        instructions=instructions, evidence=(read(original()),), source="owner",
+        instructions=instructions, evidence=(read(original(), value="Z-19"),), source="owner",
     )
     assert basis.parameter == "title" and basis.literal is None
     with pytest.raises(UnverifiedInput):
         verify_proposal(
             "personal_task_update", _task("Z-19"), effect=ToolEffectClass.EXTERNAL_WRITE,
-            instructions=instructions, evidence=(read(original()),), source="ticket",
+            instructions=instructions, evidence=(read(original(), value="Z-19"),), source="ticket",
         )
     basis = verify_proposal(
         "personal_task_update", _task("Z-19"), effect=ToolEffectClass.EXTERNAL_WRITE,
-        instructions=RunInstructions("Use the reference as title."), evidence=(read(original()),), source="ticket",
+        instructions=RunInstructions("Use the reference as title."), evidence=(read(original(), value="Z-19"),), source="ticket",
     )
     assert basis.parameter == "title" and basis.literal.memory_ref == "ticket"
 
@@ -460,23 +494,26 @@ def test_valid_literal_cannot_authorize_an_extra_field_or_an_unsupported_operati
         with pytest.raises(UnverifiedInput):
             verify_proposal(
                 tool, arguments, effect=ToolEffectClass.EXTERNAL_WRITE,
-                instructions=RunInstructions("Z-19"), evidence=(read(original()),), source=source,
+                instructions=RunInstructions("Z-19"), evidence=(read(original(), value="Z-19"),), source=source,
             )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("source", "body", "accepted"), [
-    ("ticket", "Z-19", True),
-    ("east", "X-3", True),
-    ("ticket", "X-3", False),
-    ("east", "Z-19", False),
-    (None, "Z-19", False),
-    ("composed", "| Place |\n|---|\n| West Pier |", True),
-    ("composed", "West | East", True),
+@pytest.mark.parametrize(("reviewed", "source", "body", "accepted"), [
+    ("ticket", "ticket", "Z-19", True),
+    ("east", "east", "X-3", True),
+    ("ticket", "ticket", "X-3", False),
+    ("ticket", "east", "X-3", False),
+    ("east", "east", "Z-19", False),
+    ("ticket", None, "Z-19", False),
+    ("ticket", "composed", "Z-19", False),
+    ("ticket", "composed", "  Z-19\n", False),
+    ("ticket", "composed", "| Place |\n|---|\n| West Pier |", True),
+    ("ticket", "composed", "West | East", True),
 ])
 @pytest.mark.parametrize("existing", [False, True])
 async def test_memory_reuse_is_checked_on_a_real_workspace_write(
-    source, body, accepted, existing, tmp_path, runtime_paths_with_schema,
+    reviewed, source, body, accepted, existing, tmp_path, runtime_paths_with_schema,
 ):
     import sqlite3
     from agent.permission_helpers import AllowAllPermissionGateway
@@ -492,7 +529,11 @@ async def test_memory_reuse_is_checked_on_a_real_workspace_write(
 
         async def execute(self, parameters, context):
             other = original("My reference for East Pier is X-3.", ref="east")
-            return ToolResult(success=True, data=read(other, original()).result)
+            page = read(
+                other, original(), selected=1 if reviewed == "east" else 2,
+                value="X-3" if reviewed == "east" else "Z-19",
+            )
+            return ToolResult(success=True, data=page.result)
 
     approvals = []
 
@@ -527,7 +568,7 @@ async def test_memory_reuse_is_checked_on_a_real_workspace_write(
         offered = next(tool["function"] for tool in kwargs["tools"] if tool["function"]["name"] == "file_write")
         assert "input_source" in offered["parameters"]["required"]
         assert set(offered["parameters"]["properties"]["input_source"]["enum"]) == {
-            "owner", "composed", "ticket", "east",
+            "owner", "composed", reviewed,
         }
         assert "input_source" not in registry.get_tool_info("file_write")["input_schema"]["properties"]
         call = next(calls, None)
@@ -576,7 +617,7 @@ def test_independent_copy_excludes_unrequested_content(change):
         verify_proposal(
             "send_message", {"recipient": "Kai", "text": "hello", **change}, effect=ToolEffectClass.EXTERNAL_WRITE,
             instructions=RunInstructions("Send Kai a message saying “hello”."), source="owner",
-            evidence=(read(original()),),
+            evidence=(read(original(), value="Z-19"),),
         )
 
 
@@ -586,7 +627,7 @@ def test_only_whole_visible_revisions_are_selectable_and_eligible():
     from magi.agent.execution.memory_proposal import input_sources
 
     full, clipped = original(), original(ref="clipped")
-    page = replace(read(full, clipped), released_records=(record_key(full),))
+    page = replace(read(full, clipped, value="Z-19"), released_records=(record_key(full),))
     assert input_sources([], 0) == []
     assert input_sources([page], 0) == ["owner", "ticket"]
     assert input_sources([page], 1) == ["owner"]
