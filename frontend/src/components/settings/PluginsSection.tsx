@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Blocks, RefreshCw, ShieldCheck, ShieldX, TriangleAlert } from 'lucide-react';
+import { RefreshCw, ShieldX, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -9,7 +9,6 @@ import {
 import { PluginIcon } from '@/components/plugins/PluginIcon';
 import { PluginConnectionsPanel } from '@/components/plugins/PluginConnectionsPanel';
 import { PluginPackageTrust } from '@/components/plugins/PluginPackageTrust';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -20,16 +19,9 @@ import {
   type InstalledPluginDisplayItem,
 } from '@/utils/plugin-display-groups';
 
-type TFunction = (key: string) => string;
+type TFunction = (key: string, options?: Record<string, unknown>) => string;
 
-const pluginPillClass =
-  'rounded-md border-transparent bg-[hsl(var(--settings-shell)/0.72)] px-2.5 py-1 text-xs font-semibold text-[hsl(var(--settings-nav-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34)]';
-
-const activePillClass =
-  'rounded-md border-transparent bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shadow-[0_8px_18px_hsl(var(--primary)/0.12)]';
-
-const softAccentPillClass =
-  'rounded-md border-transparent bg-[hsl(var(--primary)/0.12)] px-2.5 py-1 text-xs font-semibold text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.2)]';
+const statusPillBase = 'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-medium';
 
 const collectContributionEntries = (
   item: InstalledPluginDisplayItem,
@@ -86,34 +78,31 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
   return (
     <div className="space-y-5 pt-1">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-[hsl(var(--settings-shell-elevated)/0.68)] px-3 py-1.5 text-xs font-semibold text-[hsl(var(--settings-nav-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34)]">
-            {pluginCount === 1
-              ? t('settings.pluginPackages.summaryOne', { count: pluginCount })
-              : t('settings.pluginPackages.summary', { count: pluginCount })}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void onRescan()}
-            disabled={dirty}
-            className="h-9 bg-[hsl(var(--settings-shell-elevated)/0.72)] px-3.5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.4)]"
-          >
-            <RefreshCw className="mr-2 h-4 w-4" />
-            {t('settings.pluginPackages.actions.rescan')}
-          </Button>
-        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {pluginCount === 1
+            ? t('settings.pluginPackages.summaryOne', { count: pluginCount })
+            : t('settings.pluginPackages.summary', { count: pluginCount })}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void onRescan()}
+          disabled={dirty}
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('settings.pluginPackages.actions.rescan')}
+        </Button>
       </div>
 
       {loading ? (
-        <div className="border-t border-[hsl(var(--settings-subnav-border)/0.72)] pt-6">
-          <div className="border-b border-dashed border-[hsl(var(--settings-subnav-border)/0.72)] py-8 text-center text-sm text-muted-foreground">
+        <div className="border-t border-[hsl(var(--settings-subnav-border)/0.6)] pt-6">
+          <div className="py-8 text-center text-sm text-muted-foreground">
             {t('settings.pluginPackages.loading')}
           </div>
         </div>
       ) : (
-        <div className="grid gap-3">
+        <div className="space-y-4">
           {displayItems.map((item) => {
             const itemEnabled = item.plugins.some((plugin) => plugin.enabled);
             const itemHealthy = item.plugins.every((plugin) => plugin.healthy);
@@ -135,63 +124,64 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
                   'description',
                   item.primary.manifest.description || t('settings.pluginPackages.emptyDescription')
                 );
+            const metadataItems = item.group
+              ? [
+                  t('settings.pluginPackages.group.entryCount', { count: item.plugins.length }),
+                  ...memberNames,
+                ]
+              : [
+                  `v${item.primary.manifest.version}`,
+                  item.primary.manifest.source,
+                  ...memberNames,
+                ];
+            const externalPlugins = item.plugins.filter((plugin) => plugin.manifest.source !== 'builtin');
 
             return (
               <section
                 key={item.id}
-                className="space-y-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.5)] p-5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34),0_12px_30px_hsl(var(--shadow-color)/0.035)]"
+                className="space-y-4 rounded-xl border border-[hsl(var(--settings-subnav-border)/0.6)] bg-[hsl(var(--settings-card))] p-5"
                 data-testid={`installed-plugin-${item.id}`}
               >
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="flex min-w-0 flex-1 gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[hsl(var(--settings-shell)/0.78)] shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.38)]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--settings-shell)/0.72)] text-foreground">
                         <PluginIcon
                           iconId={item.group?.icon || item.primary.manifest.icon}
-                          className="h-7 w-7"
+                          className="h-6 w-6"
                         />
                       </div>
-                      <div className="min-w-0 flex-1 space-y-2">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-[15px] font-semibold leading-6 text-foreground">
                             {itemName}
                           </h3>
-                          <Badge variant={itemEnabled ? 'default' : 'secondary'} className={itemEnabled ? activePillClass : pluginPillClass}>
+                          <span className={cn(statusPillBase, itemEnabled ? 'status-success' : 'bg-muted text-muted-foreground')}>
                             {itemEnabled ? t('settings.pluginPackages.status.enabled') : t('settings.pluginPackages.status.disabled')}
-                          </Badge>
-                          <Badge
-                            variant={itemHealthy ? 'secondary' : 'destructive'}
-                            className={itemHealthy ? pluginPillClass : 'rounded-md border-transparent px-2.5 py-1 text-xs font-semibold'}
-                          >
-                            {itemHealthy ? t('settings.pluginPackages.status.healthy') : t('settings.pluginPackages.status.unhealthy')}
-                          </Badge>
-                          {itemTrusted ? (
-                            <Badge variant="secondary" className={cn(softAccentPillClass, 'gap-1')}>
-                              <ShieldCheck className="h-3 w-3" />
-                              {t('settings.pluginPackages.status.trusted')}
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className={cn(pluginPillClass, 'gap-1')}>
-                              <ShieldX className="h-3 w-3" />
+                          </span>
+                          {!itemHealthy ? (
+                            <span className={cn(statusPillBase, 'status-error')}>
+                              {t('settings.pluginPackages.status.unhealthy')}
+                            </span>
+                          ) : null}
+                          {!itemTrusted ? (
+                            <span className={cn(statusPillBase, 'status-warning')}>
+                              <ShieldX className="h-3 w-3" aria-hidden="true" />
                               {t('settings.pluginPackages.status.untrusted')}
-                            </Badge>
-                          )}
+                            </span>
+                          ) : null}
                         </div>
-                        <p className="max-w-4xl text-sm leading-6 text-muted-foreground">
-                          {itemDescription}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          <Badge variant="outline" className={pluginPillClass}>
-                            {item.group
-                              ? t('settings.pluginPackages.group.entryCount', { count: item.plugins.length })
-                              : `${item.primary.manifest.source} · v${item.primary.manifest.version}`}
-                          </Badge>
-                          {memberNames.map((name) => (
-                            <Badge key={name} variant="outline" className={pluginPillClass}>
-                              {name}
-                            </Badge>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          {metadataItems.map((meta, index) => (
+                            <React.Fragment key={`${meta}-${index}`}>
+                              {index > 0 ? <span aria-hidden="true" className="opacity-50">·</span> : null}
+                              <span>{meta}</span>
+                            </React.Fragment>
                           ))}
                         </div>
+                        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+                          {itemDescription}
+                        </p>
                       </div>
                     </div>
 
@@ -202,78 +192,81 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
                         size="sm"
                         disabled={dirty || operation === 'reload'}
                         onClick={() => void handleItemAction(item, 'reload')}
-                        className="h-9 bg-[hsl(var(--settings-shell)/0.72)] px-3.5"
                       >
-                        <RefreshCw className={operation === 'reload' ? 'mr-2 h-4 w-4 animate-spin' : 'mr-2 h-4 w-4'} />
+                        <RefreshCw className={operation === 'reload' ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} aria-hidden="true" />
                         {t('settings.pluginPackages.actions.reload')}
                       </Button>
                     </div>
                   </div>
 
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {contributionEntries.map(({ plugin, contribution }) => (
-                      <div
-                        key={`${plugin.manifest.plugin_id}:${contribution.contribution_id}`}
-                        className="rounded-lg bg-[hsl(var(--settings-shell)/0.58)] p-3.5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.3)]"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[hsl(var(--primary)/0.1)] text-primary">
-                            <Blocks className="h-3.5 w-3.5" />
-                          </span>
-                          <p className="min-w-0 truncate text-sm font-semibold text-foreground">
+                  {contributionEntries.length > 0 ? (
+                    <div className="grid gap-x-6 gap-y-3 border-t border-[hsl(var(--settings-subnav-border)/0.45)] pt-3.5 sm:grid-cols-2">
+                      {contributionEntries.map(({ plugin, contribution }) => (
+                        <div
+                          key={`${plugin.manifest.plugin_id}:${contribution.contribution_id}`}
+                          className="min-w-0 space-y-0.5"
+                        >
+                          <div className="flex items-baseline gap-2">
+                            <p className="min-w-0 truncate text-sm font-medium text-foreground">
+                              {getPluginTranslation(
+                                t,
+                                plugin.manifest.plugin_id,
+                                `contributions.${contribution.contribution_id}.display_name`,
+                                contribution.display_name
+                              )}
+                            </p>
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {t(`settings.marketplace.contributionType.${contribution.contribution_type}`, {
+                                defaultValue: contribution.contribution_type,
+                              })}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
                             {getPluginTranslation(
                               t,
                               plugin.manifest.plugin_id,
-                              `contributions.${contribution.contribution_id}.display_name`,
-                              contribution.display_name
+                              `contributions.${contribution.contribution_id}.description`,
+                              contribution.description || contribution.contribution_id
                             )}
                           </p>
                         </div>
-                        <p className="mt-2 line-clamp-3 text-xs leading-5 text-muted-foreground">
-                          {getPluginTranslation(
-                            t,
-                            plugin.manifest.plugin_id,
-                            `contributions.${contribution.contribution_id}.description`,
-                            contribution.description || contribution.contribution_id
-                          )}
-                        </p>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <Badge variant="outline" className={pluginPillClass}>{contribution.contribution_type}</Badge>
-                          <Badge variant="secondary" className={pluginPillClass}>{contribution.surface}</Badge>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {lastErrorPlugin?.last_error ? (
-                    <div className="rounded-lg bg-[hsl(var(--destructive)/0.08)] p-3.5 text-sm text-destructive shadow-[inset_0_0_0_1px_hsl(var(--destructive)/0.18)]">
-                      <div className="flex items-center gap-2 font-medium">
-                        <TriangleAlert className="h-4 w-4" />
-                        {t('settings.pluginPackages.status.lastError')}
-                      </div>
-                      <p className="mt-2">{lastErrorPlugin.last_error}</p>
+                      ))}
                     </div>
                   ) : null}
 
-                  {item.plugins.filter((plugin) => plugin.manifest.source !== 'builtin').map((plugin) => (
-                    <div key={plugin.manifest.plugin_id} className="space-y-3">
-                    <PluginPackageTrust plugin={plugin} onAuthorized={onRescan} />
-                    <PluginConnectionsPanel
-                      pluginId={plugin.manifest.plugin_id}
-                      pluginName={plugin.manifest.name}
-                      fields={plugin.manifest.settings_fields}
-                      actions={plugin.manifest.settings_actions}
-                      blocks={plugin.manifest.settings_ui_blocks}
-                      canEnable={plugin.trusted}
-                      renderConnection={plugin.manifest.contribution_types.includes('storage') ? (connection) => (
-                        <div className="space-y-2 text-sm">
-                          <p>{t('plugins.connections.storageConnectionId')}: <code className="select-all break-all">{connection.connection_id}</code></p>
-                          <p className="text-muted-foreground">{t('plugins.connections.storageSelectionHint')}</p>
-                        </div>
-                      ) : undefined}
-                    />
+                  {lastErrorPlugin?.last_error ? (
+                    <div role="alert" className="status-error rounded-lg px-3.5 py-3 text-sm">
+                      <div className="flex items-center gap-2 font-medium">
+                        <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {t('settings.pluginPackages.status.lastError')}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-5">{lastErrorPlugin.last_error}</p>
                     </div>
-                  ))}
+                  ) : null}
+
+                  {externalPlugins.length > 0 ? (
+                    <div className="space-y-4 border-t border-[hsl(var(--settings-subnav-border)/0.45)] pt-4">
+                      {externalPlugins.map((plugin) => (
+                        <div key={plugin.manifest.plugin_id} className="space-y-3">
+                          <PluginPackageTrust plugin={plugin} onAuthorized={onRescan} />
+                          <PluginConnectionsPanel
+                            pluginId={plugin.manifest.plugin_id}
+                            pluginName={plugin.manifest.name}
+                            fields={plugin.manifest.settings_fields}
+                            actions={plugin.manifest.settings_actions}
+                            blocks={plugin.manifest.settings_ui_blocks}
+                            canEnable={plugin.trusted}
+                            renderConnection={plugin.manifest.contribution_types.includes('storage') ? (connection) => (
+                              <div className="space-y-2 text-sm">
+                                <p>{t('plugins.connections.storageConnectionId')}: <code className="select-all break-all">{connection.connection_id}</code></p>
+                                <p className="text-muted-foreground">{t('plugins.connections.storageSelectionHint')}</p>
+                              </div>
+                            ) : undefined}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
 
                 </div>
               </section>

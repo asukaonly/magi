@@ -26,6 +26,21 @@ import { getRuntimeGeneration } from '@/runtime/config';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { TasksPageFrame } from './TasksPageFrame';
+import { cn } from '@/lib/utils';
+
+const watchStatusToneClass = (status: string): string => {
+  switch (status) {
+    case 'matched':
+      return 'status-success';
+    case 'active':
+      return 'status-info';
+    case 'paused':
+    case 'withdrawn':
+      return 'status-warning';
+    default:
+      return 'bg-muted text-muted-foreground';
+  }
+};
 
 const emptyFields = (): WatchFields => ({ title: '', condition: '', sources: [], expires_at: null, item_id: null });
 type Editor = { watch: AttentionWatch | null; fields: WatchFields };
@@ -110,7 +125,7 @@ function AttentionWatchesView({ scope }: { scope: string }) {
   return <TasksPageFrame onRefresh={asEventHandler(refresh)} refreshing={page.isFetching}
     loadError={page.isError || detail.isError ? t('attentionWatches.loadFailed') : null}
     actions={<Button ref={createTrigger} disabled={pending} onClick={() => setEditor({ watch: null, fields: emptyFields() })}>{t('attentionWatches.create')}</Button>}>
-    <div className="mx-auto max-w-4xl space-y-4 p-5">
+    <div className="mx-auto max-w-4xl space-y-4">
       <p className="text-sm leading-6 text-muted-foreground">{t('attentionWatches.scope')}</p>
       <details className="text-xs leading-5 text-muted-foreground"><summary className="cursor-pointer">{t('attentionWatches.limits')}</summary><p className="mt-2">{t('attentionWatches.budget')}</p></details>
       {page.isPending ? <p role="status">{t('attentionWatches.loading')}</p> : null}
@@ -165,21 +180,33 @@ function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onCha
     ? 'withdrawn'
     : watch.status === 'active' ? activeNotice(watch) : null;
   const status = watch.status === 'matched' && watch.check_status === 'invalidated' ? 'withdrawn' : watch.status;
-  return <article className={`space-y-3 rounded-xl border p-4 ${selected ? 'border-primary' : 'border-border/60'}`}>
-    <div className="flex justify-between gap-3"><h2 className="font-medium">{watch.title}</h2><span className="text-xs text-muted-foreground">{t(`attentionWatches.statuses.${status}`)}</span></div>
-    <p className="whitespace-pre-wrap text-sm">{watch.condition}</p>
-    <p className="text-xs text-muted-foreground">{watch.sources.map((source) => getMemorySourceLabel(t, source)).join(' · ')}</p>
-    <p className="text-xs text-muted-foreground">{watch.last_checked_at ? t('attentionWatches.lastChecked', { time: formatTime(watch.last_checked_at) }) : t('attentionWatches.notChecked')}
-      {watch.expires_at ? ` · ${t('attentionWatches.expires', { time: formatTime(watch.expires_at) })}` : ''}</p>
-    {notice ? <p role="status" className="text-sm text-muted-foreground">{t(`attentionWatches.checks.${notice}`)}</p> : null}
-    {watch.result ? <div className="space-y-2 rounded-lg bg-muted/50 p-3">
-      <p className="whitespace-pre-wrap text-sm leading-6">{watch.result.summary}</p>
-      {watch.result.next_step ? <p className="text-sm">{watch.result.next_step}</p> : null}
-      <MemoryEvidenceButton target={{ title: watch.title, eventIds: watch.result.citations.map((citation) => citation.event_id) }} onChanged={asEventHandler(onChanged)} />
-      <Button size="sm" variant="outline" onClick={() => navigate('/chat', { state: { suggestedDraft: t('attentionWatches.discussPrompt', { title: watch.title, result: watch.result?.summary }) } })}>{t('attentionWatches.discuss')}</Button>
+  return <article className={cn('space-y-3 rounded-xl border bg-card p-4', selected ? 'border-primary/70' : 'border-border/65')}>
+    <div className="flex items-start justify-between gap-3">
+      <h2 className="font-medium text-foreground">{watch.title}</h2>
+      <span className={cn('shrink-0 rounded-sm px-1.5 py-0.5 text-[11px] font-medium', watchStatusToneClass(status))}>
+        {t(`attentionWatches.statuses.${status}`)}
+      </span>
+    </div>
+    <p className="whitespace-pre-wrap text-sm leading-6 text-foreground/90">{watch.condition}</p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>{watch.sources.map((source) => getMemorySourceLabel(t, source)).join(' · ')}</span>
+      <span aria-hidden="true" className="opacity-50">·</span>
+      <span className="tabular-nums">
+        {watch.last_checked_at ? t('attentionWatches.lastChecked', { time: formatTime(watch.last_checked_at) }) : t('attentionWatches.notChecked')}
+        {watch.expires_at ? ` · ${t('attentionWatches.expires', { time: formatTime(watch.expires_at) })}` : ''}
+      </span>
+    </div>
+    {notice ? <p role="status" className="text-xs text-muted-foreground">{t(`attentionWatches.checks.${notice}`)}</p> : null}
+    {watch.result ? <div className="space-y-2.5 rounded-lg bg-muted/50 p-3.5">
+      <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">{watch.result.summary}</p>
+      {watch.result.next_step ? <p className="text-sm text-muted-foreground">{watch.result.next_step}</p> : null}
+      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        <MemoryEvidenceButton target={{ title: watch.title, eventIds: watch.result.citations.map((citation) => citation.event_id) }} onChanged={asEventHandler(onChanged)} />
+        <Button size="sm" variant="outline" onClick={() => navigate('/chat', { state: { suggestedDraft: t('attentionWatches.discussPrompt', { title: watch.title, result: watch.result?.summary }) } })}>{t('attentionWatches.discuss')}</Button>
+      </div>
     </div> : null}
-    <div className="flex flex-wrap items-center justify-end gap-1">
-      <Button size="sm" variant="secondary" disabled={pending} onClick={asEventHandler(() => onAction(watch, watch.status === 'active' ? 'pause' : 'resume'))}>{t(watch.status === 'active' ? 'attentionWatches.pause' : 'attentionWatches.resume')}</Button>
+    <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/45 pt-3">
+      <Button size="sm" variant="outline" disabled={pending} onClick={asEventHandler(() => onAction(watch, watch.status === 'active' ? 'pause' : 'resume'))}>{t(watch.status === 'active' ? 'attentionWatches.pause' : 'attentionWatches.resume')}</Button>
       <Button size="sm" variant="ghost" disabled={pending} onClick={() => onEdit(watch)}>{t('attentionWatches.edit')}</Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

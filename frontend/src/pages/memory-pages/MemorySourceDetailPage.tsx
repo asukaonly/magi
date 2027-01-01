@@ -57,7 +57,7 @@ import {
   type SourceStatusItem,
 } from '@/api/modules/sources';
 import { cn } from '@/lib/utils';
-import MemoryPageFrame from './MemoryPageFrame';
+import MemoryPageFrame, { MEMORY_SECTION_SURFACE_CLASS } from './MemoryPageFrame';
 import {
   formatInteger,
   formatOverviewTimestamp,
@@ -297,21 +297,21 @@ function SourceDetailHeader({
     && row.enabled !== false
   );
   return (
-    <section className="rounded-2xl bg-[hsl(var(--memory-panel-elevated)/0.64)] px-4 py-3 shadow-[0_16px_42px_hsl(var(--memory-shadow)/0.035)] sm:px-6">
+    <section className={cn(MEMORY_SECTION_SURFACE_CLASS, 'py-4')}>
       <Link
         to="/memory/sources"
-        className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:text-[hsl(var(--memory-title))]"
+        className="mb-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:text-[hsl(var(--memory-title))]"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         {t('memory.sourcesPage.actions.back')}
       </Link>
-      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <SourceIcon row={row} className="size-10 shrink-0 rounded-lg" iconClassName="size-5" />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="wrap-anywhere text-xl font-semibold tracking-tight text-[hsl(var(--memory-title))]">{row.label}</h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--memory-panel-subtle)/0.68)] px-2.5 py-1 text-xs text-[hsl(var(--memory-body))]">
+              <span className="inline-flex items-center gap-1.5 rounded-sm bg-[hsl(var(--memory-panel-subtle)/0.72)] px-2 py-0.5 text-xs font-medium text-[hsl(var(--memory-body))]">
                 <span className={`h-1.5 w-1.5 rounded-full ${sourceStatusDotClassName(status.dotStatus)}`} aria-hidden="true" />
                 {status.label}
               </span>
@@ -319,15 +319,15 @@ function SourceDetailHeader({
             <p className="max-w-3xl wrap-anywhere text-sm leading-5 text-[hsl(var(--memory-body))]">
               {row.description || t('memory.sourcesPage.descriptionFallback')}
             </p>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[hsl(var(--memory-muted))]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-[hsl(var(--memory-muted))]">
               <span>{t('memory.sourcesPage.localOnly')}</span>
               {actionsAvailable ? <>
-                <span className="h-1 w-1 rounded-full bg-[hsl(var(--memory-divider))]" aria-hidden="true" />
+                <span aria-hidden="true" className="opacity-50">·</span>
                 <span>{t('memory.sourcesPage.detail.lastSync', { value: formatOverviewTimestamp(row.lastSyncAt, i18n.language) || t('memory.sourcesPage.neverSynced') })}</span>
               </> : null}
               {status.range ? (
                 <>
-                  <span className="h-1 w-1 rounded-full bg-[hsl(var(--memory-divider))]" aria-hidden="true" />
+                  <span aria-hidden="true" className="opacity-50">·</span>
                   <span>{t('memory.sourcesPage.detail.backfillRange', { range: status.range })}</span>
                 </>
               ) : null}
@@ -336,17 +336,14 @@ function SourceDetailHeader({
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:justify-end">
           {primaryAction ? (
-            <button
+            <Button
               type="button"
-              className={cn(
-                'inline-flex h-10 items-center gap-2 rounded-md bg-[hsl(var(--memory-accent))] px-4 text-sm font-medium text-[hsl(var(--memory-accent-foreground))] shadow-[0_10px_24px_-18px_hsl(var(--memory-shadow)/0.7)] transition-[background-color,transform,box-shadow] duration-200 hover:-translate-y-px hover:bg-[hsl(var(--memory-accent)/0.92)] hover:shadow-[0_14px_28px_-18px_hsl(var(--memory-shadow)/0.8)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
-                primaryAction.loading && 'opacity-70'
-              )}
+              size="sm"
               onClick={handlePrimaryAction}
               disabled={primaryAction.disabled}
             >
               {primaryAction.loading ? (
-                <LoadingSpinner className="h-3.5 w-3.5" />
+                <LoadingSpinner className="h-3.5 w-3.5 text-current" />
               ) : primaryAction.icon === 'settings' ? (
                 <Settings className="h-3.5 w-3.5" aria-hidden="true" />
               ) : primaryAction.icon === 'play' ? (
@@ -355,46 +352,42 @@ function SourceDetailHeader({
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               )}
               {t(primaryAction.labelKey)}
-            </button>
+            </Button>
           ) : null}
           {actionsAvailable && actionState.showBackfill ? (
-            <button
+            <Button
               type="button"
-              className={cn(
-                'inline-flex h-10 items-center gap-2 rounded-md bg-[hsl(var(--memory-panel-subtle)/0.62)] px-4 text-sm font-medium text-[hsl(var(--memory-title))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.9)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
-                backfilling && 'opacity-70'
-              )}
+              variant="outline"
+              size="sm"
               onClick={onBackfill}
               disabled={actionState.backfillDisabled}
             >
               {backfilling ? <LoadingSpinner className="h-3.5 w-3.5" /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />}
               {t('memory.sourcesPage.actions.backfill')}
-            </button>
+            </Button>
           ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon-sm"
                 aria-label={t('memory.sourcesPage.actions.more')}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-[hsl(var(--memory-body))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.82)] hover:text-[hsl(var(--memory-title))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-8 w-8 text-[hsl(var(--memory-body))] hover:text-[hsl(var(--memory-title))]"
               >
-                <MoreHorizontal className="h-4.5 w-4.5" aria-hidden="true" />
-              </button>
+                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="border-[hsl(var(--memory-input-border)/0.58)] bg-[hsl(var(--memory-panel-elevated))] p-1.5 text-[hsl(var(--memory-title))] shadow-[0_18px_36px_rgba(15,23,42,0.08)]"
-            >
-              <DropdownMenuItem className="h-9 rounded-sm px-2.5" onSelect={onOpenSettings}>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onOpenSettings}>
                 <Settings className="h-4 w-4 text-[hsl(var(--memory-muted))]" aria-hidden="true" />
                 {t('memory.sourcesPage.actions.settings')}
               </DropdownMenuItem>
               {canClearRecords && onRequestClearRecords ? (
                 <>
-                  <DropdownMenuSeparator className="bg-[hsl(var(--memory-divider)/0.72)]" />
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     destructive
-                    className="h-9 rounded-sm px-2.5"
                     onSelect={onRequestClearRecords}
                     disabled={clearingRecords}
                   >
@@ -405,10 +398,9 @@ function SourceDetailHeader({
               ) : null}
               {canPause ? (
                 <>
-                  <DropdownMenuSeparator className="bg-[hsl(var(--memory-divider)/0.72)]" />
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     destructive
-                    className="h-9 rounded-sm px-2.5"
                     onSelect={onToggleEnabled}
                     disabled={togglingEnabled}
                   >
@@ -440,7 +432,7 @@ function SourceDetailStats({ row, todayCount, includeRuntime = true }: { row: So
   return (
     <dl
       data-testid="source-detail-facts"
-      className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-[hsl(var(--memory-divider)/0.6)] pt-2"
+      className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-[hsl(var(--memory-divider)/0.55)] pt-3"
     >
       {stats.map((stat) => (
         <div
@@ -448,7 +440,7 @@ function SourceDetailStats({ row, todayCount, includeRuntime = true }: { row: So
           className="flex min-w-0 items-baseline gap-2"
         >
           <dt className="shrink-0 text-xs text-[hsl(var(--memory-muted))]">{stat.label}</dt>
-          <dd className="break-words text-sm font-semibold text-[hsl(var(--memory-title))]">{stat.value}</dd>
+          <dd className="break-words text-sm font-semibold tabular-nums text-[hsl(var(--memory-title))]">{stat.value}</dd>
         </div>
       ))}
     </dl>

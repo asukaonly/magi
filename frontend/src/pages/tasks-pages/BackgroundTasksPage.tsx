@@ -29,11 +29,11 @@ interface TasksSectionProps {
 const TasksSection: React.FC<TasksSectionProps> = ({ title, tasks, onSelect }) => {
   if (tasks.length === 0) return null;
   return (
-    <section className="space-y-2">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <section className="space-y-1.5">
+      <h2 className="text-xs font-medium text-muted-foreground tabular-nums">
         {title} · {tasks.length}
       </h2>
-      <div className="space-y-2">
+      <div className="divide-y divide-border/55">
         {tasks.map((task) => (
           <BackgroundTaskRow key={task.task_id} task={task} onSelect={onSelect} />
         ))}
@@ -138,7 +138,7 @@ export const BackgroundTasksPage: React.FC = () => {
       refreshing={loading}
       loadError={loadError ? t('tasks.feedback.loadFailed') : null}
     >
-      <div className="flex flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
         {isEmpty ? (
           <div className="flex min-h-80 flex-col items-center justify-center rounded-lg border border-dashed border-border/60 px-6 py-16 text-center">
             <ListChecks className="mb-3 h-10 w-10 text-muted-foreground/70" />

@@ -37,7 +37,7 @@ export const BackgroundTaskRow: React.FC<BackgroundTaskRowProps> = ({ task, onSe
     <button
       type="button"
       onClick={() => onSelect(task.task_id)}
-      className="group flex w-full items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/70 px-4 py-3 text-left transition hover:border-border/80 hover:bg-muted/35"
+      className="group -mx-3 flex w-[calc(100%+1.5rem)] items-center justify-between gap-4 rounded-lg px-3 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
@@ -58,7 +58,7 @@ export const BackgroundTaskRow: React.FC<BackgroundTaskRowProps> = ({ task, onSe
             {task.spec.goal}
           </p>
         ) : null}
-        <div className="mt-1 flex items-center gap-3 text-[11px] text-muted-foreground">
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums text-muted-foreground">
           <span>{t('tasks.fields.created')}: {formatUnixSeconds(task.created_at)}</span>
           {task.started_at ? (
             <span>{t('tasks.fields.started')}: {formatUnixSeconds(task.started_at)}</span>

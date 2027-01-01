@@ -1,6 +1,6 @@
 import { renderWithConnectionSettings as render } from './helpers/connectionSettings';
 import userEvent from '@testing-library/user-event';
-import {  screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pluginsApi, type PluginPackageState } from '@/api/modules/plugins';
@@ -123,6 +123,29 @@ describe('PluginsSection', () => {
     expect(screen.queryByTestId('installed-plugin-safari-history')).not.toBeInTheDocument();
     expect(screen.queryByTestId('installed-plugin-brave-history')).not.toBeInTheDocument();
     expect(screen.getByTestId('installed-plugin-photo-library')).toHaveTextContent('Photo Library');
+  });
+
+  it('surfaces unhealthy and untrusted status only for packages that need attention', () => {
+    const healthy = pluginPackage('calendar', 'Calendar');
+    const broken = { ...pluginPackage('notes', 'Notes'), healthy: false, trusted: false };
+    render(
+      <PluginsSection
+        plugins={[healthy, broken]}
+        onRescan={vi.fn()}
+        onPluginAction={vi.fn()}
+        processingIds={{}}
+      />
+    );
+
+    const healthyCard = screen.getByTestId('installed-plugin-calendar');
+    expect(healthyCard).toHaveTextContent('settings.pluginPackages.status.enabled');
+    expect(healthyCard).not.toHaveTextContent('settings.pluginPackages.status.healthy');
+    expect(healthyCard).not.toHaveTextContent('settings.pluginPackages.status.trusted');
+    expect(within(healthyCard).queryByText('timeline')).not.toBeInTheDocument();
+
+    const brokenCard = screen.getByTestId('installed-plugin-notes');
+    expect(brokenCard).toHaveTextContent('settings.pluginPackages.status.unhealthy');
+    expect(brokenCard).toHaveTextContent('settings.pluginPackages.status.untrusted');
   });
 });
 
