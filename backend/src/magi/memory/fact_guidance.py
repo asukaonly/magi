@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import Enum
-from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 from .evidence.recall import requests_conversation
-from .fact_literals import literal_span
+from .fact_literals import literal_span, original_revision
 
 if TYPE_CHECKING:
     from .hybrid_retrieval.models import RetrievalQuery
@@ -74,10 +73,6 @@ def review_question(request: RetrievalQuery, trace: dict[str, Any]) -> str | Non
     return query if 0 < len(query) <= 512 and needs_fact_review(request, trace) else None
 
 
-def _revision(event: dict[str, Any]) -> str:
-    return sha256(str(event.get("content") or "").encode()).hexdigest()
-
-
 def bind_details(
     response: dict[str, Any], events: list[dict[str, Any]], *, content_cap: int,
 ) -> dict[str, Any]:
@@ -112,7 +107,7 @@ def bind_details(
         slots.add(slot)
         seen.add((key, a, b))
         details.append({
-            "slot": slot, "ref": key, "revision": _revision(event),
+            "slot": slot, "ref": key, "revision": original_revision(event.get("content")),
             "sentence": [start, end], "value": [a, b], "relation": relation,
         })
     complete = complete and bool(details) and len(details) == len(claims) and slots == set(range(1, len(slots) + 1))
@@ -179,7 +174,7 @@ def assess_fact_page(
             continue
         item, event = visible[ref], by_id[ref]
         if (
-            item.get("kind") != "event" or item.get("truncated") or detail["revision"] != _revision(event)
+            item.get("kind") != "event" or item.get("truncated") or detail["revision"] != original_revision(event.get("content"))
             or any(row.get("status") in {"conflicted", "contradicted"}
                    or row.get("correction_status") in {"later_corrected", "unknown"} for row in (event, item))
         ):

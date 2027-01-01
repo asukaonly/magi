@@ -308,35 +308,23 @@ async def test_single_factual_candidate_is_judged_even_under_batch_threshold(que
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("question", "wrong", "correct"), [
-    ("Last measured height?", "The weight was 60 kg.", "The height was 162 cm."),
-    ("Latest recorded tension?", "The length is 18 inches.", "The tension is 15 newtons."),
-    ("Latest air temperature at Lake station?", "Pine station air temperature was 5.", "Lake station air temperature was 8."),
-    ("北门石柱最后一次记录的高度是多少？", "南门石柱的高度是两米。", "北门石柱的高度为三米。"),
-    ("北门石柱上次测量的高度是多少？", "北门石柱宽度是八十厘米。", "北门石柱的高度为三米。"),
-    ("东关站最近一次的气温？", "东关站的水温是九度。", "东关测站的气温是十度。"),
+@pytest.mark.parametrize("response", [
+    {"keep": [1]},
+    {"series": [{"subject": "East", "property": "air", "readings": [{"idx": 1, "value": "11"}]}], "excluded": []},
+    {"series": [{"subject": "East", "property": "air", "readings": [{"idx": 1, "value": "11"}]}], "excluded": [1]},
 ])
-async def test_measurement_mismatch_overrides_a_positive_vote(question, wrong, correct):
-    payload = _payload(2, 0)
-    payload.trace["recall_shape"] = {"operation": "latest_observation"}
-    payload.l1_events[0]["content"] = wrong
-    payload.l1_events[1]["content"] = correct
-    chat = AsyncMock(return_value='{"keep":[1,2]}')
-    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, _request(question))
-    assert [event["content"] for event in result.l1_events] == [correct]
-
-
-@pytest.mark.asyncio
-async def test_model_dropping_a_more_recent_comparable_measurement_limits_the_claim():
+async def test_a_missing_judgment_cannot_silently_promote_an_older_observation(response):
     payload = _payload(2, 0)
     payload.trace["recall_shape"] = {"operation": "latest_observation"}
     payload.l1_events[0]["content"] = "East station air temperature was 11."
     payload.l1_events[1]["content"] = "Outdoor thermometer at East station showed 15."
-    chat = AsyncMock(return_value='{"keep":[1]}')
-    query = _request("Latest air temperature at East station?")
-    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, query)
-    assert result.trace["observation_ambiguous"]
-    assert len(result.l1_events) == 1
+    chat = AsyncMock(return_value=json.dumps(response))
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(
+        payload, _request("Latest air temperature at East station?"),
+    )
+    assert not result.trace["grounding_filter"]["applied"]
+    assert "latest_observation" not in result.trace
+    assert len(result.l1_events) == 2
 
 
 @pytest.mark.asyncio
@@ -379,17 +367,22 @@ async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("interactive", "relationships", "compact"), [
-    (True, 0, True), (False, 0, False), (True, 1, False),
+    (True, 0, True), (False, 0, True), (True, 1, False),
 ])
-async def test_compact_review_is_only_for_browsing_latest_events(interactive, relationships, compact):
+async def test_tool_and_interactive_queries_share_the_same_event_comparison(interactive, relationships, compact):
     from magi.memory.hybrid_retrieval.grounding_filter_prompt import OBSERVATION_PROMPT, SYSTEM_PROMPT
 
     payload = _payload(1, relationships)
     payload.trace["recall_shape"] = {"operation": "latest_observation"}
     payload.l1_events[0]["content"] = "东关测站的气温是十度。"
     request = RetrievalQuery(query="东关站最近一次的气温？", interactive_search=interactive)
-    chat = AsyncMock(return_value='{"keep":[1]}')
-    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat), min_candidates=16).apply(payload, request)
+    reply = {
+        "series": [{"subject": "东关测站", "property": "气温", "readings": [{"idx": 1, "value": "十度"}]}],
+        "excluded": [],
+    } if compact else {"keep": [1]}
+    chat = AsyncMock(return_value=json.dumps(reply))
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat), min_candidates=2).apply(payload, request)
+    assert ("latest_observation" in result.trace) is compact
     assert result.trace["grounding_filter"]["kept_events"] == 1
     chat.assert_awaited_once()
     assert chat.await_args.kwargs["system_prompt"] == (OBSERVATION_PROMPT if compact else SYSTEM_PROMPT)

@@ -51,6 +51,8 @@ def subject_event_ids(subject: str, events: list[dict[str, Any]], trace: dict[st
     for detail in trace.get("fact_verification", {}).get("details", ()):
         if detail["relation"] in {"direct", "ambiguous"}:
             by_event.setdefault(detail["ref"], []).append(detail["value"])
+    if latest := trace.get("latest_observation"):
+        by_event.setdefault(latest["ref"], []).append(latest["value"])
     for event in events:
         key = event.get("event_id")
         if not key or key in supported:

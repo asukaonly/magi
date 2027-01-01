@@ -12,7 +12,6 @@ from .candidate_pool import merge_reviewed_matches, prefer_qualified_lead
 from .evidence_selection import distinct_leads, is_single_fact
 from .fusion_window import compact_anchor_metadata, fit_fusion_window, mark_anchor_overflow
 from .models import RetrievalConfig, RetrievalPayload
-from .recorded_value import observation_anchor
 
 logger = logging.getLogger(__name__)
 
@@ -101,16 +100,11 @@ class ResultFusion:
         if finding_limit is not None:
             # The host still needs full provenance for visibility checks, field eligibility,
             # conflict resolution, and plugin artifacts. Charge only projected findings.
-            anchor = observation_anchor(question, ranked, payload.trace)
-            if anchor is not None:
-                ranked = [anchor, *(row for row in ranked if row is not anchor)]
             payload.l1_events = ranked[:max(0, min(100, finding_limit))]
             payload.trace["finding_input_capacity"] = min(ceiling, window.input_capacity)
             self.fit_window(payload, question)
             return payload
-        primary = observation_anchor(question, payload.l1_events, payload.trace)
-        if primary is None:
-            primary = next(iter(ranked), None)
+        primary = next(iter(ranked), None)
         cpt = self._config.char_per_token_ratio
         def select(available: int) -> None:
             self._apply_budget(

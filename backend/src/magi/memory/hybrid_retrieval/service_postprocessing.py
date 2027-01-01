@@ -328,6 +328,8 @@ class HybridRetrievalPostProcessingMixin:
             pre_l1_unique=_dedupe_l1_events(pre_l1_events),
             dropped_l1_events=_dropped_l1_events(pre_l1_events, payload.l1_events),
         )
+        if fusion_audit.dropped_l1_events and (payload.trace.get("recall_shape") or {}).get("operation") == "latest_observation":
+            payload.trace["observation_window_incomplete"] = True
         self._log_result_fusion(payload, request=request, host=host, audit=fusion_audit)
         return payload, fusion_audit
 

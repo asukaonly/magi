@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from hashlib import sha256
 
 _NUMBER = r"(?:\d+(?:,\d{3})*(?:\.\d+)?|[零一二三四五六七八九十百千万两]+)"
 _CURRENCY = r"(?:USD|EUR|GBP|CNY|RMB|JPY|HKD|CAD|AUD|人民币|美元|欧元|英镑|日元|港元)"
@@ -12,8 +13,13 @@ _MONEY = re.compile(
 )
 _EMAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.I)
 _IDENTIFIER = re.compile(r"[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*")
-_TOKEN = re.compile(r"[a-zA-Z0-9]+(?:[._/@+-][a-zA-Z0-9]+|(?<=\d)[,:]\d+)*")
+_TOKEN = re.compile(r"(?:[+−-](?=\d))?[a-zA-Z0-9]+(?:[._/@+-][a-zA-Z0-9]+|(?<=\d)[,:]\d+)*")
 _FORMATS = {"money": _MONEY, "email": _EMAIL, "identifier": _IDENTIFIER}
+
+
+def original_revision(text: object) -> str:
+    """Fingerprint the complete evidence at review and release."""
+    return sha256(str(text or "").encode()).hexdigest()
 
 
 def original_sentences(text: str) -> Iterator[tuple[int, int]]:

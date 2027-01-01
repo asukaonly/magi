@@ -24,6 +24,16 @@ from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.core.tool_context import ToolExecutionContext
 
 
+async def link_station_names(memory):
+    """Seed the catalog identity required to resolve two different station names."""
+    entity_id = "place:west-bridge"
+    await memory.l2_entity_catalog.upsert_entity(
+        entity_id=entity_id, entity_type="place", canonical_name="西桥测站",
+    )
+    await memory.l2_entity_catalog.add_alias(entity_id=entity_id, alias_text="西桥站", confidence=1)
+    await memory.l1.write_event_entities([(f"observation-{i}", entity_id, "place", 1.0) for i in range(3)])
+
+
 OBSERVATIONS = [
     (
         "What was the latest air temperature recorded at Harbor station?",
@@ -35,7 +45,8 @@ OBSERVATIONS = [
             "Harbor station water temperature was 9 degrees.",
             "Valley station air temperature was 30 degrees.",
         ],
-        [0, 1],
+        {0: "17 degrees", 1: "21 degrees"},
+        None,
     ),
     (
         "西桥站最近一次记录的空气温度是多少？",
@@ -47,28 +58,32 @@ OBSERVATIONS = [
             "西桥测站的水温为九度。",
             "山顶测站的空气温度为三十度。",
         ],
-        [0, 1],
+        {0: "十七度", 1: "二十一度"},
+        link_station_names,
     ),
     (
         "What was the latest air temperature recorded at Harbor station?",
         "station",
         "weather_station",
         ["Valley station air temperature was 30 degrees."],
-        [],
+        {},
+        None,
     ),
     (
         "What was the last page count recorded for the Reed catalogue?",
         "catalogue",
         "field_notes",
         ["The Reed catalogue has a recorded page count of 64 pages."],
-        [0],
+        {0: "64 pages"},
+        None,
     ),
     (
         "What was the last recorded string length for the Lyra harp?",
         "harp",
         "field_notes",
         ["The string tension of the Lyra harp was measured at 45 newtons."],
-        [],
+        {},
+        None,
     ),
     (
         "桦树苗最后一次记录的高度是多少？",
@@ -80,7 +95,8 @@ OBSERVATIONS = [
             "桦树苗的树干直径是两厘米。",
             "枫树苗的高度是一百厘米。",
         ],
-        [0, 1],
+        {0: "八十厘米", 1: "九十五厘米"},
+        None,
     ),
 ]
 
@@ -159,10 +175,10 @@ def assert_latest_result(data, comparable):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("question", "subject", "source", "observations", "comparable"), OBSERVATIONS
+    ("question", "subject", "source", "observations", "comparable", "prepare"), OBSERVATIONS
 )
 async def test_latest_visible_observation_through_memory_query(
-    tmp_path, question, subject, source, observations, comparable
+    tmp_path, question, subject, source, observations, comparable, prepare
 ):
     calls = []
 
@@ -179,16 +195,22 @@ async def test_latest_visible_observation_through_memory_query(
             )
         prompt = json.loads(kwargs["messages"][0]["content"])
         assert prompt["query"] == question and prompt["operation"] == "latest_observation"
-        candidates = {row["content"]: row["idx"] for row in prompt["candidates"]}
-        assert set(candidates) == set(observations)
-        return json.dumps({"keep": [candidates[observations[index]] for index in comparable]})
+        candidates = prompt["candidates"]
+        assert [item["content"] for item in candidates] == observations
+        assert all("when" not in item for item in candidates)
+        return json.dumps({
+            "series": [{"subject": subject, "property": "reading", "readings": [
+                {"idx": i + 1, "value": value} for i, value in comparable.items()
+            ]}] if comparable else [],
+            "excluded": [i + 1 for i in range(len(observations)) if i not in comparable],
+        })
 
     data = await query_memory(
         tmp_path,
         question,
         observations,
         SimpleNamespace(chat=decide),
-        source=source,
+        source=source, prepare=prepare,
     )
     assert calls == ["memory:hybrid_retrieval_intent", "memory:grounding_filter"]
     assert_latest_result(data, comparable)
@@ -215,17 +237,17 @@ async def live_bridge():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("question", "subject", "source", "observations", "comparable"), OBSERVATIONS
+    ("question", "subject", "source", "observations", "comparable", "prepare"), OBSERVATIONS
 )
 async def test_live_latest_observation(
-    tmp_path, live_bridge, question, subject, source, observations, comparable
+    tmp_path, live_bridge, question, subject, source, observations, comparable, prepare
 ):
     data = await query_memory(
         tmp_path,
         question,
         observations,
         live_bridge,
-        source=source,
+        source=source, prepare=prepare,
     )
     trace = data["debug"]["retrieval_trace"]
     recall = data["recall"]
@@ -267,6 +289,7 @@ async def test_live_observation_controls(tmp_path, live_bridge, question, operat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["search", "latest_observation"])
 @pytest.mark.parametrize(
     ("observations", "linked_alias", "partial"),
     [
@@ -277,12 +300,13 @@ async def test_live_observation_controls(tmp_path, live_bridge, question, operat
         (["Old Pier air temperature was 17 degrees."], False, True),
     ],
 )
-async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
-    tmp_path, observations, linked_alias, partial,
+async def test_named_fact_needs_subject_evidence_on_the_selected_original(
+    tmp_path, observations, linked_alias, partial, operation,
 ):
     question = "What was the latest air temperature recorded at Harbor station?"
-    # Unmodified provider response captured on the synthetic wrong-station case.
-    intent = (Path(__file__).parent / "fixtures/harbor_named_fact_intent.json").read_text()
+    # Hold the captured plan constant across the two operations.
+    intent = json.loads((Path(__file__).parent / "fixtures/harbor_named_fact_intent.json").read_text())
+    intent["recall_shape"]["operation"] = operation
     calls = []
 
     async def decide(**kwargs):
@@ -291,11 +315,18 @@ async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
             # Deliberately endorse the first reading even for a different subject.
             first = json.loads(kwargs["messages"][0]["content"])["candidates"][0]
             assert bool(first.get("subject_link")) is linked_alias
+            if operation == "search":
+                assert ("subject_link" in kwargs["system_prompt"]) is linked_alias
             value = "30 degrees" if "Valley" in first["content"] else "17 degrees"
+            if operation == "latest_observation":
+                return json.dumps({
+                    "series": [{"subject": "Harbor", "property": "air", "readings": [{"idx": 1, "value": value}]}],
+                    "excluded": list(range(2, len(observations) + 1)),
+                })
             return json.dumps({"complete": True, "usable": True, "support": [
                 {"idx": 1, "value": value, "format": "text", "slot": 1, "relation": "direct"},
             ]})
-        return intent
+        return json.dumps(intent)
 
     async def add_published_alias(memory):
         entity_id = "place:harbor"

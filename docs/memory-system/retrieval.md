@@ -213,21 +213,24 @@ the user mentioned. It does not prove a booking, reminder, completion,
 current validity or exhaustive coverage. No task or calendar item is created.
 
 A request for the last recorded observation of a specific subject and property
-uses the `latest_observation` recall shape. The existing grounding pass selects
-comparable observations, and the memory tool orders visible originals by their
-occurrence time. The answer is scoped to the retrieved records. Tied latest
-times, undated comparisons, or unavailable grounding without a deterministic
-field match leave the order unresolved. A domain suggested for follow-up does
-not reclassify a standalone retained measurement as a connected source.
+uses the `latest_observation` recall shape. The grounding pass compares
+governed L1 originals. The model identifies each comparable series and
+copies its readings. The host verifies the returned indexes, literal
+spans and occurrence times and orders each single resolved series. Candidates
+are shown in event order without clock labels. The host applies date filters
+and checks trusted timestamps independently of the model's grouping.
+A relevance vote, a date alone or a number in the right place cannot
+establish a reading. The answer is scoped to the retrieved records.
+A domain suggested for follow-up does not reclassify a standalone
+retained measurement as a connected source.
 Explicit source restrictions and requested source fields still apply.
 This operation does not require a date window or establish present live state.
 
 On a single named subject's fact lookup, an L1 original can anchor the subject
 through its name in the original or an event link to the uniquely resolved
-catalog entity. For a named temperature reading, require the numeric value
-and the requested medium on the same statement. A verified alias does not
-need to repeat the catalog name. The answer projection checks only the records released on the
-current page. A latest value also requires subject evidence on the newest
+catalog entity. The value itself cannot supply the name. A verified alias
+does not need to repeat the catalog name. The answer projection checks
+only the records released on the current page. A latest value also requires subject evidence on the newest
 returned reading itself. When the required subject evidence is missing, it
 returns the originals as context with partial answerability and an explicit
 uncertainty summary. An unregistered alias or a pending entity projection can
@@ -1053,24 +1056,21 @@ whether its final answer was faithful as separate outcomes.
 
 ### Recorded values and time
 
-For a narrow request about a pickup code or electricity meter reading, retain
-the subject and location, supplement L1 with property aliases under the same
-constraints, and reserve the newest comparable record before token trimming.
-Compare the complete visible original. A prefix can lose a later value,
-a conflicting subject or a withdrawal, and can even split a number. If the
-newest eligible record exceeds the answer window, report the overflow
-without certifying an older reading as the latest.
-The final page checks the surviving anchor and subject again. Other properties
-still require grounded comparable observations. Explicit station or physical
-dimension contradictions can veto a model vote. Dropping a newer comparable
-station reading prevents a latest-value claim. The latest retained record
-has no authority to certify the live state of a source.
+A comparable series identifies one subject and one property. The reviewer
+handles synonyms, different locations, modality and corrections. The host
+does not recognize a list of devices or substitute search terms. Each
+candidate needs a judgment. Truncation, missing or repeated indexes,
+and a fabricated or incomplete value invalidate the comparison. Distinct
+series, tied latest times, and missing, low-confidence or file-modification
+times leave the latest value unresolved.
 
-Use the same ordering for retrieval and for the released page, checking
-the visible text at each stage. Order by occurrence, never by import. Ties,
-different readings within the newest observation, competing locations,
-missing dates and dates based only on a file modification remain unresolved. Rolled windows accept digits and simple number words from one
-to ten. Quoted and negated latest instructions do not select that operation.
+The first page can support recency only when its leading original still
+has the reviewed identity, content revision and event time. A dropped
+candidate, withdrawal, conflict, changed field visibility or window overflow
+cannot promote an older finding. Without a successful review, related
+originals can inform the user but do not certify a latest value. An
+incorrect semantic grouping can still mislead this comparison. A retained
+record never certifies the live state of a source.
 
 A record ID identifies an original. Only an asset kind or media path
 can also identify an attachment. An untyped text record must not reappear

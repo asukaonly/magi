@@ -10,9 +10,25 @@ from magi_plugin_sdk.deadline import Deadline, current_deadline
 from magi_plugin_sdk.source_query import SourceQueryResult, SourceEvidence
 from magi.awareness.retrieval.policy import assess_coverage
 from magi.memory.fact_guidance import bind_details
+from magi.memory.hybrid_retrieval.observations import bind_observations
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from _shared.personal_retrieval import local_event, local_payload, make_source, setup_service
+
+
+def review_observations(payload, *values):
+    review = {
+        "series": [{"subject": "unit", "property": "reading", "readings": [
+            {"idx": i, "value": v} for i, v in enumerate(values, 1) if v
+        ]}],
+        "excluded": [i for i, v in enumerate(values, 1) if v is None],
+    }
+    reviewed = bind_observations(review, payload.l1_events, content_cap=1000)
+    assert reviewed is not None
+    payload.l1_events = reviewed.events
+    payload.trace["ordered_l1_evidence"] = True
+    if reviewed.latest:
+        payload.trace["latest_observation"] = reviewed.latest
 
 
 def source_result(request, *, items=True, snapshot=True):
@@ -364,10 +380,8 @@ async def test_latest_reading_cannot_borrow_subject_support_from_an_older_page_i
         {"evidence_class": "external_observation", "event_id": "nora", "content": "Nora's count was 8.", "timestamp": 100},
         {"evidence_class": "external_observation", "event_id": "mina", "content": "Mina's count was 20.", "timestamp": 200},
     ], domain_hint="unknown", operation="latest_observation")
-    payload.trace.update(
-        grounding_filter={"applied": True, "kept_relationships": 0},
-        named_fact_subject_event_ids=["nora"],
-    )
+    review_observations(payload, "8", "20")
+    payload.trace["named_fact_subject_event_ids"] = ["nora"]
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="Nora's latest count?")))["recall"]
     assert [f["memory_ref"] for f in recall["findings"]] == ["mina", "nora"]
@@ -522,6 +536,7 @@ async def test_recorded_update_uses_comparable_event_time_not_import_time(tmp_pa
         {"evidence_class": "external_observation", "event_id": "late-import", "content": "取件柜密码是 8245。", "timestamp": 100, "created_at": 999},
         {"evidence_class": "external_observation", "event_id": "new", "content": "取件柜密码改为 6302。", "timestamp": timestamp, "metadata": metadata},
     ], domain_hint="unknown", operation="latest_observation")
+    review_observations(payload, "8245", "6302")
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="取件柜密码现在改成多少了？")))["recall"]
     assert recall["answerability"] == expected
@@ -537,9 +552,10 @@ async def test_recorded_update_uses_comparable_event_time_not_import_time(tmp_pa
     ["电表型号是 35，功率是 100。"],
     ["电表读数可能是 72。"],
 ])
-async def test_unknown_place_or_other_property_needs_clarification(tmp_path, texts):
+async def test_unreviewed_readings_cannot_establish_recency(tmp_path, texts):
     payload = local_payload([{"evidence_class": "external_observation", "event_id": str(i), "content": text, "timestamp": 200 + i}
                              for i, text in enumerate(texts)], domain_hint="unknown", operation="latest_observation")
+    payload.trace["grounding_filter"] = {"applied": True, "kept_events": len(texts)}
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="电表最新读数是多少？")))["recall"]
     assert recall["answerability"] == "partial"
@@ -570,11 +586,12 @@ async def test_related_words_do_not_establish_requested_relation(tmp_path, query
 @pytest.mark.parametrize("noise", [
     "A栋电表照片模糊，燃气表读数是 789。", "A栋电表已停用，取件码是 7284。", "A栋电表读数是 520，但这个数字有误。",
 ])
-async def test_numeric_reading_must_belong_to_the_property_in_its_clause(tmp_path, noise):
+async def test_only_comparable_readings_from_review_reach_the_answer(tmp_path, noise):
     payload = local_payload([
         {"evidence_class": "external_observation", "event_id": "a", "content": "A栋电表读数是 412。", "timestamp": 100},
         {"evidence_class": "external_observation", "event_id": "b", "content": noise, "timestamp": 200},
     ], domain_hint="unknown", operation="latest_observation")
+    review_observations(payload, "412", None)
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="上次记录的A栋电表读数是多少？")))["recall"]
     assert recall["findings"][0]["memory_ref"] == "a"
@@ -592,7 +609,7 @@ async def test_followup_domain_guess_does_not_determine_the_originals_authority(
     payload = local_payload([
         {"evidence_class": "external_observation", "event_id": "field", "content": "Recorded list length is 120.", "source": source, "timestamp": 100},
     ], domain_hint="calendar", operation="latest_observation", required_fields=fields)
-    payload.trace["grounding_filter"] = {"applied": True, "kept_events": 1}
+    review_observations(payload, "120")
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query="What was the last recorded list length?")))["recall"]
     assert recall["answerability"] == expected

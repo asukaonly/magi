@@ -5,7 +5,6 @@ import json
 from typing import Any
 
 from ...memory.hybrid_retrieval.models import RetrievalPayload
-from ...memory.hybrid_retrieval.recorded_value import order_observations, recorded_value
 from ...memory.source_read_governance import EvidenceRead
 from ..source_store import source_object_identity
 
@@ -75,31 +74,6 @@ def merge_findings(retained: list[dict[str, Any]], live: list[dict[str, Any]]) -
         elif ref.get("version") != current["source_ref"]["version"]:
             current.setdefault("prior_versions", []).append(ref)
     return [*live, *result]
-
-
-def rank_latest_observations(
-    ranked: list[dict[str, Any]], payload: RetrievalPayload, query: str,
-) -> bool:
-    """Order comparable, visible observations by their occurrence time."""
-    grounding = payload.trace.get("grounding_filter") or {}
-    value = recorded_value(query)
-    if grounding.get("kept_relationships") or not (grounding.get("applied") or value):
-        return False
-    events = {event["event_id"]: event for event in payload.l1_events if event.get("event_id")}
-    ordered, ambiguous = order_observations(value, (
-        (item, events[item["memory_ref"]], str(item.get("statement") or ""))
-        for item in ranked if item.get("origin") == "memory" and item.get("kind") == "event"
-        and item.get("memory_ref") in events
-    ))
-    if not ordered:
-        return False
-    comparable = {id(item) for item in ordered}
-    ranked[:] = ordered + [item for item in ranked if id(item) not in comparable]
-    anchor = payload.trace.get("observation_anchor_event_id")
-    return not (
-        ambiguous or payload.trace.get("observation_ambiguous")
-        or (anchor and anchor != ranked[0].get("memory_ref"))
-    )
 
 
 def structured_reads(events: list[dict[str, Any]]) -> list[EvidenceRead]:

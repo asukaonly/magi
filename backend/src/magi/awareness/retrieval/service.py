@@ -23,6 +23,7 @@ from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.finding_window import fit_finding_page
 from ...memory.hybrid_retrieval.models import RetrievalPayload
+from ...memory.hybrid_retrieval.observations import latest_is_visible
 from ...memory.hybrid_retrieval.retained_scope import (
     RetainedSourceScope, bind_retained_scope, capture_structured_dependencies, retained_facet_domains,
 )
@@ -33,7 +34,7 @@ from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
     retrieval_access,
     annotate_local_findings, event_metadata, event_source_ref, merge_findings, retained_reads,
-    rank_latest_observations, limit_structured_claims, structured_reads,
+    limit_structured_claims, structured_reads,
 )
 from ..coverage_windows import coverage_reports
 from .executor import SourceQueryExecutor, check_cancellation
@@ -446,10 +447,6 @@ class PersonalRetrievalService:
         merged = merge_findings(retained, live)
         ranked = sorted(merged[:100], key=lambda item: (item.get("origin") != "source", int(item.get("_rank") or 0)))
         latest_observation = shape.operation == "latest_observation" and not (request.read_event_id or ambiguous_person)
-        latest_resolved = False
-        if latest_observation and not current and not live:
-            has_latest_reading = rank_latest_observations(ranked, payload, request.query)
-            latest_resolved = has_latest_reading and request.page_offset == 0
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if not request.read_event_id:
@@ -462,8 +459,11 @@ class PersonalRetrievalService:
         # a fact, its date of validity or the latest observation.
         evidence = [item for item in page if item.get("evidence_semantics") != "archive_lead"]
         leads_only = bool(page and not evidence and not recall.get("structured_results"))
-        if latest_resolved and (not evidence or evidence[0] is not page[0]):
-            latest_resolved = False
+        latest_resolved = bool(
+            latest_observation and not current and not live and not request.page_offset
+            and evidence and evidence[0] is page[0]
+            and latest_is_visible(payload.trace.get("latest_observation", {}), payload.l1_events, page)
+        )
         if latest_resolved:
             # The most recent reading must have its own subject evidence.
             unconfirmed_subject = named_subject_unconfirmed(payload, page[:1], [])

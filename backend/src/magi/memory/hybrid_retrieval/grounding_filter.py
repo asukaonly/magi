@@ -25,15 +25,17 @@ from .grounding_filter_prompt import (
     FACT_VERIFICATION_PROMPT,
     OBSERVATION_PROMPT,
     OWNER_CONTEXT_PROMPT,
+    SUBJECT_LINK_PROMPT,
     SYSTEM_PROMPT as _SYSTEM_PROMPT,
     build_unified_prompt_payload as _build_unified_prompt_payload,
     parse_keep_response as _parse_keep_response,
+    response_object,
     verified_details,
 )
 from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .retained_scope import current_retained_scope
 from .models import RetrievalPayload, RetrievalQuery
-from .recorded_value import check_measurements
+from .observations import bind_observations, observation_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -171,15 +173,35 @@ class GroundingFilter:
                 payload, query=window.query, reason="recipient_privacy", input_count=window.total,
             )
             return payload
-        system_prompt, temperature = self._review_options(request, window)
+        system_prompt, temperature = self._review_options(window)
         raw, elapsed_ms = await self._call_grounding_llm(
             payload=payload,
             prompt_payload=prompt_payload,
             total=window.total,
             system_prompt=system_prompt,
             temperature=temperature,
+            max_tokens=max(512, window.total * 32) if window.latest_observation else 512,
         )
         if raw is None:
+            return payload
+
+        if window.latest_observation:
+            comparison = bind_observations(
+                response_object(raw), window.sliced_events, content_cap=CONTENT_CAP_CHARS,
+            )
+            if comparison is None:
+                self._write_degraded_trace(
+                    payload, total=window.total, reason="bad_response_shape", elapsed_ms=elapsed_ms,
+                )
+                return payload
+            payload.l1_events = comparison.events
+            payload.trace["ordered_l1_evidence"] = True
+            payload.trace["grounding_filter"] = {
+                "applied": True, "input_count": window.total, "kept_events": len(comparison.events),
+                "kept_count": len(comparison.events), "elapsed_ms": round(elapsed_ms, 1),
+            }
+            if comparison.latest and not payload.trace.get("observation_window_incomplete"):
+                payload.trace["latest_observation"] = comparison.latest
             return payload
 
         if window.verify_only:
@@ -210,16 +232,14 @@ class GroundingFilter:
         )
 
     @staticmethod
-    def _review_options(request: RetrievalQuery, window: _GroundingCandidateWindow) -> tuple[str, float]:
+    def _review_options(window: _GroundingCandidateWindow) -> tuple[str, float]:
         if window.verify_only:
             note = OWNER_CONTEXT_PROMPT if window.owner_context else ""
-            return FACT_VERIFICATION_PROMPT + note, 0.0
+            link = SUBJECT_LINK_PROMPT if window.linked_subject_ids else ""
+            return FACT_VERIFICATION_PROMPT + note + link, 0.0
         # The page only needs comparable events. Preserve the full verification
         # contract for answer projection, mixed evidence and planned dates.
-        if (
-            request.interactive_search and not request.for_finding_projection
-            and window.latest_observation and not window.rels and not window.planned_for_day
-        ):
+        if window.latest_observation:
             return OBSERVATION_PROMPT, 0.0
         return _SYSTEM_PROMPT, 0.2
 
@@ -233,6 +253,13 @@ class GroundingFilter:
         events = payload.l1_events or []
         rels = payload.l2_relationships or []
         planned_for_day = payload.trace.get("planned_for_day")
+        latest = (
+            payload.trace.get("recall_shape", {}).get("operation") == "latest_observation"
+            and not rels and not planned_for_day
+        )
+        if latest:
+            # Show corrections in event order even when relevance ranking interleaves subjects.
+            events = sorted(events, key=lambda event: observation_timestamp(event) or 0)
         question = None if planned_for_day else review_question(request, payload.trace)
         verify_only = bool(question and events and not rels)
         if verify_only and question:
@@ -254,7 +281,7 @@ class GroundingFilter:
             sliced_rels=sliced_rels,
             total=len(sliced_events) + len(sliced_rels),
             planned_for_day=planned_for_day,
-            latest_observation=payload.trace.get("recall_shape", {}).get("operation") == "latest_observation",
+            latest_observation=latest,
             verify_only=verify_only,
             owner_context=context,
             complete_window=len(sliced_events) == len(events) and len(context) == len(neighbors),
@@ -262,6 +289,8 @@ class GroundingFilter:
         )
 
     def _skip_reason(self, window: _GroundingCandidateWindow, mode: str | None) -> str | None:
+        if window.latest_observation and not window.complete_window:
+            return "incomplete_observation_window"
         needs_review = window.verify_only or window.latest_observation or window.planned_for_day
         minimum = 1 if needs_review or (mode == "exact_fact" and window.total == 1) else self._min_candidates
         available = len(window.events) if window.verify_only else window.total
@@ -346,6 +375,7 @@ class GroundingFilter:
         total: int,
         system_prompt: str,
         temperature: float,
+        max_tokens: int,
     ) -> tuple[Any | None, float]:
         assert self._bridge is not None  # apply() already checked the enabled state.
         t0 = time.monotonic()
@@ -354,7 +384,7 @@ class GroundingFilter:
                 self._bridge.chat(
                     system_prompt=system_prompt,
                     messages=[{"role": "user", "content": prompt_payload}],
-                    max_tokens=512,
+                    max_tokens=max_tokens,
                     temperature=temperature,
                     thinking_depth=ThinkingDepth.NONE,
                     json_mode=True,
@@ -569,7 +599,6 @@ class GroundingFilter:
         parsed: _ParsedGroundingResponse,
     ) -> None:
         kept_events = [context.sliced_events[i - 1] for i in parsed.valid_ev_indices]
-        kept_events = check_measurements(context.query, context.events, kept_events, context.payload.trace)
         kept_rels = [
             context.sliced_rels[i - parsed.event_count - 1]
             for i in parsed.valid_rel_indices
