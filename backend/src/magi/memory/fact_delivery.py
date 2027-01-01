@@ -70,7 +70,8 @@ def verified_reply_original(findings: list[Any]) -> dict[str, Any] | None:
     if len(matches) != 1:
         return None
     reply = matches[0]
-    if (not original(reply, "assistant") or reply["memory_ref"] == first["memory_ref"]
+    if (not intact_original(first) or not intact_original(reply)
+            or not original(reply, "assistant") or reply["memory_ref"] == first["memory_ref"]
             or reply.get("evidence_semantics") != "historical_record"
             or reply.get("attribution") != {
                 "role": "assistant", "basis": "assistant_reply", "participation": "current_persona",
@@ -155,11 +156,31 @@ def delivered_fact_guidance(
     return FactDelivery(strategy, facts, missing, usable)
 
 
-def reviewed_fact_page(
+def _reply_page(recall: dict[str, Any], *, max_text_chars: int) -> dict[str, Any]:
+    """Deliver only verified pairs. Keep the anchor for search pagination."""
+    page = recall.get("findings") or []
+    anchors: list[dict[str, Any]] = []
+    if (
+        recall.get("status") == "found" and recall.get("answerability") == "sufficient"
+        and recall.get("insufficient_evidence") is False and not recall.get("fact_limit")
+        and "fact_guidance" not in recall["answering_hints"] and verified_reply_original(page)
+    ):
+        for item in page:
+            reply = verified_reply_original([item])
+            if reply is None or len(item["statement"]) > max_text_chars or len(reply["statement"]) > min(2000, max_text_chars):
+                continue
+            anchor = {key: value for key, value in item.items() if key != "timeline"}
+            anchors.append({**anchor, "conversation_context": [reply]})
+    return {**recall, "summary": "", "structured_results": [], "asset_refs": [], "findings": anchors}
+
+
+def reviewed_recall_page(
     recall: dict[str, Any], *, max_items: int, max_text_chars: int,
 ) -> dict[str, Any]:
     """Limit answer context to bound originals without changing the search page."""
     hints = recall.get("answering_hints")
+    if isinstance(hints, dict) and hints.get("dialogue_target") == "reply":
+        return _reply_page(recall, max_text_chars=max_text_chars)
     if not isinstance(hints, dict) or "fact_guidance" not in hints:
         return recall
 

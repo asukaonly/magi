@@ -27,7 +27,7 @@ def has_reviewed_recall(tool_name: str, data: Any) -> bool:
     """Require the governed formatter for all reviewed memory observations."""
     recall = data.get("recall") if tool_name == "memory_query" and isinstance(data, dict) else None
     hints = recall.get("answering_hints") if isinstance(recall, dict) else None
-    return isinstance(hints, dict) and "fact_guidance" in hints
+    return isinstance(hints, dict) and ("fact_guidance" in hints or hints.get("dialogue_target") == "reply")
 
 
 def _observed_receipt(receipt: ActionReceipt, content: str | ObservedPage) -> ActionReceipt:

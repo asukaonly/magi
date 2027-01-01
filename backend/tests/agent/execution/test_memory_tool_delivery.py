@@ -414,3 +414,50 @@ def test_only_full_packed_originals_receive_versioned_release_keys():
     )
     assert ToolExecutionEvidence.from_dict(receipt.to_dict()) == receipt
     assert "B-123" not in str(receipt.to_ref().to_dict())
+
+
+@pytest.mark.parametrize("case", [
+    "verified", "different_persona", "neighbor_only", "truncated", "missing_anchor", "mismatch", "partial", "budget",
+])
+def test_reply_evidence_is_delivered_as_a_pair_but_cites_the_assistant(case):
+    common = dict(kind="event", source="chat", source_layer="L1", status="active")
+    reply = dict(
+        **common, memory_ref="b", feedback_ref="event:b", statement="Bring the warranty.",
+        author_type="assistant", evidence_semantics="historical_record", chat_relation="same_turn_reply",
+        attribution=dict(role="assistant", basis="assistant_reply", participation="current_persona"),
+    )
+    anchor = dict(
+        **common, memory_ref="a", feedback_ref="event:a", statement="Repairing the camera.", author_type="user",
+        timeline=[{"summary": "unbound excerpt"}],
+        conversation_context=[reply, {"statement": "unbound neighbor", "chat_relation": "continues"}],
+    )
+    recall = dict(
+        status="found", answerability="sufficient", insufficient_evidence=case == "partial",
+        summary="unbound summary", findings=[anchor], answering_hints={"dialogue_target": "reply"},
+    )
+    if case == "different_persona":
+        reply["attribution"]["participation"] = "archive_only"
+    elif case == "neighbor_only":
+        reply["chat_relation"] = "continues"
+    elif case == "truncated":
+        reply["read"] = {"next_offset": 1000}
+    elif case == "mismatch":
+        reply["source_ref"] = {"event_id": "other"}
+    elif case == "missing_anchor":
+        anchor["truncated"] = True
+    elif case == "budget":
+        anchor["source_ref"] = {"identity": "x" * 5000}
+        recall["pagination"] = {"offset": 4, "returned": 1, "next_offset": None}
+    original = deepcopy(recall)
+    text, payload = _deliver_with_citations(recall, budget=3500)
+    assert recall == original
+    assert "unbound" not in text and "unbound" not in str(payload)
+    if case == "verified":
+        assert anchor["statement"] in text and reply["statement"] in text
+        citation, = payload["recalled_memories"]
+        assert citation["evidence_event_ids"] == ["b"]
+        assert citation["feedback_ref"] == "event:b"
+    else:
+        assert reply["statement"] not in text and anchor["statement"] not in text
+        assert not payload.get("recalled_memories")
+        assert 'answerability: "sufficient"' not in text

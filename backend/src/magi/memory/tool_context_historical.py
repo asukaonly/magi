@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from .evidence.released import delivered_findings
-from .fact_delivery import delivered_fact_guidance, reviewed_fact_page
+from .fact_delivery import delivered_fact_guidance, reviewed_recall_page
 from .recall_rendering import (
     build_asset_manifest,
     format_time_range,
@@ -34,7 +34,7 @@ def compact_historical_recall(
             max_encoded_chars=max_encoded_chars,
         )[0]
     return _render_historical_recall(
-        reviewed_fact_page(historical_recall, max_items=max_items, max_text_chars=max_text_chars),
+        reviewed_recall_page(historical_recall, max_items=max_items, max_text_chars=max_text_chars),
         max_items=max_items, max_text_chars=max_text_chars,
     )
 
@@ -49,7 +49,8 @@ def _render_historical_recall(
         or ((historical_recall.get("delivery") or {}).get("omitted") or {}).get("findings")
         or any(row.get("truncated") or len(row["statement"]) > text_budget for row in delivered)
     )
-    if historical_recall.get("answerability") == "unreviewed" and incomplete:
+    reply_lookup = (historical_recall.get("answering_hints") or {}).get("dialogue_target") == "reply"
+    if incomplete and (reply_lookup or historical_recall.get("answerability") == "unreviewed"):
         historical_recall = {**historical_recall, "answerability": "partial", "insufficient_evidence": True}
     guidance = delivered_fact_guidance(historical_recall, delivered, max_text_chars=text_budget)
     if guidance is not None:
@@ -191,7 +192,7 @@ def pack_historical_recall(
 ) -> tuple[str, dict[str, list[Any]]]:
     """Return the rendered evidence and exactly the units that fit, including escaping."""
     original = recall
-    recall = reviewed_fact_page(recall, max_items=max_items, max_text_chars=max_text_chars)
+    recall = reviewed_recall_page(recall, max_items=max_items, max_text_chars=max_text_chars)
     focused = recall is not original
     fields = ("findings", "structured_results", "asset_refs")
     available = {field: list(recall.get(field) or []) for field in fields}
@@ -256,6 +257,10 @@ def pack_historical_recall(
                 rendered = candidate
             else:
                 selected[field].pop()
+    # Each verified pair is packed atomically. The answer, not the search
+    # anchor, is the original the user can reopen and give feedback on.
+    if (recall.get("answering_hints") or {}).get("dialogue_target") == "reply":
+        selected["findings"] = [item["conversation_context"][0] for item in selected["findings"]]
     return rendered, selected
 
 
