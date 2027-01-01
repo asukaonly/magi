@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from magi.memory.hybrid_retrieval.reranker_base import L1Ranking
 from magi.memory.hybrid_retrieval.vector_window import L1VectorWindow
 from magi.memory.hybrid_retrieval.models import RetrievalConfig
 from magi.memory.hybrid_retrieval.reranker import (
@@ -296,7 +297,7 @@ async def test_l1_reranker_keeps_semantic_separation_without_promoting_fresh_noi
     result = await HeuristicRetrievalReranker(RetrievalConfig(reranker_top_k=2)).rerank(
         layer="L1", results=items, query="Who opened the crossing?",
         fused_scores={"old": 1 / 61, "recent": 1 / 62, "tail": 1 / 63},
-        l1_vectors=L1VectorWindow({"old": 0.5, "recent": 1.0, "tail": 5.0, "filtered-out": 10.0}),
+        l1=L1Ranking(vectors=L1VectorWindow({"old": 0.5, "recent": 1.0, "tail": 5.0, "filtered-out": 10.0})),
     )
     assert [row["event_id"] for row in result] == ["old", "recent", "tail"]
     assert [row["retrieval_trace"]["vector_relevance"] for row in result[:2]] == [0.5, 0.0]
@@ -314,7 +315,7 @@ async def test_weak_vector_evidence_leaves_lexical_matches_ahead(distances):
     ]
     ranked = await HeuristicRetrievalReranker(RetrievalConfig()).rerank(
         layer="L1", results=items, query="wheel maintenance",
-        fused_scores={"a": 1 / 61, "b": 1 / 62}, l1_vectors=L1VectorWindow(distances),
+        fused_scores={"a": 1 / 61, "b": 1 / 62}, l1=L1Ranking(vectors=L1VectorWindow(distances)),
     )
     assert [row["event_id"] for row in ranked] == ["b", "a"]
     assert all("vector_relevance" not in row["retrieval_trace"] for row in ranked)
@@ -346,3 +347,17 @@ async def test_recency_boost_prefers_recent_over_old():
         fused_scores={"old": 0.5, "recent": 0.5},
     )
     assert result[0]["event_id"] == "recent"
+
+
+@pytest.mark.asyncio
+async def test_a_name_is_not_a_quality_label():
+    ranked = await HeuristicRetrievalReranker(RetrievalConfig()).rerank(
+        layer="L3", query="Which hospital?",
+        results=[
+            {"summary_id": "a", "content": "General Hospital"},
+            {"summary_id": "b", "content": "Memorial Hospital"},
+        ],
+        fused_scores={"a": 0.5, "b": 0.5},
+    )
+    a, b = ranked
+    assert a["retrieval_score"] == b["retrieval_score"]

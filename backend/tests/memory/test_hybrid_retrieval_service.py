@@ -232,7 +232,7 @@ async def test_l1_handler_passes_retrieval_scopes_before_fusion():
         "l1_retrieval_scope": "fact_authoritative",
     }
     l1 = _make_l1_store([event])
-    handler = L1Handler(l1).with_l1_retrieval_scopes(["fact_authoritative"])
+    handler = L1Handler(l1, l1_retrieval_scopes=["fact_authoritative"])
 
     await handler.execute(L1Conditions(content_query="oolong tea", limit=5), user_id="u1")
 

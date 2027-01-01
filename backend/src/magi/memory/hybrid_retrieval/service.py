@@ -30,6 +30,7 @@ from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDeci
 from .intent_time import parse_raw_time_range
 from .mode_registry import MODE_REGISTRY, QueryModePlan
 from .recall_shape import RecallShape
+from .reranker_base import L1Ranking
 from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope, within_selection
 from .models import (
     IntentDeciderInput,
@@ -253,8 +254,6 @@ class HybridRetrievalService(
         if handler is None:
             return payload
         scope = current_retained_scope()
-        if scope:
-            handler = handler.with_retained_scope(scope)
         payload.l1_events = await measure("literal", handler.literal_originals(request, time_range))
         if scope:
             payload = scope.restrict(payload)
@@ -313,9 +312,8 @@ class HybridRetrievalService(
             request=request,
             mode_plan=mode_plan,
             payload=payload,
+            latest_observation=decision.recall_shape.operation == "latest_observation",
         )
-        if effective_l1 is not None and (scope := current_retained_scope()):
-            effective_l1 = effective_l1.with_retained_scope(scope)
 
         result = await self._execute_query(
             request,
@@ -432,28 +430,22 @@ class HybridRetrievalService(
         request: RetrievalQuery,
         mode_plan: QueryModePlan,
         payload: RetrievalPayload,
+        latest_observation: bool = False,
     ) -> L1Handler | None:
-        effective_l1 = self._l1
-        if (
-            request.query_mode is not None
-            and mode_plan.rrf_profile
-            and self._l1 is not None
-        ):
-            adapted_config = dc_replace(
-                self._config,
-                **{k: v for k, v in mode_plan.rrf_profile.items() if hasattr(self._config, k)},
-            )
-            if adapted_config is not self._config:
-                effective_l1 = self._l1.with_config(adapted_config)
-                payload.trace["mode_rrf_applied"] = True
-        scopes = mode_plan.l1_retrieval_scopes
-        if request.include_conversation:
-            scopes = list(DIALOGUE_SCOPES)
-        if effective_l1 is not None and scopes is not None:
-            effective_l1 = effective_l1.with_l1_retrieval_scopes(scopes)
-            payload.trace["l1_retrieval_scopes"] = list(scopes)
         payload.trace["mode_explicit"] = request.query_mode is not None
-        return effective_l1
+        if self._l1 is None:
+            return None
+        config = self._config
+        if request.query_mode is not None and mode_plan.rrf_profile:
+            config = dc_replace(config, **mode_plan.rrf_profile)
+            payload.trace["mode_rrf_applied"] = True
+        scopes = list(DIALOGUE_SCOPES) if request.include_conversation else mode_plan.l1_retrieval_scopes
+        if scopes is not None:
+            payload.trace["l1_retrieval_scopes"] = list(scopes)
+        return self._l1.for_query(
+            config, scopes=scopes, retained_scope=current_retained_scope(),
+            ranking=L1Ranking(latest_observation=latest_observation, reference_utc=request.reference_utc),
+        )
 
     async def _finalize_query_result(
         self,

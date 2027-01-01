@@ -17,8 +17,8 @@ from ...config.cross_encoder_registry import get_cross_encoder_registry
 from ...utils.runtime import RuntimePaths
 from ..onnx_variants import resolve_variant_path
 from .cross_encoder_scorer import CrossEncoderScorer, _find_onnx_model
+from .reranker_base import L1Ranking
 from .models import RetrievalConfig
-from .vector_window import L1VectorWindow
 from .reranker import (
     BaseRetrievalReranker,
     HeuristicRetrievalReranker,
@@ -28,22 +28,6 @@ from .reranker import (
 )
 
 logger = logging.getLogger(__name__)
-
-_HEURISTIC_METADATA_KEYS = frozenset(
-    {
-        "role_bias",
-        "fact_density",
-        "eventness_score",
-        "temporal_anchor_score",
-    }
-)
-_HEURISTIC_PENALTY_KEYS = frozenset(
-    {
-        "verbosity_penalty",
-        "generic_guidance_penalty",
-        "generic_penalty",
-    }
-)
 
 _scorer_cache: dict[tuple[str, str], CrossEncoderScorer] = {}
 _scorer_lock = asyncio.Lock()
@@ -132,14 +116,14 @@ class CrossEncoderReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vectors: L1VectorWindow | None = None,
+        l1: L1Ranking | None = None,
     ) -> List[Dict[str, Any]]:
         heuristic_results = await self._heuristic.rerank(
             layer=layer,
             results=results,
             query=query,
             fused_scores=fused_scores,
-            l1_vectors=l1_vectors,
+            l1=l1,
         )
         if not heuristic_results or not self._enabled_for_layer(layer):
             return heuristic_results
@@ -229,8 +213,8 @@ class CrossEncoderReranker(BaseRetrievalReranker):
         ce_score: float,
     ) -> tuple[float, Dict[str, Any]]:
         trace = dict(item.get("retrieval_trace") or {})
-        metadata_bonus = sum(float(trace.get(key, 0.0) or 0.0) for key in _HEURISTIC_METADATA_KEYS)
-        metadata_penalty = sum(float(trace.get(key, 0.0) or 0.0) for key in _HEURISTIC_PENALTY_KEYS)
+        metadata_bonus = float(trace.get("role_bias", 0.0))
+        metadata_penalty = float(trace.get("verbosity_penalty", 0.0))
         score = ce_score + metadata_bonus - metadata_penalty
         # The encoder replaces heuristic relevance, not evidence authority.
         weight = float(trace.get("evidence_weight", 1.0))

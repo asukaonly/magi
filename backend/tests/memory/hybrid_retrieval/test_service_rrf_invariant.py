@@ -1,7 +1,7 @@
 """Authoritative query modes change actual fusion weights and returned event order."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 import pytest
 from magi.memory.hybrid_retrieval.l1_handler import L1Handler
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
@@ -65,8 +65,6 @@ async def test_only_authoritative_modes_change_executed_weights_and_ranking(
         reranker_layers=(),
     )
     service = HybridRetrievalService(memory, config=config)
-    tracker = MagicMock(wraps=service._l1.with_config)
-    monkeypatch.setattr(service._l1, "with_config", tracker)
     result = await service.query(
         RetrievalQuery(
             query="当时我说什么" if asks_for_words else "总结一下我最近的活动",
@@ -76,16 +74,5 @@ async def test_only_authoritative_modes_change_executed_weights_and_ranking(
     assert observed and all(actual == weights for actual in observed)
     assert [event["event_id"] for event in result.l1_events] == expected
     assert result.l1_events[0]["retrieval_score"] > result.l1_events[1]["retrieval_score"]
-    if mode:
-        tracker.assert_called_once()
-        applied = tracker.call_args.args[0]
-        assert (
-            applied.rrf_weight_bm25,
-            applied.rrf_weight_vector,
-            applied.rrf_weight_keyword,
-        ) == weights
-        assert result.trace["mode_rrf_applied"] is True
-    else:
-        tracker.assert_not_called()
-        assert result.trace.get("mode_rrf_applied") is not True
+    assert bool(result.trace.get("mode_rrf_applied")) is bool(mode)
     assert result.trace["mode_source"] == ("caller" if mode else "default")

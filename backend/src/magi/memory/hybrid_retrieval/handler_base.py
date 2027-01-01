@@ -58,10 +58,6 @@ class RRFSearchHandler:
         """Read-only access to the underlying store instance."""
         return self._store
 
-    def with_config(self, config: RetrievalConfig) -> "RRFSearchHandler":
-        """Return a new handler sharing the same store but with *config*."""
-        return self.__class__(self._store, config)
-
     def with_source_check(self, check: SourceCheck) -> "RRFSearchHandler":
         """Bind a request-local lineage verifier without mutating the shared handler."""
         handler = copy(self)

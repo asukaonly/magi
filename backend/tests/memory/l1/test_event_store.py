@@ -532,7 +532,7 @@ async def test_l1_handler_scopes_polluted_fact_recall_before_rrf_topk(tmp_path):
     await store.initialize()
     try:
         await _store_polluted_oolong_events(store)
-        handler = L1Handler(store).with_l1_retrieval_scopes(["fact_authoritative", "review_required"])
+        handler = L1Handler(store, l1_retrieval_scopes=["fact_authoritative", "review_required"])
 
         results = await handler.execute(
             L1Conditions(content_query="oolong tea", limit=5),

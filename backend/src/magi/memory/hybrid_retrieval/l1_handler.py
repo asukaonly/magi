@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from typing import Any, Optional
 
@@ -10,6 +11,7 @@ from .handler_base import rrf_fuse
 from .l1_execution import L1ExecutionMixin
 from .l1_graph_spreading import L1GraphSpreadingMixin
 from .l1_paths import L1SearchPathMixin, search_scope
+from .reranker_base import L1Ranking
 from .vector_window import L1VectorWindow
 from .models import IntentDecision, L1Conditions, RetrievalConfig, RetrievalQuery, TimeRange
 from .planned_mentions import prior_dated_statements
@@ -32,22 +34,24 @@ class L1Handler(L1ExecutionMixin):
         l2_store: Any = None,
         l1_retrieval_scopes: list[str] | None = None,
         retained_scope: RetainedSourceScope | None = None,
+        ranking: L1Ranking | None = None,
     ) -> None:
         super().__init__(l1_store, config)
-        self._l2_store = l2_store
+        self._l2_store = l2_store if retained_scope is None else None
+        self._ranking = ranking or L1Ranking()
         self._retained_scope = retained_scope
         self._l1_retrieval_scopes = (
             list(l1_retrieval_scopes) if l1_retrieval_scopes is not None else None
         )
 
-    def with_config(self, config: RetrievalConfig) -> "L1Handler":
-        """Return a new L1Handler sharing stores but with *config*."""
+    def for_query(
+        self, config: RetrievalConfig, *, scopes: list[str] | None,
+        retained_scope: RetainedSourceScope | None, ranking: L1Ranking,
+    ) -> "L1Handler":
+        """Bind retrieval scope and ranking once across active and archived originals."""
         return L1Handler(
-            self._store,
-            config,
-            l2_store=self._l2_store,
-            l1_retrieval_scopes=self._l1_retrieval_scopes,
-            retained_scope=self._retained_scope,
+            self._store, config, l2_store=self._l2_store,
+            l1_retrieval_scopes=scopes, retained_scope=retained_scope, ranking=ranking,
         )
 
     async def literal_originals(
@@ -137,23 +141,7 @@ class L1Handler(L1ExecutionMixin):
                 events = review_candidates(events, debug, max(1, cfg.reranker_top_k))
         return await self._reranker.rerank(
             layer=self.layer_name, results=events, query=query, fused_scores=fused,
-            l1_vectors=vectors if fused else None,
-        )
-
-    def with_retained_scope(self, scope: RetainedSourceScope) -> "L1Handler":
-        """Bind exact ownership to this query without changing shared handlers."""
-        return L1Handler(
-            self._store, self._config, l1_retrieval_scopes=self._l1_retrieval_scopes, retained_scope=scope,
-        )
-
-    def with_l1_retrieval_scopes(self, scopes: list[str] | None) -> "L1Handler":
-        """Return a new L1Handler that constrains L1 evidence scopes."""
-        return L1Handler(
-            self._store,
-            self._config,
-            l2_store=self._l2_store,
-            l1_retrieval_scopes=scopes,
-            retained_scope=self._retained_scope,
+            l1=replace(self._ranking, vectors=vectors if fused else None),
         )
 
 

@@ -1242,12 +1242,15 @@ after filtering. Keep per-path ranks relative to eligible rows. For L1
 heuristic review, bound the reference distance by the twentieth nearest
 reviewed hit, saturate the distance signal, and discount lower vector ranks
 and isolated lexical overlaps. Weak or indistinguishable vector evidence
-falls back to lexical ranking. Freshness has reduced influence for ordinary
-historical questions with usable semantic separation. Scores are ranking
-features, never probabilities or an authorization to answer.
+falls back to lexical ranking. For active and archived records, the planner's
+`latest_observation` operation alone relaxes rank discounting and increases
+freshness for comparable semantic matches. Replay measures freshness against
+its reference clock. A quoted word or a rewritten search term cannot turn on
+this preference. Names and labels are not quality scores.
+Scores are ranking features, never probabilities or an authorization to answer.
 
 The optional cross-encoder scores event text without numeric epoch timestamps.
-Keep the L1 evidence authority prior on positive scores. Do not promote
+Keep role and verbosity adjustments for L1 and the reviewed L2 evidence prior on positive scores. Do not promote
 near ties based on question wording. An English-only
 registered cross-encoder skips non-Latin queries. The heuristic ranking stays
 in force and the trace records `unsupported_query_script`.

@@ -1,13 +1,17 @@
 """Channel admission and scale-independent relevance regressions."""
 
 from array import array
+from types import SimpleNamespace
 
 import pytest
 
+from magi.memory.hybrid_retrieval.reranker_base import L1Ranking
 from magi.memory.hybrid_retrieval.vector_window import L1VectorWindow
 from magi.memory.hybrid_retrieval.candidate_pool import prefer_qualified_lead, protected_head, review_candidates
 from magi.memory.hybrid_retrieval.heuristic_reranker import HeuristicRetrievalReranker
-from magi.memory.hybrid_retrieval.models import RetrievalConfig
+from magi.memory.hybrid_retrieval.mode_registry import MODE_REGISTRY
+from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayload, RetrievalQuery
+from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 
 
 def test_reserve_both_primary_channels_without_reinstating_an_ineligible_event():
@@ -41,7 +45,7 @@ async def test_semantic_lead_beats_generic_token_and_distant_tail_does_not_resca
             path.append("far")
         ranked = await HeuristicRetrievalReranker(RetrievalConfig(reranker_top_k=len(rows))).rerank(
             layer="L1", query="When should the broken appliance technician arrive?",
-            results=review_candidates(rows, debug, len(rows)), l1_vectors=L1VectorWindow(distances),
+            results=review_candidates(rows, debug, len(rows)), l1=L1Ranking(vectors=L1VectorWindow(distances)),
             fused_scores={"target": 1 / 61, "token": 1 / 61 + 1 / 62},
         )
         assert ranked[0]["event_id"] == "target"
@@ -52,22 +56,27 @@ async def test_semantic_lead_beats_generic_token_and_distant_tail_does_not_resca
 
 
 @pytest.mark.asyncio
-async def test_latest_equal_wording_and_close_vectors_prefer_new_observation():
-    import time
-
-    now = time.time()
+@pytest.mark.parametrize("query,latest,expected", [
+    ("Where is the latest delivery collection location?", True, "new"),
+    ("Où devait-on prendre le dernier colis ?", True, "new"),
+    ("Find a notebook titled ‘Latest’.", False, "old"),
+    ("《最新》这篇笔记", False, "old"),
+])
+async def test_rank_close_vectors_from_the_planned_operation(query, latest, expected):
+    now = 1_700_000_000
     rows = [
         {"event_id": "old", "content": "Parcel pickup at North", "timestamp": now - 40 * 86400},
         {"event_id": "new", "content": "Parcel pickup at South", "timestamp": now - 86400},
         {"event_id": "noise", "content": "Distant", "timestamp": now},
     ]
-    debug = {"paths": {"vector": ["old", "new", "noise"]}, "weights": {"vector": 1}}
-    ranked = await HeuristicRetrievalReranker(RetrievalConfig()).rerank(
-        layer="L1", query="Where is the latest delivery collection location?",
-        results=review_candidates(rows, debug, 3), l1_vectors=L1VectorWindow({"old": .8, "new": .801, "noise": .95}),
-        fused_scores={"old": 1 / 61, "new": 1 / 62},
+    service = HybridRetrievalService(SimpleNamespace(l1=object(), l2=None, l3=None, l4=None))
+    handler = service._effective_l1_for_mode(
+        request=RetrievalQuery(query=query, reference_utc=now),
+        mode_plan=MODE_REGISTRY["exact_fact"], payload=RetrievalPayload(), latest_observation=latest,
     )
-    assert ranked[0]["event_id"] == "new"
+    vectors = L1VectorWindow({"old": .8, "new": .801, "noise": .95})
+    ranked = await handler.rank_archived_originals(rows, query=query, vectors=vectors)
+    assert ranked[0]["event_id"] == expected
 
 
 def test_singleton_has_no_invented_gap_and_far_tail_does_not_change_the_reference():

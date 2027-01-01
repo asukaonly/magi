@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ...core.operation_timing import measure
@@ -12,6 +12,7 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from .candidate_pool import protected_head, review_candidates
 from .handler_base import RRFSearchHandler, rrf_fuse
 from .debug_detail import DETAIL_LIMIT, event_record, event_records, log_detail
+from .reranker_base import L1Ranking
 from .vector_window import L1VectorWindow
 from .models import L1Conditions, TimeRange
 from .l1_graph_spreading import L1GraphSpreadingMixin
@@ -80,6 +81,8 @@ class _L1ExpansionPathResults:
 
 class L1ExecutionMixin(L1GraphSpreadingMixin, L1SearchPathMixin, RRFSearchHandler):
     """Coordinate L1 retrieval paths, RRF fusion, hydration, and reranking."""
+
+    _ranking: L1Ranking
 
     async def execute(
         self,
@@ -544,7 +547,7 @@ class L1ExecutionMixin(L1GraphSpreadingMixin, L1SearchPathMixin, RRFSearchHandle
             results=results,
             query=conditions.content_query,
             fused_scores=dict(fused),
-            l1_vectors=L1VectorWindow(vector_distances),
+            l1=replace(self._ranking, vectors=L1VectorWindow(vector_distances)),
         )
         final = reranked[: conditions.limit]
         log_detail(

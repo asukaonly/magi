@@ -40,7 +40,7 @@ async def test_search_uses_same_filtered_parents_before_limits_and_at_release(tm
         assert paths.bm25_ids == paths.temporal_bm25_ids == paths.keyword_ids == []
         assert [e["event_id"] for e in await handler.execute(query, time, **options)] == ["target::old"]
         assert not await handler.execute(query, TimeRange(end=9.99), **options)
-        assert not await handler.with_l1_retrieval_scopes([]).execute(query, time, **options)
+        assert not await L1Handler(store, l1_retrieval_scopes=[]).execute(query, time, **options)
 
         # A still-indexed but deleted parent cannot compete in scoped search.
         await store.event_repository.soft_delete_events(["target::old"], deleted_at=501)

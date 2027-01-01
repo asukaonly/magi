@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Dict, List
 
 from .vector_window import L1VectorWindow
 from .models import RetrievalConfig
 from .reranker_utils import _identifier_key_for_layer
+
+
+@dataclass(frozen=True)
+class L1Ranking:
+    """Evidence and planner preferences for a single ranking pass."""
+
+    vectors: L1VectorWindow | None = None
+    latest_observation: bool = False
+    reference_utc: float | None = None
 
 
 class BaseRetrievalReranker:
@@ -22,7 +32,7 @@ class BaseRetrievalReranker:
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vectors: L1VectorWindow | None = None,
+        l1: L1Ranking | None = None,
     ) -> List[Dict[str, Any]]:
         raise NotImplementedError
 
@@ -40,7 +50,7 @@ class NoopRetrievalReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vectors: L1VectorWindow | None = None,
+        l1: L1Ranking | None = None,
     ) -> List[Dict[str, Any]]:
         _ = query
         identifier_key = _identifier_key_for_layer(layer)
@@ -60,4 +70,4 @@ class NoopRetrievalReranker(BaseRetrievalReranker):
         return annotated
 
 
-__all__ = ["BaseRetrievalReranker", "NoopRetrievalReranker"]
+__all__ = ["BaseRetrievalReranker", "L1Ranking", "NoopRetrievalReranker"]

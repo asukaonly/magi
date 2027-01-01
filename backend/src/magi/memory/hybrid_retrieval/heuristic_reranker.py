@@ -13,10 +13,8 @@ from .answerability import (
     extract_query_tokens,
     extract_quoted_spans,
 )
-from magi.memory.answering.window import newest_timeline_first
 from .fts_utils import CHINESE_GRAMMATICAL_PARTICLES
-from .vector_window import L1VectorWindow
-from .reranker_base import BaseRetrievalReranker, NoopRetrievalReranker
+from .reranker_base import BaseRetrievalReranker, L1Ranking, NoopRetrievalReranker
 from .reranker_utils import (
     _best_distance,
     _identifier_key_for_layer,
@@ -60,7 +58,7 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         results: List[Dict[str, Any]],
         query: str,
         fused_scores: Dict[str, float],
-        l1_vectors: L1VectorWindow | None = None,
+        l1: L1Ranking | None = None,
     ) -> List[Dict[str, Any]]:
         if not results:
             return []
@@ -72,15 +70,17 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
                 fused_scores=fused_scores,
             )
 
-        self._rerank_now = time.time()
+        now = time.time() if l1 is None or l1.reference_utc is None else l1.reference_utc
         top_k = max(1, int(self._config.reranker_top_k))
         rerank_slice = list(results[:top_k])
         remainder = list(results[top_k:])
         if layer == "L1":
-            vector_relevance = l1_vectors.relevance(rerank_slice) if l1_vectors else {}
+            l1 = l1 or L1Ranking()
+            vector_relevance = l1.vectors.relevance(rerank_slice) if l1.vectors else {}
             scored = [
                 self._score_l1_item(
                     item=item, query=query, fused_scores=fused_scores,
+                    latest_observation=l1.latest_observation, now=now,
                     vector_relevance=(
                         vector_relevance.get(str(item.get("event_id") or ""), 0.0) if vector_relevance else None
                     ),
@@ -89,7 +89,7 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
             ]
         else:
             scored = [
-                self._score_item(layer=layer, item=item, query=query, fused_scores=fused_scores)
+                self._score_item(layer=layer, item=item, query=query, fused_scores=fused_scores, now=now)
                 for item in rerank_slice
             ]
         scored.sort(
@@ -108,26 +108,14 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         )
         return reranked + remainder_annotated
 
-    def _score_item(
-        self,
-        *,
-        layer: str,
-        item: Dict[str, Any],
-        query: str,
-        fused_scores: Dict[str, float],
-    ) -> tuple[float, Dict[str, Any]]:
-        if layer == "L3":
-            return self._score_l3_item(item=item, query=query, fused_scores=fused_scores)
-        if layer == "L4":
-            return self._score_l4_item(item=item, query=query, fused_scores=fused_scores)
-        return self._score_generic_item(layer=layer, item=item, query=query, fused_scores=fused_scores)
-
     def _score_l1_item(
         self,
         *,
         item: Dict[str, Any],
         query: str,
         fused_scores: Dict[str, float],
+        latest_observation: bool,
+        now: float,
         vector_relevance: float | None,
     ) -> tuple[float, Dict[str, Any]]:
         query_tokens = extract_query_tokens(query)
@@ -169,14 +157,14 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
             lexical = token_overlap ** 1.5
             # For an explicit latest question tiny distance differences between
             # comparable observations should not overrule the date.
-            decay = math.sqrt(2 / (1 + vector_rank)) if vector_rank and not newest_timeline_first(query) else 1.0
+            decay = math.sqrt(2 / (1 + vector_rank)) if vector_rank and not latest_observation else 1.0
             semantic = 0.65 * decay * vector_relevance / (vector_relevance + 0.06)
         relevance = base_rrf_score + max(lexical, semantic) + phrase_score + quoted_phrase_score
-        age_factor = _recency_bonus(item.get("timestamp"), now=getattr(self, "_rerank_now", None))
+        age_factor = _recency_bonus(item.get("timestamp"), now=now)
         # A vector lookup returns neighbors even when they barely match the query.
         # Let freshness amplify their relevance without making it a match by itself.
         if vector_relevance is not None:
-            age_factor *= 1.0 if newest_timeline_first(query) else 0.15
+            age_factor *= 1.0 if latest_observation else 0.15
             recency_bonus = relevance * age_factor
         else:
             recency_bonus = age_factor
@@ -210,84 +198,25 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         enriched["reranker_score"] = final_score
         return final_score, enriched
 
-    def _score_l3_item(
-        self,
-        *,
-        item: Dict[str, Any],
-        query: str,
-        fused_scores: Dict[str, float],
-    ) -> tuple[float, Dict[str, Any]]:
-        text = "\n".join(
-            part
-            for part in [
-                str(item.get("summary_type") or "").strip(),
-                str(item.get("summary_category") or "").strip(),
-                str(item.get("content") or "").strip(),
-            ]
-            if part
-        )
-        return self._score_generic_text_item(
-            layer="L3",
-            item=item,
-            item_id=str(item.get("summary_id") or ""),
-            text=text,
-            query=query,
-            fused_scores=fused_scores,
-        )
-
-    def _score_l4_item(
-        self,
-        *,
-        item: Dict[str, Any],
-        query: str,
-        fused_scores: Dict[str, float],
-    ) -> tuple[float, Dict[str, Any]]:
-        text = "\n".join(
-            part
-            for part in [
-                str(item.get("skill_name") or "").strip(),
-                str(item.get("skill_category") or "").strip(),
-            ]
-            if part
-        )
-        return self._score_generic_text_item(
-            layer="L4",
-            item=item,
-            item_id=str(item.get("skill_id") or ""),
-            text=text,
-            query=query,
-            fused_scores=fused_scores,
-        )
-
-    def _score_generic_item(
+    def _score_item(
         self,
         *,
         layer: str,
+        now: float,
         item: Dict[str, Any],
         query: str,
         fused_scores: Dict[str, float],
     ) -> tuple[float, Dict[str, Any]]:
         item_id = str(item.get(_identifier_key_for_layer(layer)) or "")
-        text = str(item.get("content") or "")
-        return self._score_generic_text_item(
-            layer=layer,
-            item=item,
-            item_id=item_id,
-            text=text,
-            query=query,
-            fused_scores=fused_scores,
-        )
-
-    def _score_generic_text_item(
-        self,
-        *,
-        layer: str,
-        item: Dict[str, Any],
-        item_id: str,
-        text: str,
-        query: str,
-        fused_scores: Dict[str, float],
-    ) -> tuple[float, Dict[str, Any]]:
+        fields: tuple[str, ...]
+        if layer == "L3":
+            fields = ("summary_type", "summary_category", "content")
+        elif layer == "L4":
+            fields = ("skill_name", "skill_category")
+        else:
+            fields = ("content",)
+        parts = (str(item.get(key) or "").strip() for key in fields)
+        text = "\n".join(part for part in parts if part)
         query_tokens = extract_query_tokens(query)
         query_phrases = extract_query_phrases(query_tokens)
         lowered = text.lower()
@@ -301,12 +230,8 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
         phrase_score = min(len(phrase_hits), 3) * 0.22
         chunk_bonus = min(len(matched_chunks), 3) * 0.08
         distance_bonus = max(0.0, 0.3 - best_distance) if best_distance is not None else 0.0
-        generic_penalty = 0.0
-        if "general" in lowered or "broad advice" in lowered:
-            generic_penalty += 0.12
-
         ts_value = _secondary_timestamp(item)
-        recency_bonus = _recency_bonus(ts_value if ts_value > 0 else None, now=getattr(self, "_rerank_now", None))
+        recency_bonus = _recency_bonus(ts_value if ts_value > 0 else None, now=now)
 
         base_rrf_score = float(fused_scores.get(item_id, 0.0))
         unweighted_score = (
@@ -316,7 +241,6 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
             + chunk_bonus
             + distance_bonus
             + recency_bonus
-            - generic_penalty
         )
 
         # Apply evidence_weight as a multiplicative prior on L2 edges only.
@@ -339,7 +263,6 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
             "best_distance": best_distance,
             "distance_bonus": round(distance_bonus, 6),
             "recency_bonus": round(recency_bonus, 6),
-            "generic_penalty": round(generic_penalty, 6),
             "evidence_weight": round(evidence_weight, 6),
             "unweighted_score": round(unweighted_score, 6),
         }
