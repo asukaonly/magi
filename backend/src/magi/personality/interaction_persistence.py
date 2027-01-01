@@ -9,8 +9,11 @@ from magi.memory.l0.attention_update_scheduler import AttentionBatch
 from .interaction_batch_analyzer import BatchInteractionAnalysis, parse_interaction_batch
 
 
-def encode_interaction_analysis(analysis: BatchInteractionAnalysis, *, snapshot: dict[str, Any]) -> dict[str, Any]:
+def encode_interaction_analysis(
+    analysis: BatchInteractionAnalysis, *, snapshot: dict[str, Any], milestone_conditions: dict[str, str] | None = None,
+) -> dict[str, Any]:
     return {
+        "milestone_conditions": milestone_conditions,
         "attention_revision": int(snapshot.get("revision") or 0),
         "attention_base": list(snapshot.get("items") or []),
         "chat_links": [asdict(link) for link in analysis.chat_links],
@@ -39,7 +42,15 @@ def decode_interaction_analysis(payload: dict[str, Any], *, batch: AttentionBatc
     rows = raw.get("turns")
     if not isinstance(rows, list) or {row.get("turn_id") for row in rows if isinstance(row, dict)} != {turn.turn_id for turn in batch}:
         raise ValueError("Stored post-turn analysis does not match its frozen batch")
-    result = parse_interaction_batch(json.dumps(raw), batch=batch, current_attention=base)
+    conditions = payload.get("milestone_conditions")
+    if conditions is not None and (
+        not isinstance(conditions, dict)
+        or not all(isinstance(k, str) and k and isinstance(v, str) and v.strip() for k, v in conditions.items())
+    ):
+        raise ValueError("Invalid frozen milestone conditions")
+    result = parse_interaction_batch(
+        json.dumps(raw), batch=batch, current_attention=base, milestone_conditions=conditions,
+    )
     if result is None:
         raise ValueError("Stored post-turn analysis could not be decoded")
     links = payload.get("chat_links", [])

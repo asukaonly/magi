@@ -10,7 +10,7 @@ import pytest
 import pytest_asyncio
 
 from magi.memory.l0.attention_update_scheduler import AcceptedL0AttentionTurn
-from magi.personality.growth_memory import GrowthMemoryEngine
+from magi.personality.growth_memory import GrowthMemoryEngine, MilestoneType
 from magi.personality.interaction_analyzer import InteractionObservation
 from magi.personality.interaction_batch_analyzer import parse_interaction_batch
 from magi.personality.interaction_observation_router import apply_interaction_observations, select_turn_observations
@@ -447,7 +447,10 @@ async def test_persona_switch_mid_write_does_not_reassign_in_flight_outcome(
 
 
 @pytest.mark.asyncio
-async def test_observed_milestone_uses_the_same_authored_source_as_turn_analysis(stores, monkeypatch):
+async def test_only_frozen_authored_conditions_can_grant_a_milestone(stores, monkeypatch):
+    from dataclasses import replace
+
+    from magi.personality.interaction_analyzer import DEFAULT_ANALYSIS
     from magi.personality.feature_flags import PersonalityFeatureFlags
 
     config = PersonalityConfig(name="Translated")
@@ -457,19 +460,47 @@ async def test_observed_milestone_uses_the_same_authored_source_as_turn_analysis
     config.closeness_growth.turning_point = "Presentation text"
     memory = SelfMemory("translated", persona_id="one", personality_config=config)
     await memory.init()
-    signal = dict(user_id="u", signal_type="milestone", milestone_key="closeness_turning_point",
-                  session_id="s", turn_id="t", confidence=0.99, effect_id="effect")
-    assert await memory.record_observer_relationship_signal(outcome_id="first", **signal)
-    milestone, = await memory.get_milestones(user_id="u")
+    message = "We resolved our disagreement."
+    turn = AcceptedL0AttentionTurn("u", "s", "t", message, "OK.", 1, incoming_fact_kind="user_message")
+    key = "closeness_turning_point"
+    conditions = {key: config.growth_source.closeness_growth.turning_point}
+    observations = [
+        InteractionObservation("persona_relationship_signal", {
+            "signal_type": signal, "milestone_key": key, "evidence_text": message, "confidence": 0.99,
+        }) for signal in ("milestone", "turning_point")
+    ]
+    assert not await apply_interaction_observations(
+        observations=observations, outcome_id="side", user_id="u", user_message=message,
+        unified_memory=None, self_memory=memory, persona_id="one",
+    )
+    assert not await memory.get_milestones(user_id="u")
+
+    frozen = {
+        "milestone_conditions": conditions, "attention_base": [],
+        "analysis": {"turns": [{
+            "turn_id": "t", "outcome": "success", "milestone_keys": [key, "invented"],
+        }]},
+    }
+    analysis = decode_interaction_analysis(frozen, batch=(turn,)).turn_analyses["t"]
+    assert analysis.milestone_keys == [key]
+    assert await memory.process_turn_outcome(
+        outcome_id="first", user_id="u", analysis=analysis, milestone_conditions=conditions,
+    )
+    await memory.process_turn_outcome(
+        outcome_id="unconfigured", user_id="u", analysis=replace(DEFAULT_ANALYSIS, milestone_keys=["invented"]),
+    )
+    milestone, = await memory.get_milestones(MilestoneType.SPECIAL, user_id="u")
     assert milestone["description"].endswith(source.closeness_growth.turning_point)
     monkeypatch.setattr(
         "magi.personality.feature_flags.get_personality_feature_flags",
         lambda: PersonalityFeatureFlags(state_memory_enabled=False, state_transition_enabled=True),
     )
     assert await memory.get_milestones(user_id="u") == []
-    assert not await memory.record_observer_relationship_signal(outcome_id="later", **signal)
+    assert not await memory.process_turn_outcome(
+        outcome_id="later", user_id="u", analysis=analysis, milestone_conditions=conditions,
+    )
     engine = GrowthMemoryEngine(str(stores.growth_db_path), persona_id="one")
-    assert len(await engine.get_milestones(user_id="u")) == 1
+    assert len(await engine.get_milestones(MilestoneType.SPECIAL, user_id="u")) == 1
 
 
 @pytest.mark.asyncio

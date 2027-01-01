@@ -333,8 +333,11 @@ the ordinary failed-attempt policy.
 The runtime reads two independent switches. `agent.personality.enable_state_memory`
 controls relationship reads, learning and milestones, including first use and
 persona switches. The first-contact opening receipt only prevents duplicate
-onboarding. Observed and batch-derived milestones use the same authored
-growth source across display languages. Post-turn persistence takes the
+onboarding. Only the batch's configured milestone keys can establish a
+relationship turning point. The host freezes the authored conditions with
+the accepted analysis and checks the keys again on replay. The corresponding
+source must be an ordinary, authored chat turn. Observer signals can change
+trust or propose a shared norm but cannot declare milestones. Post-turn persistence takes the
 analysis and source references without an additional copy of the raw user
 message. `agent.personality.enable_state_transition` controls reading and
 updating short-lived tone. Both stores remain accessible for explicit

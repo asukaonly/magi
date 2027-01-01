@@ -141,6 +141,32 @@ async def test_turning_point_depends_on_the_person_and_not_the_installed_languag
         ) == {"closeness_turning_point": expected}
 
 
+@pytest.mark.asyncio
+async def test_pasted_dialogue_cannot_unlock_a_persona_condition(runtime, monkeypatch):
+    config = PersonalityConfig(name="test")
+    config.closeness_growth.turning_point = "Resolved our disagreement"
+    persona = SelfMemory("test", persona_id="original", personality_config=config)
+    await persona.init()
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    service = runtime.service(store, personality=persona)
+    key = "closeness_turning_point"
+
+    async def propose(batch, *, milestone_conditions, **kwargs):
+        assert milestone_conditions == {key: config.closeness_growth.turning_point}
+        return BatchInteractionAnalysis(
+            turn_analyses={t.turn_id: replace(DEFAULT_ANALYSIS, milestone_keys=[key]) for t in batch},
+            attention_actions=(),
+        )
+
+    monkeypatch.setattr("magi.agent.post_turn_batch.analyze_interaction_batch", propose)
+    text = "We have settled our disagreement."
+    for quoted, message in [(True, "> " + text), (False, text)]:
+        await accept_chat_outcome(store, suffix=str(quoted), text=message)
+        await _drain(service)
+        milestones = await persona.get_milestones(user_id="user")
+        assert [m["title"] for m in milestones if m["title"] == key] == ([] if quoted else [key])
+
+
 async def _drain(service):
     assert await service.recover_ready_once() > 0
     assert await service.scheduler.wait_idle(timeout_seconds=5)
@@ -376,7 +402,12 @@ async def test_crash_after_effect_before_ack_reuses_frozen_analysis_exactly_once
     assert await _sql(runtime.paths.emotional_db_path, "SELECT COUNT(*) FROM persona_outcome_receipts WHERE effect_kind='session_state'") == [(1,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM l0_attention_items") == [(1,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT total_attempts FROM procedural_skills WHERE skill_category='task_preference'") == [(1,)]
-    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM post_turn_effect_receipts") == [(2,)]
+    assert await _sql(runtime.paths.memory_db_path, """
+        SELECT json_extract(effect_key, '$[2]'), json_extract(result_json, '$.skill_id') = skill_id
+        FROM post_turn_effect_receipts CROSS JOIN procedural_skills
+        WHERE skill_category = 'task_preference'
+    """) == [("task_preference", 1)]
+    assert not await _sql(runtime.paths.memory_db_path, "SELECT * FROM tom_trait_assertions")
 
 
 @pytest.mark.asyncio

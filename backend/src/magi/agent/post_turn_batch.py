@@ -38,6 +38,7 @@ from magi.personality.interaction_batch_analyzer import (
 )
 from magi.personality.interaction_observation_router import (
     apply_interaction_observations,
+    is_authored_observation_source,
 )
 from magi.personality.interaction_persistence import (
     decode_interaction_analysis,
@@ -226,7 +227,6 @@ class PostTurnBatchProcessor:
 
         active_batch = tuple(pair[0] for pair in active_pairs)
         active_outcomes = tuple(pair[1] for pair in active_pairs)
-        milestone_conditions = await self._load_milestone_conditions(features, persona_id=active_outcomes[0].persona_id)
         current_attention = [item for item in snapshot.get("items") or []
                              if belongs_to_persona(item, active_outcomes[0].persona_id)]
         analysis: BatchInteractionAnalysis | None
@@ -245,10 +245,14 @@ class PostTurnBatchProcessor:
                 if refreshed is None:
                     return False
                 analysis = replace(analysis, attention_actions=refreshed.attention_actions)
-                refreshed_payload = encode_interaction_analysis(analysis, snapshot=snapshot)
-                refreshed_payload["milestone_conditions"] = milestone_conditions
+                refreshed_payload = encode_interaction_analysis(
+                    analysis, snapshot=snapshot, milestone_conditions=milestone_conditions,
+                )
                 await self._outbox.replace_post_turn_attention(lease, refreshed_payload)
         else:
+            milestone_conditions = await self._load_milestone_conditions(
+                features, persona_id=active_outcomes[0].persona_id,
+            )
             async with self._analysis_semaphore:
                 history = await self._history_for_analysis(active_outcomes, cutoff=forget_cutoff_at)
                 analysis = await analyze_interaction_batch(
@@ -259,8 +263,9 @@ class PostTurnBatchProcessor:
             return False
         await self._outbox.ensure_post_turn_lease(lease)
         if lease.analysis is None:
-            payload = encode_interaction_analysis(analysis, snapshot=snapshot)
-            payload["milestone_conditions"] = milestone_conditions
+            payload = encode_interaction_analysis(
+                analysis, snapshot=snapshot, milestone_conditions=milestone_conditions,
+            )
             await self._outbox.save_post_turn_analysis(lease, payload)
 
         if self._unified_memory is None:
@@ -523,6 +528,11 @@ class PostTurnBatchProcessor:
     ) -> bool:
         if self._self_memory is None:
             return False
+        if milestone_conditions and (
+            outcome.incoming_fact_kind != "user_message" or outcome.task_id
+            or not is_authored_observation_source(outcome.user_message)
+        ):
+            milestone_conditions = None
         return bool(
             await self._self_memory.process_turn_outcome(
                 outcome_id=outcome.outcome_id,

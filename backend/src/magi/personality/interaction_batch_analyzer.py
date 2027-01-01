@@ -51,7 +51,8 @@ The result has:
 Copy IDs exactly, including all prefixes and suffixes. Never shorten or invent IDs.
 Use exact keys: attention_actions entries need "action", "source_turn_ids" (current IDs only),
 and "target_item_id" for non-add. memory_observations entries need {"kind":"...","arguments":{...}}.
-Use only supplied milestone_conditions keys for milestone_keys. Omit when absent.
+For milestone_keys use only keys whose supplied milestone_conditions are satisfied by
+events in this exchange. Omit when none. Rate feedback on a reply in satisfaction.
 
 Each turn analysis row contains:
 turn_id, sentiment (-1..1), engagement (none|low|medium|high|very_high),
@@ -76,10 +77,10 @@ and routines are handled separately. Do not turn them into instructions.
   reported or hypothetical requests, questions and opt-outs establish none. Never propose both
   a task rule and a relationship convention.
   Copy every phrase verbatim. Never supply an implied dimension, translation or value.
-- persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
-  optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"),
-  evidence_text, confidence. A trust change or turning point must describe a change in the
-  user's relationship with you. Quote their complete message verbatim in evidence_text.
+- persona_relationship_signal arguments: signal_type ("trust_delta"|"shared_norm"),
+  optional trust_delta, category ("style"|"boundary"|"shared_moment"), evidence_text, confidence.
+  A trust_delta needs a direct statement about the user's trust in you. Liking or
+  disliking a response is not a statement of trust. Quote their whole message verbatim.
   For shared_norm, quote just the user's explicit interaction rule or shared convention verbatim
   in evidence_text, including every condition, exception and punctuation. Give its duration:
   "once" for one response or task, "today", "session" for this chat or recent limits, or "ongoing"
@@ -290,10 +291,13 @@ def parse_interaction_batch(
         if turn_id not in allowed_turn_set or turn_id in analyses:
             continue
         analysis = parse_analysis(json.dumps(row), stp_rules=stp_rules)
-        if require_complete:
+        if analysis.milestone_keys:
             analysis = replace(
                 analysis,
-                milestone_keys=[key for key in analysis.milestone_keys if key in (milestone_conditions or {})],
+                milestone_keys=[
+                    key for key in (milestone_conditions or {})
+                    if key in analysis.milestone_keys and turn_id not in private
+                ],
             )
         observations: list[InteractionObservation] = []
         raw_observations = row.get("memory_observations")

@@ -216,7 +216,6 @@ class SelfMemory:
         user_id: str,
         persona_id: str | None = None,
         signal_type: str,
-        milestone_key: str = "",
         trust_delta: float = 0.0,
         category: str = "",
         evidence_text: str = "",
@@ -265,31 +264,6 @@ class SelfMemory:
                 source_event_ids=source_event_ids, now=accepted_at, private_only=private_only,
             )
             applied = saved is not None
-        elif signal == "turning_point":
-            applied = await growth.apply_relationship_signal(
-                outcome_id=outcome_id,
-                effect_kind=effect_id,
-                user_id=user_id,
-                milestone_key="closeness_turning_point",
-                description="Relational turning point reached",
-                source_refs=persona_source_refs(user_id, session_id, turn_id or outcome_id, source_event_ids),
-            )
-        elif signal == "milestone" and milestone_key:
-            config = self._personality_config
-            if persona_id is not None and persona_id != self.persona_id:
-                from .persona_repository import PersonaRepository
-
-                try:
-                    config = (await PersonaRepository().get(persona_id)).config
-                except KeyError:
-                    return False
-            turning_point = config.growth_source.closeness_growth.turning_point.strip() if config is not None else ""
-            if milestone_key == "closeness_turning_point" and turning_point:
-                applied = await growth.apply_relationship_signal(
-                    outcome_id=outcome_id, effect_kind=effect_id, user_id=user_id,
-                    milestone_key=milestone_key, description=turning_point,
-                    source_refs=persona_source_refs(user_id, session_id, turn_id or outcome_id, source_event_ids),
-                )
 
         if applied:
             self._invalidate_active_growth_caches(owner=owner, user_id=user_id)
@@ -342,8 +316,8 @@ class SelfMemory:
         updated = False
         if growth is not None and features.state_memory_enabled:
             milestones_to_record = {
-                key: (milestone_conditions or {}).get(key, key)
-                for key in analysis.milestone_keys
+                key: condition for key, condition in (milestone_conditions or {}).items()
+                if key in analysis.milestone_keys
             }
             growth_updated = await growth.apply_turn_outcome(
                 outcome_id=outcome_id, user_id=user_id,

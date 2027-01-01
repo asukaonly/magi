@@ -15,6 +15,18 @@ from .interaction_analyzer import InteractionObservation
 from .relationship_boundaries import norm_duration
 
 
+def is_authored_observation_source(text: str) -> bool:
+    """Use the complete authored turn, excluding pasted sources and refusals."""
+    return (
+        any(c.isalnum() for c in text)
+        and not declines_learning(text)
+        and all(
+            span.kind is HistoryDocumentSpanKind.AUTHOR_PROSE
+            for span in classify_history_document_spans(text)
+        )
+    )
+
+
 def select_turn_observations(
     observations: Iterable[InteractionObservation], *, user_message: str, ordinary_budget: int,
     relationship_feedback: bool = False,
@@ -22,14 +34,9 @@ def select_turn_observations(
     """Reserve one whole-utterance slot per turn, also when replaying a frozen batch."""
     message = user_message.strip()
     if (
-        not 0 < len(message) <= MAX_NORM_CONTENT_CHARS
-        or not any(c.isalnum() for c in message)
-        or declines_learning(message)
+        len(message) > MAX_NORM_CONTENT_CHARS
+        or not is_authored_observation_source(user_message)
         or (not relationship_feedback and is_local_reply_critique(message))
-        or any(
-            span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE
-            for span in classify_history_document_spans(user_message)
-        )
     ):
         return []
     ordinary: list[InteractionObservation] = []
@@ -49,7 +56,7 @@ def select_turn_observations(
                 continue
             if item.kind == "task_preference" or (
                 item.kind == "persona_relationship_signal"
-                and args.get("signal_type") in ("trust_delta", "turning_point", "milestone")
+                and args.get("signal_type") == "trust_delta"
             ):
                 ordinary.append(item)
             continue
@@ -239,7 +246,6 @@ async def _apply_persona_relationship_signal(
         "user_id": user_id,
         "persona_id": persona_id,
         "signal_type": signal_type,
-        "milestone_key": _text(args.get("milestone_key")),
         "trust_delta": max(-0.2, min(0.2, delta)),
         "category": _text(args.get("category")),
         "evidence_text": args["evidence_text"],

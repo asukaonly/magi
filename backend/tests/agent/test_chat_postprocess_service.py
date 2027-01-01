@@ -482,7 +482,6 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
             "user_id": "local_user",
             "persona_id": "seven",
             "signal_type": "trust_delta",
-            "milestone_key": "",
             "trust_delta": 0.08,
             "category": "",
             "evidence_text": "现在我愿意相信你了。",
