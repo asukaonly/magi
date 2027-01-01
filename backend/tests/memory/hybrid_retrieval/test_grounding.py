@@ -36,8 +36,8 @@ class TestBuildGroundingPlan:
         assert plan.query_kind == "preference"
         assert len(plan.predicate_candidates) > 0
 
-    @pytest.mark.parametrize("explicit_kind,expected", [(None, "creator"), ("place", "place")])
-    def test_explicit_predicates_drive_inferred_answer_kind_unless_frame_overrides(
+    @pytest.mark.parametrize("explicit_kind,expected", [(None, "unknown"), ("place", "place")])
+    def test_predicates_do_not_choose_an_unspecified_answer_kind(
         self, explicit_kind, expected
     ):
         conditions = L2Conditions(

@@ -370,8 +370,7 @@ The semantic frame is the authoritative L2 role contract. Only explicit `object_
 
 An explicit affinity semantic-frame answer kind constrains relationship object types;
 multiple admitted types are alternatives (for example, creator results may be
-presences or people). Inferred answer kinds do not turn generic preferences into
-a type restriction. For a target-scoped platform or location, the planner supplies a literal name.
+presences or people). A predicate alone does not establish an answer kind. For a target-scoped platform or location, the planner supplies a literal name.
 The host checks this name against the original question and resolves one catalog
 identity of the required type (software or place). A supplied internal ID has no
 authority. Missing, changed or ambiguous names stop the fact channels with
@@ -453,7 +452,20 @@ exceptions or first-candidate identity guesses.
 - Software: `USES`, explicit `LIKES` / `DISLIKES`
 - Topic: `INTERESTED_IN`, explicit `LIKES`, repeated consumption
 
-Scoring model: positive and negative evidence aggregate separately; direct evidence outweighs lifted evidence; multiple weak evidences use saturating aggregation; yes/no decisions model positive and negative evidence independently.
+For a single-hop request, explicit graph filters take precedence. If the
+model selected registered assertion slots that all have graph predicates, L2
+uses those predicates before considering embeddings or an affinity family.
+A final answer slot cannot select the first hop of a multi-hop traversal.
+Related predicates may expand recall. They do not earn a direct match for a
+different slot. The same registry defines the available affinity predicates
+and object types for each answer kind.
+
+Projection uses the fused L2 scores for both relationships and assertions,
+including a score of zero. Without a fused score, confidence supplies the
+ordering. A diagnostic trace, words in the question and the kinds of objects
+that happened to be retrieved have no authority to change that ranking.
+The summary follows the leading finding and can group adjacent results for
+the same owner and predicate. Topic names retain their original meaning.
 
 **Constraint scopes**:
 
@@ -469,8 +481,8 @@ A phrase about an activity or mood cannot introduce a location. The knowledge
 retriever combines graph traversal and vector candidates. Relationship and
 assertion reads pass through `GovernedL2RecallView` with the same temporal
 bounds. The handler fuses the resulting candidates and projects the trace
-from that plan. The predicate trace identifies explicit inputs, a successful
-embedding match or a supplied predicate family. An unresolved request has no
+from that plan. The predicate trace identifies explicit inputs, a registered slot,
+an embedding match or a supplied predicate family. An unresolved request has no
 predicate source. Ranking and graph hop limits belong to the execution plan.
 
 **`presence` in queries**: Creator affinity candidates are based on `presence`; `presence -> ON_PLATFORM -> software`, `presence -> PRESENCE_OF -> person/group/organization`. Default answers aggregate by identity; only explicit account/channel queries output by `presence`.

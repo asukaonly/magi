@@ -297,7 +297,7 @@ def test_exact_fact_retains_ranked_l1_quota_alongside_l2() -> None:
             id="project_historical_recall_summarizes_follows_for_preference_recall",
         ),
         pytest.param(
-            "你对anime题材感兴趣。",
+            "你对anime感兴趣。",
             "我喜欢什么题材",
             "triple-4",
             "INTERESTED_IN",
@@ -336,11 +336,12 @@ def test_preference_projection_summarizes_selected_relationship(
     assert projected.summary == expected_summary
 
 
-def test_project_historical_recall_summarizes_top_follows_for_list_preference_query() -> None:
+def test_project_historical_recall_summarizes_the_top_fused_followed_creators() -> None:
     payload = RetrievalPayload(
         l2_relationships=[
             {
                 "triple_id": "triple-7",
+                "_fusion_score": 0.6,
                 "subject_id": "user:local_user",
                 "predicate": "INTERESTED_IN",
                 "object_id": "person:某个up主",
@@ -350,6 +351,7 @@ def test_project_historical_recall_summarizes_top_follows_for_list_preference_qu
             },
             {
                 "triple_id": "triple-2",
+                "_fusion_score": 0.9,
                 "subject_id": "user:local_user",
                 "predicate": "FOLLOWS",
                 "object_id": "person:永雏塔菲",
@@ -359,6 +361,7 @@ def test_project_historical_recall_summarizes_top_follows_for_list_preference_qu
             },
             {
                 "triple_id": "triple-5",
+                "_fusion_score": 0.8,
                 "subject_id": "user:local_user",
                 "predicate": "FOLLOWS",
                 "object_id": "person:嘉然",
@@ -414,7 +417,8 @@ def test_project_historical_recall_summarizes_uses_for_preference_recall() -> No
     assert projected.summary == "你有使用bilibili的记录。"
 
 
-def test_project_historical_recall_summarizes_top_topics_for_list_preference_query() -> None:
+@pytest.mark.parametrize("query", ["我喜欢什么题材", "List my interests.", "Mis intereses"])
+def test_project_historical_recall_summarizes_fused_interests_without_reinterpreting_the_query(query) -> None:
     payload = RetrievalPayload(
         l2_relationships=[
             {
@@ -439,7 +443,7 @@ def test_project_historical_recall_summarizes_top_topics_for_list_preference_que
         trace={"primary_count": 2},
     )
     request = RetrievalQuery(
-        query="我喜欢什么题材",
+        query=query,
         user_id="local_user",
         session_id="session-1",
         time_range={},
@@ -449,94 +453,18 @@ def test_project_historical_recall_summarizes_top_topics_for_list_preference_que
     projected = project_historical_recall(payload=payload, request=request)
 
     assert projected.status == "found"
-    assert projected.summary == "你对anime题材、mystery题材感兴趣。"
+    assert projected.summary == "你对anime、mystery感兴趣。"
 
 
-def test_project_historical_recall_prefers_semantic_frame_over_misleading_query_tokens() -> None:
-    payload = RetrievalPayload(
-        l2_relationships=[
-            {
-                "triple_id": "triple-8",
-                "subject_id": "user:local_user",
-                "predicate": "LIKES",
-                "object_id": "topic:anime",
-                "confidence": 0.95,
-                "status": "active",
-                "updated_at": 1774499528.09,
-            },
-            {
-                "triple_id": "triple-9",
-                "subject_id": "user:local_user",
-                "predicate": "INTERESTED_IN",
-                "object_id": "topic:mystery",
-                "confidence": 0.80,
-                "status": "active",
-                "updated_at": 1774499528.09,
-            },
-        ],
-        trace={
-            "primary_count": 2,
-            "l2_query_trace": {
-                "semantic_frame": {
-                    "answer_kind": "creator",
-                }
-            },
-        },
-    )
-    request = RetrievalQuery(
-        query="上次我看的主播他说的主题是什么",
-        user_id="local_user",
-        session_id="session-1",
-        time_range={},
-        query_mode="exact_fact",
-    )
-
+def test_relationships_without_ranking_evidence_keep_confidence_order() -> None:
+    payload = RetrievalPayload(l2_relationships=[
+        {"subject_id": "user:local_user", "predicate": "LIKES", "object_id": "topic:anime", "confidence": 0.95},
+        {"subject_id": "user:local_user", "predicate": "INTERESTED_IN", "object_id": "topic:mystery", "confidence": 0.8},
+    ])
+    request = RetrievalQuery(query="What do you know about my tastes?", user_id="local_user", query_mode="exact_fact")
     projected = project_historical_recall(payload=payload, request=request)
-
-    assert projected.findings[0]["statement"] == "local_user LIKES anime"
-    payload.trace.pop("l2_query_trace")
-    without_frame = project_historical_recall(payload=payload, request=request)
-    assert without_frame.findings[0]["statement"] == "local_user INTERESTED_IN mystery"
-    assert {item["statement"] for item in projected.findings} == {
-        item["statement"] for item in without_frame.findings
-    }
-
-
-def test_project_historical_recall_infers_answer_kind_from_findings_before_query_tokens() -> None:
-    payload = RetrievalPayload(
-        l2_relationships=[
-            {
-                "triple_id": "triple-10",
-                "subject_id": "user:local_user",
-                "predicate": "LIKES",
-                "object_id": "topic:anime",
-                "confidence": 0.95,
-                "status": "active",
-                "updated_at": 1774499528.09,
-            },
-            {
-                "triple_id": "triple-11",
-                "subject_id": "user:local_user",
-                "predicate": "INTERESTED_IN",
-                "object_id": "topic:mystery",
-                "confidence": 0.80,
-                "status": "active",
-                "updated_at": 1774499528.09,
-            },
-        ],
-        trace={"primary_count": 2},
-    )
-    request = RetrievalQuery(
-        query="上次我看的主播他说的主题是什么",
-        user_id="local_user",
-        session_id="session-1",
-        time_range={},
-        query_mode="exact_fact",
-    )
-
-    projected = project_historical_recall(payload=payload, request=request)
-
-    assert projected.findings[0]["statement"] == "local_user INTERESTED_IN mystery"
+    assert [item["predicate"] for item in projected.findings] == ["LIKES", "INTERESTED_IN"]
+    assert projected.summary == "你喜欢anime。"
 
 
 def test_query_boundary_preserves_retrieval_controls() -> None:

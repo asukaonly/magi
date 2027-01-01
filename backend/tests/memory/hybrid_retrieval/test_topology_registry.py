@@ -1,11 +1,4 @@
-"""TopologySpec data-registry tests + migrated executor contract tests (RFC #65).
-
-Pure-data tests: verify ANSWER_KIND_TOPOLOGIES shape, predicate lists, bridge
-fields — these are regression guards for the declarative registry.
-
-Executor tests: equivalent to the removed _execute_topology unit tests, now
-exercising ``execute_graph_traversal`` directly with TopologySpec-derived plans.
-"""
+"""Graph evidence and traversal contracts for explicit answer kinds."""
 
 from __future__ import annotations
 

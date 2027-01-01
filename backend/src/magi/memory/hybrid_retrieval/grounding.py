@@ -9,11 +9,10 @@ from typing import Any, List, Literal, Optional
 
 from ..l2.predicate_catalog import (
     expand_predicates_via_catalog,
-    get_answer_kinds,
     get_family_predicates,
     get_spec,
 )
-from .l2_semantic_utils import predicates_for_semantic_frame
+from .topology_registry import ANSWER_KIND_TOPOLOGIES
 from .models import AssertionQuery, IntentDecision, L2Conditions, SemanticConstraint, TemporalContext
 
 
@@ -152,16 +151,6 @@ _FAMILY_TO_QUERY_KIND: dict[str, str] = {
     "topology": "exact_fact",
 }
 
-_ANSWER_KIND_ALIASES: dict[str, str] = {
-    "creator": "creator",
-    "place": "place",
-    "topic": "topic",
-    "person": "person",
-    "software": "software",
-    "food": "preference",
-    "media": "preference",
-}
-
 
 def build_grounding_plan(
     conditions: L2Conditions,
@@ -188,7 +177,10 @@ def build_grounding_plan(
     _ground_subjects(plan, conditions, resolved_entities, user_id)
     _ground_predicates(plan, conditions)
     plan.query_kind = _infer_query_kind(plan, conditions)
-    plan.answer_kind = _infer_answer_kind(plan, conditions)
+    if conditions.semantic_frame and conditions.semantic_frame.answer_kind != "unknown":
+        plan.answer_kind = conditions.semantic_frame.answer_kind
+    elif conditions.entity_types and len(conditions.entity_types) == 1:
+        plan.answer_kind = conditions.entity_types[0]
     declared_direction = conditions.relation_direction
     if declared_direction not in {"outgoing", "incoming", "both"} and conditions.semantic_frame:
         declared_direction = conditions.semantic_frame.relation_direction
@@ -428,10 +420,11 @@ def _ground_predicates(
         if plan.predicate_candidates:
             plan.predicate_family = plan.predicate_candidates[0].family
 
-    if conditions.semantic_frame is not None and not plan.predicate_candidates:
-        frame_preds = predicates_for_semantic_frame(conditions.semantic_frame)
-        if frame_preds:
-            _append_predicate_candidates(plan, frame_preds, source="rule", score=0.9)
+    frame = conditions.semantic_frame
+    if frame and frame.query_family == "affinity" and not plan.predicate_candidates:
+        topology = ANSWER_KIND_TOPOLOGIES.get(frame.answer_kind)
+        if topology and topology.primary_predicates:
+            _append_predicate_candidates(plan, list(topology.primary_predicates), source="rule", score=0.9)
             plan.predicate_family = conditions.predicate_family or plan.predicate_candidates[0].family
 
     if conditions.predicate_family and not plan.predicate_candidates:
@@ -479,23 +472,6 @@ def _infer_query_kind(plan: L2GroundingPlan, conditions: L2Conditions) -> str:
     return "unknown"
 
 
-def _infer_answer_kind(plan: L2GroundingPlan, conditions: L2Conditions) -> str:
-    semantic_frame = conditions.semantic_frame
-    if semantic_frame and semantic_frame.answer_kind != "unknown":
-        return semantic_frame.answer_kind
-
-    if plan.predicate_candidates:
-        for candidate in plan.predicate_candidates:
-            kinds = get_answer_kinds(candidate.predicate)
-            if kinds:
-                return kinds[0]
-
-    if conditions.entity_types:
-        return conditions.entity_types[0]
-
-    return "unknown"
-
-
 def _ground_object_constraints(
     plan: L2GroundingPlan,
     conditions: L2Conditions,
@@ -521,8 +497,6 @@ def _ground_object_constraints(
         and semantic_frame.query_family == "affinity"
         and semantic_frame.answer_kind != "unknown"
     ):
-        from .topology_registry import ANSWER_KIND_TOPOLOGIES
-
         topology = ANSWER_KIND_TOPOLOGIES.get(semantic_frame.answer_kind)
         object_types = list(topology.primary_object_types) if topology else [semantic_frame.answer_kind]
     if object_types:

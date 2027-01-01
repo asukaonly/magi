@@ -32,10 +32,19 @@ async def resolve_predicates(
     top_k: int = DEFAULT_TOP_K,
     threshold: float = DEFAULT_THRESHOLD,
 ) -> None:
-    """Use a family only when neither explicit predicates nor embeddings resolve the request."""
+    """Resolve caller inputs and registered single-hop slots before approximate matches."""
     if conditions.predicates:
         conditions.predicate_source = "explicit"
         return
+
+    frame = conditions.semantic_frame
+    if frame and frame.assertion_query and not conditions.hop2_target_type and frame.relation_shape != "two_hop":
+        slots = frame.assertion_query.predicates
+        if slots and all(get_spec(slot) for slot in slots):
+            conditions.predicates = list(slots)
+            conditions.predicate_family = _dominant_family(slots)
+            conditions.predicate_source = "assertion_query"
+            return
 
     conditions.predicate_source = (
         "llm_family" if conditions.predicate_family and conditions.predicate_family != "unknown" else None

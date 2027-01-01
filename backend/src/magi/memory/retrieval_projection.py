@@ -106,7 +106,6 @@ def project_historical_recall(
     summary = _projection_summary(
         structured_results=parts.structured_results,
         findings=parts.findings,
-        query=request.query,
         status=status,
     )
     coverage = _build_coverage(
@@ -225,14 +224,12 @@ def _projection_summary(
     *,
     structured_results: list[dict[str, Any]],
     findings: list[dict[str, Any]],
-    query: str,
     status: str,
 ) -> str:
     if structured_results:
         return "Structured memory result found."
     return _build_summary(
         findings=findings,
-        query=query,
         status=status,
     )
 

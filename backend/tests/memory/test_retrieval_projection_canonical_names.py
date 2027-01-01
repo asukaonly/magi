@@ -242,7 +242,7 @@ def test_relationship_semantics_survive_spaces_and_names_with_punctuation():
     payload = RetrievalPayload(l2_relationships=[
         {"subject_id": "user:k", "predicate": "USES", "object_id": "topic:food", "confidence": 0.85},
         {"subject_id": "user:k", "predicate": "INTERESTED_IN", "object_id": "topic:ai",
-         "object": "Earlier name", "confidence": 0.7},
+         "object": "Earlier name", "confidence": 0.7, "_fusion_score": 0.93},
     ])
     result = project_historical_recall(
         payload=payload, request=RetrievalQuery(query="我的兴趣", user_id="k"), canonical_names=names,

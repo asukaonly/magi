@@ -421,60 +421,22 @@ class TestEvidenceClassDrivenFiltering:
         assert not findings
 
 
-class TestPredicateBonus:
-    """Predicate-aware scoring contributes to _score, which drives within-layer ordering."""
-
-    def test_topic_predicate_bonus_breaks_equal_confidence_ties(self):
-        payload = _make_payload(
-            l2_relationships=[
-                {
-                    "triple_id": "uses",
-                    "subject": "self",
-                    "predicate": "USES",
-                    "object_id": "topic:jazz",
-                    "confidence": 0.7,
-                },
-                {
-                    "triple_id": "likes",
-                    "subject": "self",
-                    "predicate": "LIKES",
-                    "object_id": "topic:rock",
-                    "confidence": 0.7,
-                },
-            ],
-            trace={"l2_query_trace": {"semantic_frame": {"answer_kind": "topic"}}},
-        )
-        findings, _ = build_findings(payload, _make_query(query="我喜欢什么音乐", mode="exact_fact"))
-        assert [f["feedback_ref"] for f in findings] == ["relationship:likes", "relationship:uses"]
-
-    @pytest.mark.parametrize(
-        "query,expected",
-        [
-            ("我喜欢什么音乐", ["relationship:likes", "relationship:dislikes"]),
-            ("我讨厌什么音乐", ["relationship:dislikes", "relationship:likes"]),
-        ],
-    )
-    def test_query_polarity_changes_order_at_equal_confidence(self, query, expected):
-        payload = _make_payload(
-            l2_relationships=[
-                {
-                    "triple_id": "likes",
-                    "subject": "self",
-                    "predicate": "LIKES",
-                    "object_id": "topic:pop",
-                    "confidence": 0.75,
-                },
-                {
-                    "triple_id": "dislikes",
-                    "subject": "self",
-                    "predicate": "DISLIKES",
-                    "object_id": "topic:country",
-                    "confidence": 0.75,
-                },
+class TestRelationshipProjection:
+    @pytest.mark.parametrize("query", ["What do I dislike?", "List whatever I like.", "只说喜欢的，别说讨厌的"])
+    def test_query_words_cannot_override_fusion_or_revive_zero_score(self, query):
+        payload = _make_payload(l2_relationships=[
+            {
+                "subject": "self", "predicate": predicate, "object_id": "topic:" + target,
+                "confidence": confidence, "_fusion_score": score,
+            }
+            for predicate, target, confidence, score in [
+                ("DISLIKES", "pop", 0.99, 0.0),
+                ("INTERESTED_IN", "jazz", 0.9, 0.6),
+                ("LIKES", "rock", 0.7, 0.8),
             ]
-        )
+        ])
         findings, _ = build_findings(payload, _make_query(query=query, mode="exact_fact"))
-        assert [f["feedback_ref"] for f in findings] == expected
+        assert [f["predicate"] for f in findings] == ["LIKES", "INTERESTED_IN", "DISLIKES"]
 
 
 class TestPerLayerQuota:

@@ -532,10 +532,8 @@ def _score_predicate_match(edge: dict[str, Any], plan: L2GroundingPlan) -> float
     if not plan.predicate_candidates:
         return 0.5
     predicate = edge.get("predicate", "")
-    expanded = plan.expanded_predicates
-    if predicate in expanded:
-        return 1.0
-    return 0.2
+    # Expansion finds adjacent evidence. Only the requested predicate is a direct match.
+    return 1.0 if any(c.predicate == predicate for c in plan.predicate_candidates) else 0.2
 
 
 def _score_object_constraints(edge: dict[str, Any], plan: L2GroundingPlan) -> float:

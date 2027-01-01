@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .entity_display import catalog_name_for, parse_entity_id, resolve_entity_label
+from .entity_display import catalog_name_for, resolve_entity_label
 from .evidence.recall import event_role, is_echo_finding
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -20,28 +20,7 @@ from .l2.assertion_display import assertion_target_text, assertion_value_options
 
 # Every nonempty layer competes with positive weight, subject to the total finding limit.
 _LAYER_QUOTA_FLOOR = 1
-
-
 _CONFIDENCE_FLOOR = 0.35
-
-_PREDICATE_BONUS: dict[str, dict[str, dict[str, float]]] = {
-    "positive": {
-        "creator": {"FOLLOWS": 0.25, "LIKES": 0.10, "INTERESTED_IN": 0.05, "DISLIKES": 0.00},
-        "place": {"LIKES": 0.20, "VISITED": 0.15, "DISLIKES": 0.00},
-        "topic": {"INTERESTED_IN": 0.30, "LIKES": 0.10, "DISLIKES": 0.00},
-        "software": {"LIKES": 0.20, "USES": 0.15, "DISLIKES": 0.00},
-    },
-    "negative": {
-        "_default": {
-            "DISLIKES": 0.25,
-            "LIKES": 0.05,
-            "INTERESTED_IN": 0.03,
-            "FOLLOWS": 0.00,
-            "USES": 0.00,
-            "VISITED": 0.00,
-        },
-    },
-}
 
 
 @dataclass(slots=True)
@@ -78,7 +57,8 @@ def build_findings(
         mode=mode,
         canonical_names=canonical_names or {},
     )
-    _score_projected_findings(projected.candidates, payload=payload, request=request, mode=mode)
+    for candidate in projected.candidates:
+        _attach_score(candidate, mode=mode)
     candidates = projected.candidates if request.read_event_id else _drop_echo_findings(projected.candidates, request=request)
     l1_backends = {
         str(event["event_id"]): event["reranker_backend"]
@@ -155,19 +135,6 @@ def _project_payload_findings(
         relationship_dropped=rel_dropped,
         assertion_dropped=asrt_dropped,
     )
-
-
-def _score_projected_findings(
-    candidates: list[dict[str, Any]],
-    *,
-    payload: RetrievalPayload,
-    request: RetrievalQuery,
-    mode: str,
-) -> None:
-    answer_kind = _infer_answer_kind(payload=payload, request=request)
-    polarity = _infer_query_polarity(request.query)
-    for candidate in candidates:
-        _attach_score(candidate, mode=mode, answer_kind=answer_kind, polarity=polarity)
 
 
 def _drop_echo_findings(
@@ -291,13 +258,7 @@ def _truncate_topic(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _attach_score(
-    finding: dict[str, Any],
-    *,
-    mode: str,
-    answer_kind: str,
-    polarity: str,
-) -> None:
+def _attach_score(finding: dict[str, Any], *, mode: str) -> None:
     kind = str(finding.get("kind") or "event")
 
     raw_confidence = float(finding.get("confidence") or 0.0)
@@ -307,7 +268,7 @@ def _attach_score(
         base = retrieval_score if retrieval_score > 0 else max(raw_confidence, 0.3)
     elif kind == "experience":
         base = retrieval_score if retrieval_score > 0 else max(raw_confidence, 0.5)
-    elif kind == "assertion":
+    elif kind in {"relationship", "assertion"}:
         base = retrieval_score
     elif kind == "procedure":
         base = max(raw_confidence, 0.3)
@@ -318,20 +279,7 @@ def _attach_score(
         base *= 0.5
 
     mode_bonus = MODE_REGISTRY[mode].kind_bonus.get(kind, 0.0)
-
-    predicate_bonus = 0.0
-    if kind == "relationship":
-        predicate_upper = str(finding["predicate"]).upper()
-        if polarity == "negative":
-            predicate_bonus = (
-                _PREDICATE_BONUS["negative"].get("_default", {}).get(predicate_upper, 0.0)
-            )
-        else:
-            predicate_bonus = (
-                _PREDICATE_BONUS["positive"].get(answer_kind, {}).get(predicate_upper, 0.0)
-            )
-
-    finding["_score"] = base + mode_bonus + predicate_bonus
+    finding["_score"] = base + mode_bonus
 
 
 # ---------------------------------------------------------------------------
@@ -386,7 +334,10 @@ def _project_relationships(
             "status": item.get("status"),
             "occurred_at": item.get("first_observed_at"),
             "updated_at": item.get("updated_at"),
-            "_retrieval_score": float(item.get("_fusion_score") or item.get("confidence") or 0.0),
+            "_retrieval_score": float(
+                item["_fusion_score"] if item.get("_fusion_score") is not None
+                else item.get("confidence") or 0.0
+            ),
         }
         if item.get("statement_attribution"):
             finding["attribution"] = item["statement_attribution"]
@@ -676,64 +627,3 @@ def _project_procedures(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             finding["feedback_ref"] = feedback_ref
         findings.append(finding)
     return findings
-
-
-# ---------------------------------------------------------------------------
-# Inference helpers (preserved from original)
-# ---------------------------------------------------------------------------
-
-
-def _infer_answer_kind(*, payload: RetrievalPayload, request: RetrievalQuery) -> str:
-    l2_trace = payload.trace.get("l2_query_trace")
-    if isinstance(l2_trace, dict):
-        semantic_frame = l2_trace.get("semantic_frame")
-        if isinstance(semantic_frame, dict):
-            answer_kind = str(semantic_frame.get("answer_kind") or "").strip()
-            if answer_kind:
-                return answer_kind
-
-    findings_answer_kind = _infer_answer_kind_from_relationships(payload.l2_relationships)
-    if findings_answer_kind is not None:
-        return findings_answer_kind
-
-    return "unknown"
-
-
-def _infer_answer_kind_from_relationships(items: list[dict[str, Any]]) -> str | None:
-    kind_by_entity_type = {
-        "topic": "topic",
-        "software": "software",
-        "place": "place",
-        "person": "creator",
-        "group": "creator",
-        "organization": "creator",
-        "presence": "creator",
-    }
-    inferred_kinds: list[str] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        entity_type = str(item.get("object_type") or "").strip()
-        if not entity_type:
-            parsed = parse_entity_id(str(item.get("object_id") or "").strip())
-            if parsed is None:
-                continue
-            entity_type = parsed[0]
-        answer_kind = kind_by_entity_type.get(entity_type)
-        if answer_kind:
-            inferred_kinds.append(answer_kind)
-
-    if not inferred_kinds:
-        return None
-
-    unique_kinds = list(dict.fromkeys(inferred_kinds))
-    if len(unique_kinds) == 1:
-        return unique_kinds[0]
-    return None
-
-
-def _infer_query_polarity(query: str) -> str:
-    query_lower = str(query or "").strip().lower()
-    if any(token in query_lower for token in ("讨厌", "不喜欢", "dislike", "hate")):
-        return "negative"
-    return "positive"
