@@ -148,16 +148,16 @@ For a current message, eligible active constraints stay in force. Other items
 compete on normalized content terms and exact linked identifiers. A match to
 stored background stays labelled as reference-only. A single segmented CJK
 character can suggest at most one active referent, rendered as background,
-only in the absence of stronger matches. An elliptical follow-up can similarly
-carry a recent active item grounded in the preceding user exchange or its turn
-ID. Without a visible exchange, the last processed turn is the continuity cue.
-A new topic normally leaves unrelated items out even if their stored status
-is still active.
+only in the absence of stronger matches. Without a lexical match, a single
+eligible active item with direct evidence linked to the latest visible exchange
+may be offered as background. If several qualify, none is chosen. The model
+decides whether that reference applies, including after a topic change.
+Neither a word in the previous user text nor a processing watermark is a source link.
 
 During ordinary chat, context assembly may pass at most two complete exchanges
 from the session's current model-visible history, each side limited to 512
 characters. Runtime envelopes, tool calls, unbound messages and the current
-turn are excluded. Only the latest user side can support continuity. Terms
+turn are excluded. Only the latest exchange ID can support continuity. Terms
 already mentioned in either reply suppress implicit repeats. A more specific
 new match can displace an already mentioned item sharing only the broader
 topic. Explicitly returning to the earlier subject can select it again.

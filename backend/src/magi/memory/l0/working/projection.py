@@ -21,10 +21,6 @@ _NOISE = frozenset(
 _PARTICLES = frozenset(
     "你我他她它这那是也了还很又都就没在和有要会的把吗呢吧啊呀来去从被让想给对可不着得个到里说"
 )
-_REFERENCE = re.compile(
-    r"[它他她]|这个|那个|这样|那样|^(?:然后|其实|可是|所以)|\b(?:it|that|this|they|she|he|then)\b",
-    re.I,
-)
 _CJK = re.compile(r"[\u3400-\u9fff\u3040-\u30ff]+")
 _IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9._:/+-]{2,}", re.I)
 _Item = dict[str, Any]
@@ -63,22 +59,17 @@ class AttentionQuery:
 
     terms: set[str]
     identifiers: set[str]
-    continuation: bool
     previous_id: str | None
-    previous_terms: set[str]
     mentioned: set[str]
 
     @classmethod
     def prepare(cls, text: str, exchanges: tuple[AttentionExchange, ...]) -> AttentionQuery:
         """Derive bounded lexical cues. Exchanges are newest first."""
         text = text.strip()[:1024]
-        terms = _terms(text)
         return cls(
-            terms=terms,
+            terms=_terms(text),
             identifiers={word.rstrip(".:") for word in _IDENTIFIER.findall(text.casefold())},
-            continuation=not terms or (len(text) <= 80 and bool(_REFERENCE.search(text))),
             previous_id=exchanges[0].turn_id if exchanges else None,
-            previous_terms=_terms(exchanges[0].user_text) if exchanges else set(),
             mentioned={
                 term for turn in exchanges[:2] for term in _terms(turn.reply_text) if len(term) > 1
             },
@@ -89,9 +80,8 @@ def select_attention(
     items: list[_Item],
     *,
     query: AttentionQuery | None,
-    last_processed_turn_id: str | None,
 ) -> list[_Item]:
-    """Rank current matches first. Carry at most one implicit referent across a pause."""
+    """Rank explicit matches first and offer at most one weak cue as background."""
     active = AttentionStatus.ACTIVE.value
     background = AttentionStatus.BACKGROUND.value
     eligible = [item for item in items if _eligible(item)]
@@ -102,10 +92,7 @@ def select_attention(
     matches: list[tuple[set[str], _Item, bool]] = []
     weak: list[_Item] = []
     carry: list[_Item] = []
-    previous = query.previous_id or last_processed_turn_id
-    include_cjk = any(
-        not term.isascii() for term in query.terms | query.previous_terms | query.mentioned
-    )
+    include_cjk = any(not term.isascii() for term in query.terms | query.mentioned)
     for item in eligible:
         is_active = item["status"] == active
         if is_active and item["kind"] == AttentionKind.CONSTRAINT:
@@ -128,9 +115,10 @@ def select_attention(
         if shared:
             # A lone, independently segmented CJK token is only a weak anchor.
             weak.append(item)
-        elif query.continuation and (
-            previous in item["source_turn_ids"]
-            or any(len(term) > 1 for term in terms & query.previous_terms)
+        elif (
+            query.previous_id
+            and query.previous_id in item["source_turn_ids"]
+            and item["evidence_mode"] == AttentionEvidenceMode.DIRECT
         ):
             carry.append(item)
 
@@ -144,6 +132,8 @@ def select_attention(
         for anchors, item, mentioned in matches
         if not mentioned or not any(anchors < other for other, _, _ in matches)
     ]
-    if not selected and (weak or carry):
-        selected = [dict((weak or carry)[0], status=background)]
+    if not selected and weak:
+        selected = [dict(weak[0], status=background)]
+    elif not selected and len(carry) == 1:
+        selected = [dict(carry[0], status=background)]
     return (constraints + selected)[:12]

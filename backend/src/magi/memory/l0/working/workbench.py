@@ -710,7 +710,6 @@ class L0WorkbenchMixin:
         if query.strip() and cues is None:
             # Items arriving after an empty preflight must not bypass selection.
             return L0PromptWorkbenchProjection(session=session)
-        metadata = (session or {}).get("metadata") or {}
         items = workbench["attention_items"]
         use = current_use()
         if use:
@@ -719,10 +718,7 @@ class L0WorkbenchMixin:
             items = [item for item in items if belongs_to_persona(item, use.persona_id)]
         return L0PromptWorkbenchProjection(
             session=session,
-            attention_items=select_attention(
-                items, query=cues,
-                last_processed_turn_id=metadata.get("last_processed_turn_id"),
-            ),
+            attention_items=select_attention(items, query=cues),
         )
 
     async def _expire_attention_items(self, session_id: str) -> None:

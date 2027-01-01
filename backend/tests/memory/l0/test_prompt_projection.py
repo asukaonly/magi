@@ -99,7 +99,7 @@ async def test_fixed_history_full_dynamic_and_history_only(store):
 
 
 @pytest.mark.parametrize(
-    "question", ["然后呢？", "它呢？", "What about it?", "其实我也没有想象中那么开心。"]
+    "question", ["然后呢？", "它呢？", "What about it?", "Pour la suite ?", "其实我也没有想象中那么开心。"]
 )
 async def test_anaphora_respects_accepted_updates_and_recent_reply_cooldown(store, question):
     focus = "用户正准备修好旧相机"
@@ -110,10 +110,10 @@ async def test_anaphora_respects_accepted_updates_and_recent_reply_cooldown(stor
         _add("1", focus, AttentionKind.FOCUS),
         _add("old", "用户专程去船厂参加活动", salience=0.96),
     )
-    assert await _visible(store, question) == [(focus, "background")]
-    # The latest user exchange is visible before asynchronous analysis catches up.
+    # A checkpoint or a matching word in an unprocessed turn is not a source link.
+    assert await _visible(store, question) == []
     one = AttentionExchange("2", "相机刚到。", "你想拆开看看吗？")
-    assert await _visible(store, question, one) == [(focus, "background")]
+    assert await _visible(store, question, one) == []
     await _apply(
         store,
         1,
@@ -124,10 +124,13 @@ async def test_anaphora_respects_accepted_updates_and_recent_reply_cooldown(stor
             source_turn_ids=("2",),
         ),
     )
+    assert await _visible(store, question, one) == [(focus, "background")]
     prior = AttentionExchange("1", "快递到了。", "旧相机也在里面吗？")
     assert await _visible(store, question, one, prior) == []
     assert await _visible(store, "相机的镜头怎么清理？", one, prior) == [(focus, "active")]
-    assert await _visible(store, "邻居一早又开始装修了。", one) == []
+    # Topic changes must not promote the previous turn to active evidence.
+    assert await _visible(store, "邻居一早又开始装修了。", one) == [(focus, "background")]
+    assert await _visible(store, "邻居一早又开始装修了。", prior) == []
     await _apply(
         store,
         2,
@@ -151,6 +154,21 @@ async def test_anaphora_respects_accepted_updates_and_recent_reply_cooldown(stor
         ),
     )
     assert await _visible(store, "相机的镜头怎么清理？") == []
+
+
+async def test_implicit_context_cannot_guess_between_topics_or_use_an_inference(store):
+    await _apply(
+        store, 0, "1", _add("1", "Camera repair in Portland", AttentionKind.FOCUS),
+        _add("1", "Shipyard visit on Friday", AttentionKind.SITUATION),
+    )
+    prior = AttentionExchange("1", "Done with both.", "Sounds good.")
+    assert await _visible(store, "What about it?", prior) == []
+    assert await _visible(store, "The shipyard?", prior) == [("Shipyard visit on Friday", "active")]
+    await _apply(
+        store, 1, "2", _add("2", "Maybe a bicycle rental", AttentionKind.FOCUS,
+                            evidence_mode=AttentionEvidenceMode.INFERRED, confidence=0.9),
+    )
+    assert await _visible(store, "What about it?", AttentionExchange("2", "Possibly.", "OK.")) == []
 
 
 async def test_constraints_trust_and_exact_linked_keys_survive_reranking(store):
