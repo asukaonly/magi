@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from ...media.source_presentation import source_photo
 from ...memory.evidence.recall import CONVERSATION_SOURCES
-from ...memory.l2.pipeline.history_markdown import (
+from ...memory.authorship import (
     HISTORY_DOCUMENT_EVENT_TYPE,
     HistoryDocumentSpanKind,
     classify_history_document_spans,

@@ -10,7 +10,7 @@ from typing import Any
 from aiosqlite import Connection
 
 from ...core.sqlite import sqlite_connection_async
-from ..l2.pipeline.history_markdown import (
+from ..authorship import (
     HistoryDocumentSpanKind,
     classify_history_document_spans,
 )

@@ -52,7 +52,7 @@ from .extraction_contracts import (
     _empty_phase1_result_payload,
     _structured_only_result,
 )
-from .history_markdown import HISTORY_DOCUMENT_EVENT_TYPE
+from ...authorship import HISTORY_DOCUMENT_EVENT_TYPE
 
 logger = get_logger("magi.memory.l2.pipeline")
 

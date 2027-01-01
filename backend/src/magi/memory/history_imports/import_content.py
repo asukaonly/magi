@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import time
 import unicodedata
 from collections import Counter
@@ -183,11 +182,6 @@ def _platform_participant_id(
     return f"hip_{digest[:32]}"
 
 
-def _is_meaningful_imported_message(content: str) -> bool:
-    normalized = re.sub(r"\s+", " ", content).strip()
-    return len(normalized) >= 2 and bool(re.search(r"[A-Za-z0-9\u4e00-\u9fff]{2,}", normalized))
-
-
 def _unique_source_names(
     files: list[tuple[Path, str]],
 ) -> list[tuple[Path, str]]:
@@ -340,6 +334,7 @@ def _build_records(
                         missing_timestamp_anchor if missing_timestamp_anchor is not None else now
                     ),
                 )
+            content = str(item["content"])
             records.append(
                 HistoryImportRecord(
                     job_record_id=f"hijr_{job_record_digest[:32]}",
@@ -361,12 +356,12 @@ def _build_records(
                         if item.get("parent_message_key") is not None
                         else None
                     ),
-                    content=str(item["content"]),
+                    content=content,
                     event_at=float(event_at),
                     timestamp_confidence=str(item["timestamp_confidence"]),
                     timestamp_anchor_source=str(item["timestamp_anchor_source"]),
                     calendar_timezone_id=str(item["calendar_timezone_id"]),
-                    meaningful=bool(item["meaningful"]),
+                    meaningful=bool(content.strip()),
                     event_id=f"hi_{event_digest[:32]}",
                     created_at=now,
                     updated_at=now,

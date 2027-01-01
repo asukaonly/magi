@@ -10,7 +10,7 @@ from magi.memory.l2.pipeline.entity_grounding import (
     evidence_script_names,
     normalize_phase1_entity_contract,
 )
-from magi.memory.l2.pipeline.history_markdown import HISTORY_DOCUMENT_EVENT_TYPE
+from magi.memory.authorship import HISTORY_DOCUMENT_EVENT_TYPE
 
 
 def _spans(content: str, *, event_type: str = "", source: str = "") -> ClaimSpanIndex:

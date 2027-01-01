@@ -19,7 +19,6 @@ from ...plugins.history_importers import HistoryImporterRegistry, RegisteredHist
 from ...utils.calendar_timezone import local_calendar_timezone_id
 from .import_content import (
     _build_records,
-    _is_meaningful_imported_message,
     _parse_markdown_selection,
     _platform_import_fingerprint,
     _platform_participant_id,
@@ -328,7 +327,6 @@ class HistoryImportPreviews:
                                 else "source_order"
                             ),
                             "calendar_timezone_id": timezone_id,
-                            "meaningful": _is_meaningful_imported_message(record.content),
                             "source_order": record.source_order,
                         }
                         for record in source.records

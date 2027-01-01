@@ -54,7 +54,16 @@ Markdown syntax or prose. Its complete-selection fingerprint includes a parser
 policy version so previews made under an older structural interpretation are not
 silently reused. Chat-shaped text remains content inside the document; quoted or
 attributed spans still pass through the document authorship gate below rather
-than inheriting user authority.
+than inheriting user authority. The parser retains first-line indentation,
+including immediately after frontmatter, so an indented code sample stays code.
+
+For both documents and platform archives, the preview and quick-import counts
+(`meaningful`) measure nonblank text. Language, length and acknowledgement words
+do not decide whether writing matters. The opening reads only confirmed, visible
+and shareable user events and uses the same structural authorship spans as L2.
+It selects a contiguous passage of complete author lines within the excerpt
+budget. Excluded spans cannot join two fragments into a new statement. The
+model decides which, if any, of the supplied details warrant a greeting.
 
 An unconfirmed Markdown preview may be extended transactionally. Existing job
 memberships and per-source inclusion choices remain authoritative, newly added

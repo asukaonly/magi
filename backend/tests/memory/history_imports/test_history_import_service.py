@@ -2058,6 +2058,46 @@ async def test_source_preview_returns_bounded_content_for_one_file(
 
 
 @pytest.mark.asyncio
+async def test_opening_uses_whole_author_lines_from_imported_l1(tmp_path: Path) -> None:
+    memory = _build_real_memory(tmp_path)
+    await memory.initialize()
+    service = HistoryImportService(
+        store=HistoryImportStore(db_path=str(tmp_path / "memory.db")),
+        memory=memory,
+    )
+    try:
+        documents = (
+            "Я выращиваю орхидеи.\n\n> I love ice skating.",
+            "嗯",
+            "assistant: I love hiking.",
+            "---\ndate: 2026-07-20\n---\n\n    I love repairing cars.",
+            "```\nI love steam engines.\n```",
+            "I `do not` like pears.",
+            "I will visit " + "A" * 320 + " unless it rains.",
+            "> I love gardening.",
+        )
+        paths = []
+        for index, text in enumerate(documents):
+            path = tmp_path / f"{index}.md"
+            path.write_text(text, encoding="utf-8")
+            paths.append(str(path))
+        preview = await service.preview_markdown_paths(paths)
+        assert preview.meaningful_records == len(documents)
+        await service.confirm(
+            job_id=preview.job_id,
+            confirm_personal_writing=True,
+            included_source_ids=preview.included_source_ids,
+        )
+        await _wait_for_completed_job(service, preview.job_id)
+
+        snippet = await service.get_first_contact_snippet(is_local_provider=True)
+        assert snippet and sorted(snippet.splitlines()) == ["- Я выращиваю орхидеи.", "- 嗯"]
+    finally:
+        await service.stop()
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_first_contact_snippet_uses_only_confirmed_user_writing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

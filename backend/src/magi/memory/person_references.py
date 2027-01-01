@@ -12,7 +12,7 @@ from .archives.models import ArchivedL1Evidence
 from .context_scope.identity import alias_is_mentioned, alias_occurrences, normalize_alias
 from .evidence.policy import FACT_CANDIDATE_SCOPES, is_user_fact_candidate
 from .hybrid_retrieval.models import RetrievalQuery
-from .l2.pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
+from .authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .l2.pipeline.text_matching import find_canonical_occurrence
 from .privacy_filter import (
     is_active_chat_llm_local,

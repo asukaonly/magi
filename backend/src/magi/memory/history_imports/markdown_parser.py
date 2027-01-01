@@ -22,21 +22,6 @@ _FRONTMATTER_FIELD_RE = re.compile(
     r"^\s*(?P<key>date|created|created_at|createdat|timestamp)\s*:\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
-_LOW_SIGNAL_RE = re.compile(r"^[\W_]+$", re.UNICODE)
-_LOW_SIGNAL_TEXT = {
-    "ok",
-    "okay",
-    "嗯",
-    "哦",
-    "啊",
-    "哈哈",
-    "哈哈哈",
-    "好的",
-    "收到",
-    "行",
-    "可以",
-    "谢谢",
-}
 
 
 def parse_markdown_path(path: Path) -> ParsedHistorySource:
@@ -77,8 +62,8 @@ def parse_markdown(
         raise ValueError("history_import_timezone_invalid")
     local_timezone = ZoneInfo(normalized_timezone_id)
     frontmatter, body = _extract_frontmatter(str(text or ""))
-    clean_text = body.strip()
-    if not clean_text:
+    clean_text = body.strip("\r\n")
+    if not clean_text.strip():
         raise ValueError("markdown_empty")
     document_timestamp, document_timestamp_confidence = _document_timestamp(
         source_name=source_name,
@@ -105,7 +90,6 @@ def parse_markdown(
                 "timestamp_confidence": document_timestamp_confidence,
                 "timestamp_anchor_source": _timestamp_anchor_source(document_timestamp_confidence),
                 "calendar_timezone_id": normalized_timezone_id,
-                "meaningful": is_meaningful_content(clean_text),
             }
         ],
         warnings=warnings,
@@ -215,20 +199,8 @@ def _session_key(source_name: str) -> str:
     return normalized or "markdown"
 
 
-def is_meaningful_content(content: str) -> bool:
-    """Return whether one imported document carries more than acknowledgement noise."""
-
-    normalized = re.sub(r"\s+", " ", str(content or "")).strip()
-    if len(normalized) < 2 or _LOW_SIGNAL_RE.fullmatch(normalized):
-        return False
-    if normalized.casefold() in _LOW_SIGNAL_TEXT:
-        return False
-    return bool(re.search(r"[A-Za-z0-9\u4e00-\u9fff]{2,}", normalized))
-
-
 __all__ = [
     "DOCUMENT_AUTHOR",
-    "is_meaningful_content",
     "parse_markdown",
     "parse_markdown_path",
 ]

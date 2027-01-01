@@ -1,12 +1,10 @@
-"""Deterministic authorship spans for imported Markdown documents."""
+"""Source-authorship spans shared by memory, imports and timeline readers."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from enum import Enum
-
-from .text_matching import find_canonical_occurrence
 
 HISTORY_DOCUMENT_EVENT_TYPE = "history_import.document"
 
@@ -75,24 +73,6 @@ class _InlineDelimiter:
     kind: str
     closer: str = ""
     fence_length: int = 0
-
-
-def find_history_document_author_occurrence(
-    content: str,
-    evidence_text: str,
-) -> tuple[int, int] | None:
-    """Return the first canonical evidence occurrence in ordinary author prose."""
-
-    source = str(content or "")
-    for span in classify_history_document_spans(source):
-        if span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE:
-            continue
-        occurrence = find_canonical_occurrence(
-            source[span.start : span.end], evidence_text, base_offset=span.start
-        )
-        if occurrence is not None:
-            return occurrence
-    return None
 
 
 def classify_history_document_spans(content: str) -> tuple[HistoryDocumentSpan, ...]:
@@ -596,5 +576,4 @@ __all__ = [
     "HistoryDocumentSpan",
     "HistoryDocumentSpanKind",
     "classify_history_document_spans",
-    "find_history_document_author_occurrence",
 ]

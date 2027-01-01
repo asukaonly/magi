@@ -57,7 +57,7 @@ MAX_CONCURRENT_IMPORTER_PARSERS = 2
 
 HISTORY_IMPORT_SOURCE = "history_import"
 
-MARKDOWN_IMPORT_POLICY_VERSION = b"personal-writing-v1"
+MARKDOWN_IMPORT_POLICY_VERSION = b"personal-writing-v2"
 
 
 def import_message_key(

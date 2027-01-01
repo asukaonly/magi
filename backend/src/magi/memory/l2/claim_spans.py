@@ -15,7 +15,7 @@ from ..reply_feedback import feedback_scope
 from ..use_context import native_chat
 from .batch_models import L2BatchEvent, L2EventWindow
 from .document_policy import is_personal_document
-from .pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
+from ..authorship import HistoryDocumentSpanKind, classify_history_document_spans
 
 # Keep corrections, comparisons and negation together, including comma clauses.
 _BOUNDARY = re.compile(r"""(?:[。！？；]+[”’」』】）)]*|[.!?;]+[”’"')]*(?=\s|$)|\r?\n+)""")

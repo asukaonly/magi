@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from functools import partial
@@ -13,6 +12,7 @@ from typing import Any
 from ...core.logger import get_logger
 from ...core.operation_barrier import AsyncOperationBarrier
 from ...plugins.history_importers import HistoryImporterRegistry, RegisteredHistoryImporter
+from ..authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from ..event_contracts import AuthorType
 from ..privacy_filter import should_exclude_event_from_llm
 from .import_content import (
@@ -46,6 +46,27 @@ from .store import HistoryImportStore
 
 logger = get_logger(__name__)
 RECENT_IMPORT_PREVIEW_LIMIT = 3
+
+
+def _first_contact_excerpt(content: str) -> str | None:
+    """Use one contiguous passage of complete authored lines for an opening."""
+    for span in classify_history_document_spans(content):
+        if span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE:
+            continue
+        text = content[span.start:span.end]
+        if span.start and content[span.start - 1] != "\n":
+            text = text.partition("\n")[2]
+        if span.end < len(content) and not text.endswith("\n"):
+            text = text.rpartition("\n")[0]
+        passage = ""
+        for line in text.splitlines():
+            candidate = " ".join((passage, " ".join(line.split()))).strip()
+            if len(candidate) > 320:
+                break
+            passage = candidate
+        if passage:
+            return passage.replace("<", "‹").replace(">", "›")
+    return None
 
 
 class HistoryImportService:
@@ -362,8 +383,10 @@ class HistoryImportService:
                     continue
                 if should_exclude_event_from_llm(event, is_local_provider=is_local_provider):
                     continue
-                compact = re.sub(r"\s+", " ", event["content"]).strip().replace("<", "‹").replace(">", "›")
-                line = f"- {compact[:320]}"
+                excerpt = await asyncio.to_thread(_first_contact_excerpt, event["content"])
+                if not excerpt:
+                    continue
+                line = f"- {excerpt}"
                 if source_id in seen_sources:
                     additional.append(line)
                     continue

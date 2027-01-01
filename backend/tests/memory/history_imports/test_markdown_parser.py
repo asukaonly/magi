@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from magi.memory.history_imports.import_content import _build_records
 from magi.memory.history_imports.markdown_parser import (
     DOCUMENT_AUTHOR,
     parse_markdown,
@@ -85,3 +86,26 @@ def test_document_dates_resolve_local_midnight_with_explicit_precedence(
     assert record["calendar_timezone_id"] == zone
     assert record["content"] == body
     assert parsed.warnings == ["document_author_confirmation_required"]
+
+
+@pytest.mark.parametrize("identity", [None, ("local", "plugin", "archive", "1")])
+def test_nonempty_import_counts_ignore_language_and_message_length(identity):
+    documents = [
+        parse_markdown(
+            source_name=f"{index}.md",
+            text=text,
+            file_mtime=1900000000,
+            calendar_timezone_id=_TEST_TIMEZONE_ID,
+        )
+        for index, text in enumerate(("Я люблю сад.", "한글", "嗯", "OK", "谢谢", "🎸"))
+    ]
+    records = _build_records(
+        job_id="job",
+        file_fingerprints={doc.source_name: doc.source_name for doc in documents},
+        parsed_files=documents,
+        now=1900000000,
+        importer_identity=identity,
+    )
+
+    assert len(records) == len(documents)
+    assert all(record.meaningful for record in records)
