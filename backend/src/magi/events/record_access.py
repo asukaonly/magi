@@ -72,8 +72,3 @@ _CHAT_ONLY = re.compile(
 def restricts_to_chat(text: str) -> bool:
     """Identify an owner instruction to use native conversation records only."""
     return bool(_CHAT_ONLY.search(instruction_text(text)))
-
-
-def question_text(text: str) -> str:
-    """Keep read restrictions separate from the question within their scope."""
-    return _CHAT_ONLY.sub("", instruction_text(text)).strip(" \t,:：，。.!！")

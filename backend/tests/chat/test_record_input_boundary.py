@@ -17,7 +17,7 @@ from agent.test_chat_postprocess_service import (
     chat_store as chat_store, runtime_trace_store as runtime_trace_store,
     trace_event_bus as trace_event_bus,
 )
-from chat.test_required_memory_lookup import QUESTION, _guided, chat_runtime as chat_runtime
+from chat.test_required_memory_lookup import QUESTION, _guided, chat_runtime as chat_runtime, select_memory_query
 from magi.agent.task_agents.common import CapabilitySelection, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
@@ -84,7 +84,10 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
         return _guided()
 
     retrieve.side_effect = lookup
-    host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
+    if question == QUESTION:
+        host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
+    else:
+        select_memory_query(host, question, "青鹭码头")
     handler = AgentRunHandler(SimpleNamespace(
         model_context_port_factory=None, run_plan_store=plans, notify_control_ready=AsyncMock(), background_launch_service=None,
         session_run_coordinator=sessions, function_calling_orchestrator=host,
@@ -103,7 +106,7 @@ async def test_withdrawal_releases_the_new_turn_and_never_publishes_the_old_answ
         else:
             assert result.execution_outcome["status"] == "cancelled"
             assert not result.message_payload and not result.response_text
-            host._call_llm_with_tools.assert_not_awaited()
+            assert host._call_llm_with_tools.await_count == int(question != QUESTION and moment == "during")
         assert not (await post.handle(context, result)).emitted
     await trace_event_bus.drain()
     assert retrieve.await_count == int(moment != "before")
@@ -150,7 +153,10 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
         return _guided()
 
     retrieve.side_effect = rotate
-    host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
+    if question == QUESTION:
+        host._call_llm_with_tools.return_value = {"content": "青鹭码头"}
+    else:
+        select_memory_query(host, question, "青鹭码头")
     handler = AgentRunHandler(SimpleNamespace(
         model_context_port_factory=None, run_plan_store=SimpleNamespace(current_run_plan=lambda *args, **kwargs: None),
         notify_control_ready=AsyncMock(), background_launch_service=None, session_run_coordinator=sessions, function_calling_orchestrator=host,
@@ -163,7 +169,7 @@ async def test_redelivery_during_recall_revokes_the_old_decision(
     with bind_use(await turn_memory_use(context, None)):
         result = await handler.execute(request)
     retrieve.assert_awaited_once()
-    host._call_llm_with_tools.assert_not_awaited()
+    assert host._call_llm_with_tools.await_count == int(question != QUESTION)
     assert result.execution_outcome["status"] == "cancelled"
     assert not result.message_payload and not result.response_text
     assert (await chat_store.get_user_turn_delivery(turn_id="turn")).delivery_state == "ready"

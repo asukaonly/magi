@@ -715,36 +715,20 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   one clarification, while unsupported answers remain unconfirmed. Explicit
   original reads and scoped counts keep their own presentation rules.
   Feedback on a previous answer keeps its bounded scope.
-- when the owner explicitly asks to use their earlier words as input for
-  another task, the first read can also verify that dependency. Without a
-  separately selected source, this operation is confined to native chat.
-  It continues the original task and cannot authorize a subsequent action.
+- the model decides whether to read a record for a personal question, existing
+  plan or a task that depends on an earlier exchange. Ordinary dialogue uses
+  the configured association policy. Associations can inform a question but
+  cannot certify a fact. A model request goes through the registered tool,
+  the current principal, source and audience restrictions, the permission
+  gateway and the same evidence review as an admitted read. A model without
+  tool support cannot initiate such a read. An owner command or structured
+  selection retains its separate admission path.
+- instructions to use the owner's earlier words as input to a task narrow
+  access to native chat unless the owner selected a separate source.
   A refusal takes effect before resolving source connections. A conditional
   hold on a downstream call when a value is unconfirmed does not, by itself,
   revoke an explicitly selected read. An explicit prohibition on lookup,
   record access or tool use still takes precedence.
-- a personal historical anchor and a requested detail can request an
-  `InitialRead` without a standalone answer. Quoted labels and surrounding
-  narrative do not disqualify a question. Quoted instructions are inert.
-  The decision to check a fact cannot open external records under `query_only`.
-  An owner search command or selected scope is required for that.
-  A question about plans the user already made can have a
-  historical anchor even when the planned activity is in the future. This
-  includes direct first-person questions about an existing day's schedule
-  without a past-tense verb. The host leaves date resolution to retrieval.
-  This does not create a calendar entry or a task. Explicit to-do-only requests
-  stay outside this record read. It changes neither the execution mode nor the tool catalog.
-  It excludes mixed work, explicit account restrictions, attachments, external
-  delivery, quoted commands, previous-answer feedback and opt-outs. The owner,
-  session and current text must agree. Incident reports take priority.
-  Style selection alone cannot revoke a read. The host skips unrelated implicit recall. On a fresh root chat
-  with the registered read-only capability exposed, the same read boundary
-  sends the original question and `memory_only` through ordinary permission
-  checks. The journal identifies the request as `personal_fact_check` and
-  omits the question from the request event. The paired call and result stay
-  in model context. The model generates the answer and can request further
-  evidence. A checkpoint does not initiate a second host read. These bounded
-  Chinese and English patterns cannot resolve every indirect question.
 - an owner refusal or new conversation-only restriction invalidates an active
   run at ingress. The coordinator requests cancellation before the next wait,
   cancels owned work, and reserves the entire incoming turn for fresh admission

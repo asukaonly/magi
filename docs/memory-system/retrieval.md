@@ -84,8 +84,8 @@ Eligibility is not a completed read. A timeout or denial is not an empty
 search. Only records delivered within the model's evidence window are
 available as references. Page counts never imply completeness.
 
-Under `query_only`, a question about a personal detail, even when it requires
-a first read, does not imply permission to use external sources. Only the
+Under `query_only`, asking about a personal detail does not grant
+permission to use external sources. Only the
 owner's explicit record search or structured selection can open the lookup
 scope. Automatic searches restrict the source and original before
 ranking. They skip live source discovery, coverage and provider fallback.
@@ -122,8 +122,8 @@ A verified record of another persona carries the archive_only attribution.
 A missing or hidden original cannot fall back to that label. With relationship
 memory disabled, a lookup conveys no claim of shared history.
 
-A standalone owner question about this persona's reply with an independent
-personal cue can initiate the existing first read before model generation.
+The model can request the original exchange when asked about this
+persona's earlier reply.
 That question alone grants no additional external lookup authority. A request
 for the persona's own reply narrows the search to native chat even when
 other material is available for different purposes. The tool may

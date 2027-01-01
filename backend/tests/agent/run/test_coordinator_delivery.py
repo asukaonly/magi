@@ -131,7 +131,7 @@ async def test_inherited_or_unresolved_destinations_disable_only_host_fact_check
     if unavailable:
         prefs.side_effect = ValueError("Invalid delivery preferences")
     dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs)
-    context = _owner_turn()
+    context = _owner_turn("Please check my records for my train seat.")
     decision = await _coordinator(dispatcher).admit_context(context)
     assert not decision.requires_memory_evidence and decision.allow_memory_lookup
     assert context.owner_recall_delivery_plan is None
@@ -140,7 +140,7 @@ async def test_inherited_or_unresolved_destinations_disable_only_host_fact_check
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("force_native", [False, True])
-@pytest.mark.parametrize("text", ["Where did I park yesterday?", "Please check my records for my train seat."])
+@pytest.mark.parametrize("text", ["查我的记录，我昨天停在哪里？", "Please check my records for my train seat."])
 async def test_host_fact_check_pins_native_plan_until_response_persistence(force_native: bool, text: str) -> None:
     external = {"delivery_targets": [_EXTERNAL.to_dict()]}
     prefs = AsyncMock(return_value=external if force_native else {})
@@ -290,7 +290,8 @@ async def test_scope_precedes_retrieval_and_binds_private_reply_to_single_plan()
     use = await owner.memory_use(context)
     with bind_use(use):
         assert use.permits_private("owner") and not use.explicit_lookup
-        assert (await owner.admit_context(context)).requires_memory_evidence
+        decision = await owner.admit_context(context)
+        assert decision.initial_read is None and decision.allow_memory_lookup
         assert await owner.pin_owner_delivery(context)
         assert context.owner_recall_delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
     prefs.assert_awaited_once()
@@ -306,7 +307,8 @@ async def test_own_reply_check_does_not_open_external_records():
     use = await owner.memory_use(context)
     with bind_use(use):
         assert not use.explicit_lookup
-        assert (await owner.admit_context(context)).requires_memory_evidence
+        decision = await owner.admit_context(context)
+        assert decision.initial_read is None and decision.allow_memory_lookup
         async with model_lookup("owner") as check:
             assert check.purpose == "chat" and not check.allows_external
 

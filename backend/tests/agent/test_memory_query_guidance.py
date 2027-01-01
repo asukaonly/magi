@@ -202,7 +202,7 @@ async def test_only_registered_guided_turns_request_a_written_reply(registered: 
     ("What did I name the paper I submitted last week?", False),
     ("My phone was stolen. Where did I put my watch?", True),
 ])
-async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit_memory(question, incident):
+async def test_model_decides_when_to_check_a_fact_and_incidents_keep_priority(question, incident):
     from magi.agent.task_agents.common import CapabilitySelection
     from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
 
@@ -215,8 +215,8 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
         capabilities=CapabilitySelection(tools=tools, reasoning="test"),
     ))
     assert admission.reported_incident is incident
-    assert admission.requires_memory_evidence is not incident
-    assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
+    assert not admission.requires_memory_evidence
+    assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is not incident
     assert request.capabilities.tools == tools
     assert "without a completed query" in request.system_prompt
 

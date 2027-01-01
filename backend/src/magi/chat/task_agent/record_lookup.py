@@ -8,7 +8,7 @@ from magi.agent.execution.initial_read import InitialRead
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.events.literals import mask_quoted, quoted_literal
-from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, question_text, restricts_to_chat
+from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, restricts_to_chat
 from magi.memory.evidence.recall import requests_prior_reply
 
 from .record_answer import render_record_answer
@@ -25,12 +25,6 @@ _COMMAND = re.compile(
     r"|^(?:(?:can|could|would) you\s+)?(?:please\s+)?"
     r"(?:look (?:up|through|in)|check|search(?: through)?|find in|go through)\s+"
     rf"{OWNER_RECORDS_EN}(?:\s+(?:for|about))?",
-    re.I,
-)
-_PRIOR = re.compile(
-    _ACTION_ZH + r"(?=我(?:上次|那次|以前|之前|当时|曾经|过去|记过|说过))"
-    r"|^(?:please\s+)?(?:check|look up|find|recall)\s+(?=(?:what|where|when|which|who) I\s+"
-    r"(?:last|previously|once|said|wrote|saved|recorded)\b)",
     re.I,
 )
 # Keep prose about commands separate from commands, and do not infer account scope.
@@ -162,51 +156,7 @@ def _command_read(text: str, match: re.Match[str] | None) -> InitialRead | None:
     return InitialRead(operand[:end].strip())
 
 
-# Require both a question about a detail and a personal historical anchor.
-# Topic words (e.g. "music") or a first-person pronoun alone are insufficient.
-_DETAIL = re.compile(
-    r"哪|谁|几|多少|多久|什么|何时|啥|要不要|有没有|是不是|吗[?？]?$"
-    r"|\b(?:who|whose|what|which|where|when|how (?:many|much|long|far|often)|did (?:i|we))\b", re.I,
-)
-_PERSONAL = re.compile(
-    r"(?:我(?:们)?|想起|记得|记不清|忘了)(?:在|是|还|刚刚?|当时)?"
-    r"(?:上(?:次|回|周|月)|之前|以前|昨天|前天|去年|那(?:次|天|晚|时)|曾经|最近|小时候|童年)"
-    r"|(?:上次|上周|那天|之前|昨天|以前|当时|最近|那回).{0,10}我"
-    r"|(?:我(?:们)?|之前|上次|那天|当时).{0,14}(?:看|听|读|刷|拍|说|买|去|写|订|约|做|改|用|放|存|提交|收藏|分享|提到|安排)(?:过|了|的)"
-    r"|我(?:们)?(?:的)?(?:日历|日程|相册|照片|日记|笔记|预约|记录|播放列表|提交记录)(?:上|中|里|的|有)"
-    r"|我(?:给|把|在).{1,22}的那(?:个|条|首|张|篇|段|款)"
-    r"|\b(?:did|had|was|were) (?:i|we)\b|\bcould (?:i|we) .{0,64}\b(?:before|after|last|yesterday)\b"
-    r"|\b(?:i|we) (?:[a-z]{3,}ed|had|took|saw|heard|set|put|kept|left|went|told|read|bought|made|sent|wrote|got|said)\b"
-    r"|\b(?:my|our) (?:last|previous|first|old|recent|saved|photos?|pictures?|notes?|calendar|"
-    r"records?|schedule|booking|appointment|commit|change|playlist|history|journal)\b"
-    r"|\b(?:was|were) (?:my|our)\b", re.I,
-)
 _PRIVATE_CREDENTIAL = re.compile(r"密码|验证码|密钥|口令|\b(?:password|passcode|secret)\b", re.I)
-_EXCLUDE = re.compile(
-    r"""如果|假设|假如|应该|合适|适合|建议|打算|如何|怎样|怎么(?:办|做|才能|能)|"""
-    r"为什么|什么是|什么(?:作用|用处|区别|影响|含义)|一般|通常|原理|举例|教我|做个|注意什么|有何|"
-    r"帮我(?:做|订|约|安排)|这句话|语法|词义|解释|推荐(?:几|一|个|些|一下|给我)|只(?:查|看|问|要|用)?待办|"
-    r"帮我改|请改|救命|紧急|崩溃|自杀|去死|刚才你|你刚才|仅用|(?<!要)不要|别用|"
-    r"\b(?:if|imagine|suppose|hypothetical|should|would|usually|generally|advice|recommend|"
-    r"why|explain|example|grammar|meaning|crisis|emergency|"
-    r"remind me|you just|who said|please (?:book|schedule|send)|how (?:do|can|could|should) i|only use|"
-    r"only (?:my )?(?:to-dos?|tasks?)|(?:to-dos?|tasks?) only)\b", re.I,
-)
-
-
-# An existing schedule need not have a past-tense verb. Match the whole
-# question so a request for ideas or a narrower source cannot share this path.
-_DAY_ZH = r"(?:今天|明天|后天|(?:这|下|本)?(?:周|星期)[一二三四五六日天]|(?:\d{1,2}月)?\d{1,2}[号日])"
-_EXISTING_PLAN = re.compile(
-    rf"(?:我(?:们)?{_DAY_ZH}|{_DAY_ZH}我(?:们)?)"
-    r"(?:有(?:什么|哪些|啥|没有)(?:安排|行程|日程|预约|计划)|有(?:安排|行程|预约)吗|"
-    r"的(?:安排|行程|日程|预约|计划)(?:是什么|有哪些))"
-    r"|(?:what (?:plans do (?:i|we) have|do (?:i|we) have (?:planned|scheduled)|are (?:my|our) plans)"
-    r"|do (?:i|we) have (?:any )?(?:plans|appointments)) (?:for |on )?"
-    r"(?:today|tomorrow|the day after tomorrow|(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)",
-    re.I,
-)
-
 
 # A requested input from an earlier exchange can be needed for a task even
 # when the message contains no question. This never grants external access.
@@ -220,7 +170,7 @@ _PRIOR_STATEMENT = re.compile(
 
 
 def requires_prior_statement(payload: UserMessagePayload) -> bool:
-    """Read an explicit dependency on the speaker's prior words within native chat."""
+    """Constrain use of the speaker's prior words to native chat."""
     return _standalone_owner(payload) and bool(_PRIOR_STATEMENT.match(payload.content.strip()))
 
 
@@ -229,17 +179,4 @@ def initial_record_read(payload: UserMessagePayload) -> InitialRead | None:
     if not _standalone_owner(payload):
         return None
     text = payload.content.strip()
-    if read := _command_read(text, _owner_search(text) or _PRIOR.match(text)):
-        return read
-    if _PRIOR_STATEMENT.match(text):
-        return InitialRead(payload.content)
-    question = question_text(text)
-    if _OUT_OF_SCOPE.search(question) or _COMPOUND.search(question) or _EXCLUDE.search(question):
-        return None
-    if (
-        (_DETAIL.search(question) and _PERSONAL.search(question))
-        or _EXISTING_PLAN.fullmatch(question.rstrip(_TRIM))
-        or requests_prior_reply(question, personal_anchor=True)
-    ):
-        return InitialRead(payload.content)
-    return None
+    return _command_read(text, _owner_search(text))
