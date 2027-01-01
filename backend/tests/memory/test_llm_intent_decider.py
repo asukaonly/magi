@@ -112,7 +112,6 @@ class TestLLMParsing:
                         "scope": "target",
                         "facet": "platform",
                         "raw_value": "B站",
-                        "resolved_entity_id": "software:bilibili",
                     }
                 ],
             },
@@ -124,7 +123,7 @@ class TestLLMParsing:
         assert result is not None
         assert isinstance(result.semantic_frame, L2SemanticFrame)
         assert result.semantic_frame.answer_kind == "creator"
-        assert result.semantic_frame.constraints[0].resolved_entity_id == "software:bilibili"
+        assert result.semantic_frame.constraints[0].raw_value == "B站"
 
     @pytest.mark.asyncio
     async def test_l2_semantic_frame_place(self, decider: LLMIntentDecider, mock_bridge):
@@ -141,7 +140,6 @@ class TestLLMParsing:
                         "scope": "target",
                         "facet": "located_in",
                         "raw_value": "杭州",
-                        "resolved_entity_id": "place:hangzhou",
                     },
                     {
                         "scope": "target",
@@ -159,7 +157,7 @@ class TestLLMParsing:
         frame = result.semantic_frame
         assert isinstance(frame, L2SemanticFrame)
         assert frame.answer_kind == "place"
-        assert frame.constraints[0].resolved_entity_id == "place:hangzhou"
+        assert [c.raw_value for c in frame.constraints] == ["杭州", "咖啡馆"]
 
     @pytest.mark.asyncio
     async def test_l2_semantic_frame_preserves_subject_roles(self, decider: LLMIntentDecider, mock_bridge):

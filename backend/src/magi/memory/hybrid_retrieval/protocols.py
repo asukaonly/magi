@@ -219,6 +219,10 @@ class L2StoreProtocol(Protocol):
 class EntityCatalogProtocol(Protocol):
     """Interface expected by :class:`L2Handler` for entity resolution."""
 
+    async def resolve_alias(
+        self, alias_text: str, *, entity_type: str | None = None,
+    ) -> dict[str, Any]: ...
+
     async def resolve_query_entities(
         self,
         query: str,

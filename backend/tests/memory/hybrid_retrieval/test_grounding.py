@@ -263,29 +263,22 @@ class TestBuildGroundingPlan:
             resolved_entities=[], user_id="u1",
         )
         locations = [(c.scope, c.value) for c in plan.object_constraints if c.field == "located_in"]
-        assert locations == ([(scope, "杭州")] if scope else [])
+        assert locations == ([(scope, "杭州" if scope == "interaction" else None)] if scope else [])
+        assert plan.fact_abstention_reason == ("unresolved_target" if scope == "target" else None)
 
-    def test_semantic_constraint_forwarded(self):
+    def test_platform_requires_host_resolved_target(self):
+        platform = SemanticConstraint(scope="target", facet="platform", raw_value="YouTube")
         conditions = L2Conditions(
             content_query="test",
             semantic_frame=L2SemanticFrame(
                 query_family="affinity",
                 subject_scope="self",
                 answer_kind="creator",
-                constraints=[
-                    SemanticConstraint(
-                        scope="target",
-                        facet="platform",
-                        raw_value="YouTube",
-                        resolved_entity_id="software:youtube",
-                    )
-                ],
+                constraints=[platform],
             ),
         )
         plan = build_grounding_plan(
-            conditions,
-            resolved_entities=[],
-            user_id="u1",
+            conditions, resolved_entities=[], resolved_targets={platform: "software:youtube"}, user_id="u1",
         )
         assert [
             (c.field, c.operator, c.value, c.scope)

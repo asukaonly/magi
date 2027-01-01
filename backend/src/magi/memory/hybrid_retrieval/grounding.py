@@ -14,7 +14,7 @@ from ..l2.predicate_catalog import (
     get_spec,
 )
 from .l2_semantic_utils import predicates_for_semantic_frame
-from .models import AssertionQuery, IntentDecision, L2Conditions, TemporalContext
+from .models import AssertionQuery, IntentDecision, L2Conditions, SemanticConstraint, TemporalContext
 
 
 def named_fact_subject(decision: IntentDecision, mode: str) -> str | None:
@@ -33,9 +33,9 @@ def named_fact_subject(decision: IntentDecision, mode: str) -> str | None:
     return None
 
 
-def mentions_fact_subject(text: str, subject: str) -> bool:
+def mentions_literal_name(text: str, surface: str) -> bool:
     """Look for a literal name without matching an ASCII name inside a longer word."""
-    name = " ".join(unicodedata.normalize("NFKC", subject).casefold().split())
+    name = " ".join(unicodedata.normalize("NFKC", surface).casefold().split())
     if not name or not any(c.isalnum() for c in name):
         return False
     body = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
@@ -60,7 +60,7 @@ def subject_event_ids(subject: str, events: list[dict[str, Any]], trace: dict[st
         text = str(event.get("content") or "")
         for start, end in by_event.get(key, ()):
             text = text[:start] + "\0" * (end - start) + text[end:]
-        if mentions_fact_subject(text, subject):
+        if mentions_literal_name(text, subject):
             supported.add(key)
     return sorted(supported)
 
@@ -167,6 +167,7 @@ def build_grounding_plan(
     conditions: L2Conditions,
     *,
     resolved_entities: list[dict[str, Any]],
+    resolved_targets: dict[SemanticConstraint, str] | None = None,
     user_id: str | None = None,
     time_range: Any | None = None,
 ) -> L2GroundingPlan:
@@ -194,7 +195,7 @@ def build_grounding_plan(
     plan.relation_direction = (
         declared_direction if declared_direction in {"outgoing", "incoming", "both"} else "both"
     )
-    _ground_object_constraints(plan, conditions, resolved_entities)
+    _ground_object_constraints(plan, conditions, resolved_entities, resolved_targets or {})
     plan.fact_abstention_reason = _unresolved_role_reason(plan, conditions, resolved_entities, user_id)
     plan.temporal_context = _build_temporal_context(conditions, time_range)
     plan.context_scope = dict(conditions.context_scope or {})
@@ -223,6 +224,8 @@ def _unresolved_role_reason(
         return "unresolved_subject"
     if frame is None:
         return None
+    if any(item.value is None for item in plan.object_constraints):
+        return "unresolved_target"
     for mentions, selected, reason in (
         (frame.subject_mentions if frame.subject_scope != "self" else [], plan.subject_entity_ids, "unresolved_subject"),
         (frame.object_mentions, plan.object_entity_ids, "unresolved_object"),
@@ -497,15 +500,17 @@ def _ground_object_constraints(
     plan: L2GroundingPlan,
     conditions: L2Conditions,
     resolved_entities: list[dict[str, Any]],
+    resolved_targets: dict[SemanticConstraint, str],
 ) -> None:
     semantic_frame = conditions.semantic_frame
     if semantic_frame:
         for constraint in semantic_frame.constraints:
+            is_target = constraint.target_entity_type is not None
             plan.object_constraints.append(GroundedConstraint(
                 field=constraint.facet,
                 operator="eq",
-                value=constraint.resolved_entity_id or constraint.raw_value,
-                confidence=0.9 if constraint.resolved_entity_id else 0.6,
+                value=resolved_targets.get(constraint) if is_target else constraint.raw_value,
+                confidence=0.9 if is_target else 0.6,
                 scope=constraint.scope,
             ))
 

@@ -101,7 +101,7 @@ async def _filter_target_topology_constraints(
     limit: int,
 ) -> list[dict[str, Any]]:
     """Enforce target containment on candidates from every retrieval channel."""
-    links = {"platform": "ON_PLATFORM", "located_in": "LOCATED_IN", "location": "LOCATED_IN"}
+    links = {"platform": "ON_PLATFORM", "located_in": "LOCATED_IN"}
     for constraint in plan.object_constraints:
         predicate = links.get(constraint.field)
         if predicate is None or constraint.scope != "target" or not edges:
@@ -344,7 +344,7 @@ async def _topology_place(
     """Place: LOCATED_IN pre-filter → user→{candidate places} recall."""
     location_constraint = None
     for constraint in plan.object_constraints:
-        if constraint.field in ("located_in", "location"):
+        if constraint.field == "located_in" and constraint.scope == "target":
             location_constraint = constraint.value
             break
     if not location_constraint:

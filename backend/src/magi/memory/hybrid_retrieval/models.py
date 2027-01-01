@@ -222,14 +222,20 @@ class L2Conditions:
     limit: int = 20
 
 
-@dataclass
+@dataclass(frozen=True)
 class SemanticConstraint:
     """Structured query constraint for L2 semantic planning."""
 
     scope: Literal["target", "interaction"]
     facet: Literal["platform", "located_in", "category"]
     raw_value: str
-    resolved_entity_id: Optional[str] = None
+
+    @property
+    def target_entity_type(self) -> str | None:
+        """Only target containment needs a graph endpoint."""
+        if self.scope == "target":
+            return {"platform": "software", "located_in": "place"}.get(self.facet)
+        return None
 
 
 @dataclass

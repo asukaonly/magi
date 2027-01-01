@@ -4,8 +4,28 @@ from __future__ import annotations
 
 from typing import Any
 
-from .models import L2Conditions
+from .grounding import mentions_literal_name
+from .models import L2Conditions, SemanticConstraint
 from .protocols import EntityCatalogProtocol
+
+
+async def resolve_graph_targets(
+    conditions: L2Conditions, catalog: EntityCatalogProtocol | None,
+) -> dict[SemanticConstraint, str]:
+    """Resolve verbatim containment names separately from subjects and answer candidates."""
+    frame = conditions.semantic_frame
+    if catalog is None or frame is None:
+        return {}
+    targets: dict[SemanticConstraint, str] = {}
+    query = conditions.original_query or conditions.content_query
+    for constraint in frame.constraints:
+        entity_type = constraint.target_entity_type
+        if not entity_type or not mentions_literal_name(query, constraint.raw_value):
+            continue
+        result = await catalog.resolve_alias(constraint.raw_value, entity_type=entity_type)
+        if result["decision"] == "match":
+            targets[constraint] = result["entity_id"]
+    return targets
 
 
 async def resolve_entities(

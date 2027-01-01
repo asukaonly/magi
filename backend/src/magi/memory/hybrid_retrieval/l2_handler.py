@@ -13,7 +13,7 @@ from .governed_l2_recall import (
     GovernedL2RecallView,
     governed_temporal_bounds,
 )
-from .l2_entity_resolution import resolve_entities
+from .l2_entity_resolution import resolve_entities, resolve_graph_targets
 from .l2_fusion import fuse_l2_candidates, project_candidates
 from .l2_intent import enrich_l2_conditions
 from .l2_knowledge_retriever import retrieve_knowledge
@@ -138,6 +138,7 @@ class L2Handler:
         return build_grounding_plan(
             conditions,
             resolved_entities=resolved_entities,
+            resolved_targets=await resolve_graph_targets(conditions, self._entity_catalog),
             user_id=user_id,
             time_range=time_range,
         )

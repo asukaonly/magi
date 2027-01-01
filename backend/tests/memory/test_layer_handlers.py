@@ -658,7 +658,10 @@ class TestL2Handler:
             person_edge = await _persist_edge(store, "user:u1", "FOLLOWS", person)
             await _persist_edge(store, target_a, "PRESENCE_OF", person)
             expected_pairs.add((person_edge, person))
-        requested_container = container_a if matching_container else "missing:container"
+        container_type = container_a.partition(":")[0]
+        requested_container = container_a if matching_container else f"{container_type}:unlinked"
+        name = "B站" if facet == "platform" else "杭州"
+        await catalog.upsert_entity(entity_id=requested_container, entity_type=container_type, canonical_name=name)
         vector_rows = await store.get_relationships(subject_id="user:u1", predicates=[predicate])
         embedding_service = AsyncMock()
         embedding_service.embed_text.return_value = SimpleNamespace(vector=[0.1] * 8)
@@ -675,13 +678,12 @@ class TestL2Handler:
                 SemanticConstraint(
                     scope="target",
                     facet=facet,
-                    raw_value=requested_container,
-                    resolved_entity_id=requested_container,
+                    raw_value=name,
                 )
             ],
         )
         conditions = L2Conditions(
-            content_query="Which matching targets do I prefer?",
+            content_query=f"Which matching targets in {name} do I prefer?",
             subject_hint="self",
             predicate_family="preference",
             include_tom_snapshot=False,
@@ -707,6 +709,39 @@ class TestL2Handler:
             embedding_service.embed_text.assert_awaited_once()
         else:
             search.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_platform_uses_only_a_unique_literal_alias_from_the_original_request(self, real_l2):
+        from magi.memory.hybrid_retrieval.l2_intent import _parse_semantic_frame
+
+        store, catalog = real_l2
+        handler = L2Handler(store, entity_catalog=catalog)
+        for site in ("first", "second"):
+            await catalog.upsert_entity(entity_id=f"software:{site}", entity_type="software", canonical_name=site)
+            await catalog.add_alias(entity_id=f"software:{site}", alias_text="Shared")
+            await _persist_edge(store, "user:u1", "FOLLOWS", f"presence:{site}")
+            await _persist_edge(store, f"presence:{site}", "ON_PLATFORM", f"software:{site}")
+        await catalog.add_alias(entity_id="software:first", alias_text="Video")
+
+        for surface in ("Video", "Shared", "Videographer", "second", "", None, 1):
+            frame = _parse_semantic_frame({
+                "query_family": "affinity", "subject_scope": "self", "answer_kind": "creator",
+                "constraints": [{
+                    "scope": "target", "facet": "platform", "raw_value": surface,
+                    "resolved_entity_id": "software:second",
+                }],
+            })
+            conditions = L2Conditions(
+                content_query="Followed on second",
+                original_query="Who do I follow on Video, Shared or Videographer?",
+                semantic_frame=frame,
+            )
+            results = await handler.execute(conditions, user_id="u1")
+            matched = surface == "Video"
+            assert [row["object_id"] for row in results["relationships"]] == (["presence:first"] if matched else [])
+            assert results["trace"]["grounding_plan"]["fact_abstention_reason"] == (
+                None if matched else "unresolved_target"
+            )
 
     @pytest.mark.asyncio
     async def test_topic_affinity_queries_topic_relationships(self):

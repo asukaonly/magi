@@ -371,9 +371,12 @@ The semantic frame is the authoritative L2 role contract. Only explicit `object_
 An explicit affinity semantic-frame answer kind constrains relationship object types;
 multiple admitted types are alternatives (for example, creator results may be
 presences or people). Inferred answer kinds do not turn generic preferences into
-a type restriction. Target-scoped platform and location constraints are checked against graph
-containment after channel merging, so vector or structured results cannot bypass
-the topology constraint. Platform checks may follow a person's `PRESENCE_OF`
+a type restriction. For a target-scoped platform or location, the planner supplies a literal name.
+The host checks this name against the original question and resolves one catalog
+identity of the required type (software or place). A supplied internal ID has no
+authority. Missing, changed or ambiguous names stop the fact channels with
+`unresolved_target`. After merging the channels the host checks graph containment
+for every candidate. An interaction location never restricts the target's location. Platform checks may follow a person's `PRESENCE_OF`
 links to verify an `ON_PLATFORM` relation. Unproven targets are excluded.
 
 The classifier interprets the operation, domain, freshness, time and query
@@ -457,7 +460,8 @@ Scoring model: positive and negative evidence aggregate separately; direct evide
 - `target` — Modifies the answer object itself (e.g. "UP hosts on Bilibili", "cafes in Hangzhou")
 - `interaction` — Modifies the interaction context (e.g. "places I frequent when in Hangzhou", "who I watch when using Bilibili")
 
-Controlled facets: `platform`, `located_in`, `category`. Parsed constraints are either entity-backed (resolvable to graph entities) or facet-backed (carried in `entity_facets` sidecar).
+The controlled facets are `platform`, `located_in` and `category`. Category
+text provides context for relevance review. It cannot establish a graph endpoint.
 
 **Execution**. `L2Handler` resolves the typed semantic frame and entity roles
 into one `L2GroundingPlan`. Location constraints keep their supplied scope.

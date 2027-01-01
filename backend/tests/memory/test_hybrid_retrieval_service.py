@@ -1056,7 +1056,6 @@ class TestServiceLayerRouting:
                     scope="interaction",
                     facet="located_in",
                     raw_value="杭州",
-                    resolved_entity_id="place:hangzhou",
                 ),
                 SemanticConstraint(
                     scope="target",
@@ -1145,7 +1144,6 @@ class TestServiceLayerRouting:
                     scope="interaction",
                     facet="platform",
                     raw_value="B站",
-                    resolved_entity_id="software:bilibili",
                 )
             ],
         )

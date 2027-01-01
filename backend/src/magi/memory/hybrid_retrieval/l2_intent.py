@@ -83,11 +83,11 @@ def _parse_semantic_frame(raw: dict | None) -> L2SemanticFrame | None:
             facet = item.get("facet", "")
             if scope not in _VALID_CONSTRAINT_SCOPES or facet not in _VALID_CONSTRAINT_FACETS:
                 continue
+            value = item.get("raw_value")
             constraints.append(SemanticConstraint(
                 scope=scope,
                 facet=facet,
-                raw_value=item.get("raw_value", ""),
-                resolved_entity_id=item.get("resolved_entity_id"),
+                raw_value=value.strip() if isinstance(value, str) else "",
             ))
         subject_scope = _validated(raw.get("subject_scope"), _VALID_SUBJECT_SCOPES, "none")
         subject_mode = _validated(raw.get("subject_mode"), _VALID_SUBJECT_MODES, "none")

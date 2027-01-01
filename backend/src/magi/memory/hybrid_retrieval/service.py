@@ -24,7 +24,7 @@ from .l1_handler import L1Handler
 from .l2_handler import L2Handler
 from .l3_handler import L3Handler
 from .l4_handler import L4Handler
-from .grounding import mentions_fact_subject, named_fact_subject, subject_event_ids
+from .grounding import mentions_literal_name, named_fact_subject, subject_event_ids
 from .evidence.session_bundles import EvidenceBundleMixin
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
 from .intent_time import parse_raw_time_range
@@ -476,7 +476,7 @@ class HybridRetrievalService(
                 page.trace["person_introduction_event_ids"] = [event["event_id"] for event in page.l1_events]
                 return page
         await govern_reported_claims(self._memory, payload, request)
-        subject = fact_subject if fact_subject and mentions_fact_subject(request.query, fact_subject) else None
+        subject = fact_subject if fact_subject and mentions_literal_name(request.query, fact_subject) else None
         if subject:
             await self._link_fact_subject(payload)
         if not payload.trace.get("planned_for_day"):
