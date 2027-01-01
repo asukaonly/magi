@@ -592,7 +592,6 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
         memory=SimpleNamespace(
             memory_operation_guard=guard,
             memory_operation_epoch=lambda: 1,
-            embedding_service=_FakeEmbeddingService(),
         ),
         governance_revision=AsyncMock(return_value="r1"),
         recent=AsyncMock(return_value=events),
@@ -617,7 +616,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     ]
     service = PersonaJournalService(
         store=ReflectionStore(str(path)),
-        evidence=evidence,
+        evidence=evidence, embedding_service=_FakeEmbeddingService(),
         personas=SimpleNamespace(
             get=AsyncMock(return_value=persona),
             get_by_slug=AsyncMock(return_value=persona),
@@ -647,7 +646,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     assert unrelated == []
 
     # Disable embeddings -> jieba/bigram lexical fallback still catches offset Chinese words ("听爵士").
-    evidence.memory.embedding_service = None
+    service._embeddings = None
     lexical_hits = await service.relevant(
         user_id="u1",
         persona_id="p1",

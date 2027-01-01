@@ -9,14 +9,15 @@ import json
 import math
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 from ..config import get_config
+from ..config.embedding_coordination import get_embedding_execution_generation
 from ..config.models import LLMScenario, ThinkingDepth
 from ..core.logger import get_logger
 from ..llm.background_budget import get_background_llm_budget_guard
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
+from ..memory.embedding.embedding_service import MemoryEmbeddingService
 from ..memory.reflection_evidence import JournalEvidenceReader
 from .loader import PersonalityConfig
 from .persona_repository import PersonaRepository
@@ -122,13 +123,14 @@ class _ReflectionRevoked(RuntimeError):
 
 class PersonaJournalService:
     def __init__(self, *, store: ReflectionStore, evidence: JournalEvidenceReader,
-                 personas: PersonaRepository,
+                 personas: PersonaRepository, embedding_service: MemoryEmbeddingService | None,
                  allow_events: Callable[[list[dict], str], Awaitable[set[str]]],
                  generate: Callable[[str], Awaitable[str]] | None = None,
                  verify: Callable[[str], Awaitable[str]] | None = None) -> None:
         self.store = store
         self.evidence = evidence
         self.personas = personas
+        self._embeddings = embedding_service
         self._allow_events = allow_events
         self._generate = generate
         self._verify = verify
@@ -240,56 +242,33 @@ class PersonaJournalService:
                 if not any(row["id"] == identity and row["status"] == "dismissed" for row in rows):
                     raise KeyError("Thought not found")
 
-    def _resolve_embedding_service(self) -> Any | None:
-        memory = getattr(self.evidence, "memory", None)
-        if memory is None:
-            return None
-        for candidate in (
-            getattr(memory, "embedding_service", None),
-            getattr(getattr(memory, "l1", None), "_embedding_service", None),
-            getattr(getattr(memory, "l2_entity_catalog", None), "embedding_service", None),
-        ):
-            if candidate is not None and (
-                hasattr(candidate, "embed_text") or hasattr(candidate, "embed_texts")
-            ):
-                return candidate
-        return None
-
     async def _compute_semantic_scores(
         self,
         query: str,
         items: list[ReflectionCandidate],
         *, local_only: bool = False,
     ) -> dict[str, Similarity]:
-        embedding_service = self._resolve_embedding_service()
-        if embedding_service is None or not query.strip() or not items:
+        engine = self._embeddings
+        if engine is None or not query.strip() or not items:
             return {}
-        if local_only and not getattr(embedding_service, "local_query_ready", lambda: False)():
+        if local_only and not engine.local_query_ready():
             return {}
-        cache: dict[tuple[str, str, str], list[list[float]]] = {} if local_only else self._reflection_embedding_cache
-        profile_key = "default"
-        local_facets = False
-        profile_getter = getattr(embedding_service, "get_active_profile", None)
-        if callable(profile_getter):
-            try:
-                profile = await profile_getter(text_builder_version=_REFLECTION_TEXT_BUILDER_VERSION)
-            except Exception:
-                return {}
-            if profile is None:
-                return {}
-            local_facets = getattr(profile, "identity_kind", "") == "local"
-            profile_key = str(getattr(profile, "profile_id", None) or getattr(profile, "model_name", "active"))
-
+        generation = get_embedding_execution_generation()
         try:
-            if local_only and not local_facets:
-                return {}
-            query_result = (await embedding_service.embed_local_query(query) if local_only
-                            else await embedding_service.embed_text(query))
-        except Exception:
+            profile = await engine.get_active_profile(text_builder_version=_REFLECTION_TEXT_BUILDER_VERSION)
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.debug("Journal embedding profile unavailable", error_type=type(exc).__name__)
             return {}
-        query_vec = getattr(query_result, "vector", None) if query_result is not None else None
-        if not isinstance(query_vec, list) or not query_vec:
+        if profile is None or generation != get_embedding_execution_generation():
             return {}
+        local_facets = profile.identity_kind == "local"
+        if local_only and not local_facets:
+            return {}
+        query_result = await engine.embed_local_query(query) if local_facets else await engine.embed_text(query)
+        if query_result is None or not query_result.vector or generation != get_embedding_execution_generation():
+            return {}
+        query_vec = query_result.vector
+        cache = {} if local_only else self._reflection_embedding_cache
 
         # Only on-device document encoding separates fields. Remote services
         # keep one document per thought. No hints or citations leave this process.
@@ -304,7 +283,7 @@ class PersonaJournalService:
             if not local_facets:
                 parts = [f"{item.topic}\n{candidate.scope}\n{item.content}".strip()]
             digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
-            cache_key = (profile_key, item.id, digest)
+            cache_key = (profile.profile_id, item.id, digest)
             cached = cache.get(cache_key)
             if cached is not None:
                 vectors[item.id] = cached
@@ -313,22 +292,15 @@ class PersonaJournalService:
                 texts.extend(parts)
 
         if missing:
-            try:
-                if local_facets:
-                    results = await embedding_service.embed_local_documents(texts)
-                elif hasattr(embedding_service, "embed_texts"):
-                    results = await embedding_service.embed_texts(texts)
-                else:
-                    results = [await embedding_service.embed_text(text) for text in texts]
-            except Exception:
-                return {}
-            if not results or len(results) != len(texts):
+            results = await engine.embed_local_documents(texts) if local_facets else await engine.embed_texts(texts)
+            if len(results) != len(texts) or generation != get_embedding_execution_generation():
                 return {}
             offset = 0
             for identity, cache_key, length in missing:
-                batch = [getattr(result, "vector", None) for result in results[offset:offset + length]]
+                batch = [result.vector for result in results[offset:offset + length]
+                         if result is not None and len(result.vector) == len(query_vec)]
                 offset += length
-                if not all(isinstance(vec, list) and len(vec) == len(query_vec) for vec in batch):
+                if len(batch) != length:
                     continue
                 if len(cache) >= _REFLECTION_EMBEDDING_CACHE_LIMIT:
                     cache.pop(next(iter(cache)))

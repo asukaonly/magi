@@ -194,6 +194,21 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
 
     from magi.memory.lifecycle import MemoryIngestionSubscriberModule
 
+    from magi.bootstrap.persona_reflection import PersonaReflectionModule
+    from magi.personality.persona_journal_service import get_persona_journal_service
+
+    embeddings = context.memory.embedding_service
+    assert (embeddings is None) is recovery_pending
+    assert context.memory.unified_memory.kwargs["embedding_service"] is embeddings
+    context.scheduler.scheduler_service = SimpleNamespace(register_handler=lambda *_: None)
+    monkeypatch.setattr("magi.bootstrap.persona_reflection.refresh_persona_reflection_schedule", AsyncMock())
+    reflection = PersonaReflectionModule(context)
+    try:
+        await reflection.init()
+        assert get_persona_journal_service()._embeddings is embeddings
+    finally:
+        await reflection.shutdown()
+
     assert callable(bus.bound_epoch_getters[-1])
     assert bus.subscriptions == []
     subscriber = MemoryIngestionSubscriberModule(context)
@@ -220,6 +235,7 @@ async def test_memory_store_binds_epoch_before_subscribing_and_unbinds_on_shutdo
     await module.shutdown()
 
     assert context.memory.hybrid_retrieval_service is None
+    assert context.memory.embedding_service is None
     assert bus.bound_epoch_getters[-1] is None
 
 

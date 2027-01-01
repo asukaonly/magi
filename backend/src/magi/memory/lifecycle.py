@@ -82,6 +82,7 @@ class MemoryStoreModule(LifecycleModule):
         logger.info("LLM usage store started")
 
         memory_config = config.agent.memory
+        self._context.memory.embedding_service = self._build_embedding_service(scenario_llm_pool)
         self._context.memory.unified_memory = self._build_unified_memory_store(
             runtime_paths=runtime_paths,
             scenario_llm_pool=scenario_llm_pool,
@@ -126,7 +127,6 @@ class MemoryStoreModule(LifecycleModule):
         plugin_projection_service: Any,
         memory_config: MemorySettings,
     ) -> UnifiedMemoryStore:
-        embedding_service = self._build_embedding_service(scenario_llm_pool)
         assets = self._asset_repository or ManualEntryAssetStore(media_root=runtime_paths.memory_dir.parent / "media")
         self._context.manual_entries.asset_store = assets
         return UnifiedMemoryStore(
@@ -147,7 +147,7 @@ class MemoryStoreModule(LifecycleModule):
             l1_db_path=str(runtime_paths.l1_memory_db_path),
             memory_db_path=str(runtime_paths.memory_db_path),
             persist_dir=str(runtime_paths.memory_dir),
-            embedding_service=embedding_service,
+            embedding_service=self._context.memory.embedding_service,
             vector_index_factory=build_vector_index_factory(
                 memory_config.vector_storage,
                 l1_db_path=str(runtime_paths.l1_memory_db_path),
@@ -204,6 +204,7 @@ class MemoryStoreModule(LifecycleModule):
             self._context.message_bus.message_bus.bind_memory_operation_epoch(None)
 
         self._context.memory.unified_memory = None
+        self._context.memory.embedding_service = None
         self._context.manual_entries.asset_store = None
         self._context.memory.user_projection_repositories = None
         self._context.memory.hybrid_retrieval_service = None

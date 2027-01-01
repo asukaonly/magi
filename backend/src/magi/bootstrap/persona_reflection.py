@@ -42,7 +42,7 @@ async def refresh_persona_reflection_schedule(scheduler: SchedulerService) -> No
 class PersonaReflectionModule(LifecycleModule):
     def __init__(self, context: RuntimeBootstrapContext) -> None:
         super().__init__(name="runtime_persona_reflection", dependencies=(
-            "runtime_personality", "runtime_chat_store", "runtime_scheduler", "runtime_agent_core",
+            "runtime_memory", "runtime_personality", "runtime_chat_store", "runtime_scheduler", "runtime_agent_core",
         ))
         self._context = context
 
@@ -53,6 +53,7 @@ class PersonaReflectionModule(LifecycleModule):
         self._service = PersonaJournalService(
             store=ReflectionStore(str(paths.growth_db_path)), evidence=JournalEvidenceReader(memory),
             personas=self._personas, allow_events=self._allow_events,
+            embedding_service=self._context.memory.embedding_service,
         )
         bind_persona_journal_service(self._service)
         scheduler = require_initialized(self._context.scheduler.scheduler_service, "scheduler")

@@ -49,7 +49,7 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
                  {"event_id": "e1", "quote": "maintenance costs"}, {"event_id": "e2", "quote": "only on speed"}]}
     generate = AsyncMock(return_value=json.dumps({"thoughts": [draft]}))
     store = ReflectionStore(str(path))
-    service = PersonaJournalService(store=store, evidence=evidence,
+    service = PersonaJournalService(store=store, evidence=evidence, embedding_service=None,
                                    personas=SimpleNamespace(get=AsyncMock(return_value=persona), get_by_slug=AsyncMock(return_value=persona), get_active_id=AsyncMock(return_value="p1")),
                                    allow_events=AsyncMock(side_effect=lambda rows, persona: {r["event_id"] for r in rows}), generate=generate,
                                    verify=AsyncMock(return_value='{"supported": [true]}'))
@@ -510,8 +510,8 @@ async def test_preview_skips_external_ranking_and_keeps_boundaries_for_changed_i
 
     h = harness
     assert await h.service.reflect("u1", "p1") == "completed"
-    external = SimpleNamespace(embed_text=AsyncMock())
-    monkeypatch.setattr(h.service, "_resolve_embedding_service", lambda: external)
+    external = SimpleNamespace(embed_text=AsyncMock(), local_query_ready=lambda: False)
+    monkeypatch.setattr(h.service, "_embeddings", external)
     params = dict(user_id="u1", persona_id="p1", query="How about maintenance?", preview=True)
     revision = await h.service.preview_revision("u1", "p1")
     empty = await h.service.chat_state(**{**params, "query": "Weather"})

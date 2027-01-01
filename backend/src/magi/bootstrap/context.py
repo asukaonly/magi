@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from ..memory.l1.ports import MemoryEventRepository
     from ..memory.l1.storage_snapshot import EventStateTransfer
     from ..memory import UnifiedMemoryStore
+    from ..memory.embedding.embedding_service import MemoryEmbeddingService
     from ..memory.subscribers.memory_ingestion_subscriber import MemoryIngestionSubscriber
     from ..memory.manual_entries.asset_ports import ImageAssetRepository
     from ..memory.hybrid_retrieval import HybridRetrievalService
@@ -144,6 +145,7 @@ class MemoryBootstrapState:
     event_state_transfer: EventStateTransfer | None = None
     user_projection_repositories: UserProjectionRepositories | None = None
 
+    embedding_service: MemoryEmbeddingService | None = None
     unified_memory: UnifiedMemoryStore | None = None
     hybrid_retrieval_service: HybridRetrievalService | None = None
     ingestion_subscriber: MemoryIngestionSubscriber | None = None

@@ -999,7 +999,11 @@ sole cue, require additional local semantic support across the topic, situation
 and perspective. A two-character fragment cutting through a longer Chinese
 word cannot anchor an episode alone or rescue an otherwise unsupported
 analogy. Word boundaries are evaluated on device. Lexical
-support works without an embedding service. Native local encoding compares
+support works without an embedding service. Memory startup supplies one
+embedding service to the memory stores and journal. Both live queries and
+previews use the local query encoder for a local profile, with no remote
+fallback. A profile change during scoring discards the in-flight batch
+before it can populate the cache. Native local encoding compares
 the current message with content, topic and useful applicability separately,
 in one cached document batch. Remote encoding retains one document per thought.
 Neither mode embeds the citation excerpts or previous exchanges. Ranking never

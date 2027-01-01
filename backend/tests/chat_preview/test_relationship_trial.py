@@ -139,17 +139,18 @@ async def editing(tmp_path, monkeypatch, ensure_db_schema):
     await growth.upsert_norm(user_id=OWNER, category="style", content=NORM, evidence_text=NORM,
                              source_session_id="old", source_turn_id="turn-2", source_event_ids=["m-2-1"])
     chat = SqliteChatRepository(db_path=str(paths["chat"]))
+    embeddings = _embedding(monkeypatch)
     memory = build_memory_store(
         persist_dir=str(tmp_path / "data"), l1_db_path=str(paths["l1"]), memory_db_path=str(paths["memory"]),
         enable_l0=True, enable_l2=True, enable_l3=False, enable_l4=False, tuning=MemoryStoreTuning(async_embeddings=False),
-        embedding_service=_embedding(monkeypatch),
+        embedding_service=embeddings,
     )
     await memory.initialize(start_workers=False)
     try:
         await _seed_chat(chat, memory, seven.persona_id)
         journal = PersonaJournalService(
             store=ReflectionStore(str(paths["growth_memory"])), evidence=JournalEvidenceReader(memory),
-            personas=repo, allow_events=partial(verified_originals, chat),
+            personas=repo, allow_events=partial(verified_originals, chat), embedding_service=embeddings,
         )
         context = SimpleNamespace(chat=SimpleNamespace(store=chat),
                                   runtime_commands=SimpleNamespace(full_clear_recovery_pending=False))

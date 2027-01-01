@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from magi.config import embedding_coordination
+from magi.memory.embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingService
 from magi.memory.l0.contracts import AttentionExchange
 from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_models import PersonaReflection
@@ -124,6 +126,7 @@ def test_transfer_needs_a_situation_and_a_view_not_just_a_close_vector():
 async def test_only_local_documents_split_fields_and_caches_stay_profile_scoped():
     engine = SimpleNamespace(
         embed_text=AsyncMock(return_value=SimpleNamespace(vector=[1., 0.])),
+        embed_local_query=AsyncMock(return_value=SimpleNamespace(vector=[1., 0.])),
         embed_local_documents=AsyncMock(return_value=[
             SimpleNamespace(vector=v) for v in ([1., 0.], [0., 1.], [1., 0.])
         ]),
@@ -131,13 +134,15 @@ async def test_only_local_documents_split_fields_and_caches_stay_profile_scoped(
         get_active_profile=AsyncMock(return_value=SimpleNamespace(profile_id="a", identity_kind="local")),
     )
     journal = PersonaJournalService(
-        store=None, evidence=SimpleNamespace(memory=SimpleNamespace(embedding_service=engine)),
+        store=None, evidence=None, embedding_service=engine,
         personas=None, allow_events=None,
     )
     item = candidate(quote="private excerpt")
     scores = await journal._compute_semantic_scores("music", [item])
     assert scores["1"] == Similarity(1., 0., 1.)
     await journal._compute_semantic_scores("another", [item])
+    engine.embed_text.assert_not_awaited()
+    assert engine.embed_local_query.await_count == 2
     engine.embed_local_documents.assert_awaited_once_with([item.thought.content, "concert", item.scope])
     engine.get_active_profile.return_value = SimpleNamespace(profile_id="b", identity_kind="remote")
     scores = await journal._compute_semantic_scores("music", [item])
@@ -148,6 +153,36 @@ async def test_only_local_documents_split_fields_and_caches_stay_profile_scoped(
     engine.embed_local_documents.return_value = []
     assert not await journal._compute_semantic_scores("broken", [item])
     assert engine.embed_texts.await_count == 1
+
+
+async def test_profile_change_during_encoding_discards_scores_and_never_falls_back_to_remote(monkeypatch):
+    engine = MemoryEmbeddingService(None)
+    profile = EmbeddingProfile("a", "local", "test", 2, "v", identity_kind="local")
+    monkeypatch.setattr(engine, "get_active_profile", AsyncMock(return_value=profile))
+    monkeypatch.setattr(engine, "_is_local_mode", lambda: True)
+    remote = AsyncMock(side_effect=AssertionError("Unexpected remote encoding"))
+    monkeypatch.setattr(engine, "_embed_text_remote", remote)
+
+    async def change_profile(texts):
+        embedding_coordination._advance_embedding_execution_generation()
+        return [[1., 0.] for _ in texts]
+
+    manager = SimpleNamespace(
+        model_name="test", model_identity="local-test", is_loaded=True,
+        embed_history_query=AsyncMock(return_value=[1., 0.]), embed_batch=AsyncMock(side_effect=change_profile),
+    )
+    monkeypatch.setattr(engine, "_get_local_manager", lambda: manager)
+    monkeypatch.setattr(embedding_coordination, "_EMBEDDING_EXECUTION_GENERATION", 0)
+    journal = PersonaJournalService(store=None, evidence=None, personas=None, allow_events=None, embedding_service=engine)
+    assert not await journal._compute_semantic_scores("private query", [candidate()])
+    manager.embed_batch.assert_awaited_once()
+    assert not journal._reflection_embedding_cache
+
+    # The inspected local profile is stale when the query would be transmitted.
+    monkeypatch.setattr(engine, "_is_local_mode", lambda: False)
+    assert not await journal._compute_semantic_scores("private query", [candidate()])
+    assert not await journal._compute_semantic_scores("private query", [candidate()], local_only=True)
+    remote.assert_not_awaited()
 
 
 def test_decision_preserves_admission_after_dedup_and_debug_counts_have_no_content():
