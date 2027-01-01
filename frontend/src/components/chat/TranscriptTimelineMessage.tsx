@@ -103,10 +103,10 @@ export const TranscriptTimelineMessage = ({
     </span>
   );
   const bottomSpacingClass = isUserMessage
-    ? 'mb-5'
+    ? 'mb-4'
     : isGroupedWithNext
       ? 'mb-2.5'
-      : 'mb-7';
+      : 'mb-6';
   const hasUserTextBody = Boolean(bubbleTop || displayContent || reasoningPreference || bubbleFooter);
 
   return (

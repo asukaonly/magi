@@ -26,6 +26,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ChatPage } from '@/pages/Chat';
+import { useContextUsageStore } from '@/stores/context-usage';
 import { useConversationStore } from '@/stores/conversation-store';
 import { normalizeHistoryMessages } from '@/domain/chat/state';
 import { messagesApi } from '@/api';
@@ -124,6 +125,33 @@ defineChatPageSuite('ChatPage message interactions', () => {
       'bg-primary',
       'text-primary-foreground',
     );
+  });
+
+  it('shows the context usage ring only once usage reaches the visibility threshold', async () => {
+    try {
+      useContextUsageStore.getState().update('session-1', {
+        used_tokens: 4_000,
+        window_size: 200_000,
+        threshold: 200_000,
+      });
+
+      render(<ChatPage />);
+
+      const contextUsage = await screen.findByTestId('chat-composer-context-usage');
+      expect(contextUsage).toBeEmptyDOMElement();
+
+      act(() => {
+        useContextUsageStore.getState().update('session-1', {
+          used_tokens: 80_000,
+          window_size: 200_000,
+          threshold: 200_000,
+        });
+      });
+
+      expect(within(contextUsage).getByRole('meter')).toBeInTheDocument();
+    } finally {
+      useContextUsageStore.getState().reset();
+    }
   });
 
   it('opens an opaque reasoning menu from a lightbulb icon trigger', async () => {

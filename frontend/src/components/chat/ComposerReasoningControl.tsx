@@ -34,8 +34,10 @@ export const ComposerReasoningControl = ({
           aria-label={t('chat.reasoning.controlLabel')}
           title={t('chat.reasoning.controlTitle', { mode: label })}
           className={cn(
-            'flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 dark:focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45',
-            value === 'auto' ? 'text-muted-foreground' : 'text-primary',
+            'flex h-8 w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 dark:focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45',
+            value === 'auto'
+              ? 'text-muted-foreground hover:bg-muted/45 hover:text-foreground'
+              : 'bg-primary/10 text-primary hover:bg-primary/15',
           )}
         >
           <Lightbulb className="h-4 w-4" aria-hidden="true" />

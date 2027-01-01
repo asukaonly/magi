@@ -19,11 +19,11 @@ export const assistantBodyClass =
 export const assistantTextClass =
   'max-w-none wrap-anywhere text-[15px] leading-7 text-current';
 export const userTextClass =
-  'm-0 whitespace-pre-wrap wrap-anywhere text-[14px] leading-6';
+  'm-0 whitespace-pre-wrap wrap-anywhere text-[14.5px] leading-6';
 export const composerFrameClass = cn(
   'rounded-xl bg-[hsl(var(--composer-background))] transition-shadow duration-200',
-  'shadow-[0_2px_10px_-2px_hsl(var(--shadow-color)/0.05),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)]',
-  'focus-within:shadow-[0_6px_20px_-4px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--ring))]',
-  'dark:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--composer-border))]',
-  'dark:focus-within:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--ring)/0.75)]',
+  'shadow-[0_2px_12px_-2px_hsl(var(--shadow-color)/0.07),0_1px_2px_hsl(var(--shadow-color)/0.04),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)]',
+  'focus-within:shadow-[0_6px_20px_-4px_hsl(var(--shadow-color)/0.09),inset_0_0_0_1px_hsl(var(--ring))]',
+  'dark:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--composer-border))]',
+  'dark:focus-within:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.18),inset_0_0_0_1px_hsl(var(--ring)/0.75)]',
 );

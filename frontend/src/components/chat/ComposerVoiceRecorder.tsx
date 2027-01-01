@@ -140,7 +140,7 @@ export const ComposerVoiceRecorder = forwardRef<ComposerVoiceRecorderHandle, Pro
   return <div className="flex max-w-sm flex-wrap items-center gap-1">
     <button type="button" disabled={disabled || capturing || recognizing} onClick={status?.ready ? start : configure}
       aria-label={t('asr.record')} title={t(status?.ready ? 'asr.record' : 'asr.configure')}
-      className="rounded-md p-2 text-muted-foreground hover:bg-muted disabled:opacity-40"><Mic size={16} /></button>
+      className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/45 hover:text-foreground disabled:opacity-40"><Mic size={16} /></button>
     {recording.phase === 'recording' && <button type="button" onClick={() => { void recorder.stop(); }} aria-label={t('asr.stop')} className="rounded-md p-2 text-destructive"><Square size={16} /></button>}
     {(capturing || recognizing || preview) && <button type="button" onClick={cancel} aria-label={t('asr.cancel')} className="rounded-md p-2"><X size={16} /></button>}
     {(capturing || recognizing) && <span role="status" className="text-xs">{t(recognizing ? 'asr.recognizing' : 'asr.recording', { seconds: recording.seconds.toFixed(1) })}</span>}

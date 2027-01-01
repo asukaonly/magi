@@ -136,8 +136,16 @@ export const AppTitleBar = () => {
   const portraitRailOpen = useChatShellStore((s) => s.portraitRailOpen);
   const setPortraitRailOpen = useChatShellStore((s) => s.setPortraitRailOpen);
   const currentSessionId = useConversationStore((s) => s.currentSessionId);
+  const currentSession = useConversationStore((s) => (
+    s.currentSessionId ? s.sessionsById[s.currentSessionId] : undefined
+  ));
   const section = panelByPathname(location.pathname);
   const chatChromeVisible = section === 'conversation' && Boolean(currentSessionId);
+  const chatSessionTitle = currentSession
+    ? (currentSession.title_overridden && currentSession.title
+      ? currentSession.title
+      : currentSession.last_user_message_preview || currentSession.title || '').trim()
+    : '';
 
   const sidebarCollapsed = useChatShellStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useChatShellStore((state) => state.toggleSidebar);
@@ -164,7 +172,17 @@ export const AppTitleBar = () => {
         <ModuleNavigation section={section} />
       ) : (
         <>
-          <div className="min-w-0 flex-1" />
+          <div className="flex min-w-0 flex-1 items-center justify-center px-3">
+            {chatChromeVisible && chatSessionTitle ? (
+              <span
+                data-testid="chat-titlebar-session-title"
+                title={chatSessionTitle}
+                className="max-w-[min(42vw,26rem)] truncate text-[13px] font-medium text-foreground/75"
+              >
+                {chatSessionTitle}
+              </span>
+            ) : null}
+          </div>
 
           {/* Interactive actions are excluded from dragging by DesktopTitleBar. */}
           <div className="flex shrink-0 items-center gap-1 pr-1.5">
@@ -193,7 +211,7 @@ export const AppTitleBar = () => {
       )}
 
       {/* Keep the notification badge clear of the window controls. */}
-      <div data-testid="tour-target-bell" className={cn('flex shrink-0 items-center', isMac ? 'pr-3' : 'pr-1')}>
+      <div data-testid="tour-target-bell" className={cn('flex shrink-0 items-center', isMac ? 'pr-3.5' : 'pr-2')}>
         <NotificationBell />
       </div>
     </DesktopTitleBar>

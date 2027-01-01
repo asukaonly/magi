@@ -128,7 +128,16 @@ export const ChatComposerShell = ({
       : waitingForReply ? t('chat.stop') : t('chat.send');
   const effectiveWaitingForReply = waitingForReply && !feedbackMode;
   const inputDisabled = !sessionId || effectiveWaitingForReply || choiceOnlyAsk;
-  const hasContextSnapshot = useContextUsageStore((state) => Boolean(sessionId && state.usage[sessionId]));
+  const contextSnapshot = useContextUsageStore((state) => (sessionId ? state.usage[sessionId] : undefined));
+  const showContextUsage = (() => {
+    if (!contextSnapshot) return false;
+    const limit = contextSnapshot.threshold > 0
+      ? contextSnapshot.threshold
+      : contextSnapshot.inputCapacity > 0
+        ? contextSnapshot.inputCapacity
+        : contextSnapshot.windowSize;
+    return limit > 0 && contextSnapshot.usedTokens / limit >= 0.4;
+  })();
   const hasActionableContent = (
     Boolean(inputValue.trim())
     || attachments.length > 0
@@ -209,8 +218,6 @@ export const ChatComposerShell = ({
         className="flex items-end justify-between px-2.5 pb-2.5 pt-1"
       >
         <div data-testid="chat-composer-options" className="flex items-center gap-0.5">
-          {voiceSlot}
-          {deliverySlot}
           <ComposerAttachmentMenu
             isOpen={attachmentMenuOpen}
             coreModelSupportsVision={coreModelSupportsVision}
@@ -219,6 +226,9 @@ export const ChatComposerShell = ({
             onPickFile={onPickFile}
             disabled={!sessionId || feedbackMode || answeringAsk || attachmentsDisabled}
           />
+          {voiceSlot}
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/65" />
+          {deliverySlot}
           <div className="relative">
             <SessionSafetyControl sessionId={sessionId} />
           </div>
@@ -230,7 +240,7 @@ export const ChatComposerShell = ({
         </div>
         <div data-testid="chat-composer-primary-action" className="flex items-center gap-2">
           <div data-testid="chat-composer-context-usage" className="shrink-0">
-            {hasContextSnapshot ? (
+            {showContextUsage ? (
               <ContextUsageRing
                 sessionId={sessionId}
                 configuredWindowSize={coreModelContextWindow}

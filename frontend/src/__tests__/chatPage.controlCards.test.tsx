@@ -70,7 +70,11 @@ defineChatPageSuite('ChatPage control cards', () => {
 
     render(<ChatPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'settings.session_trigger' }));
+    const trigger = await screen.findByRole('button', { name: 'settings.session_trigger' });
+    await waitFor(() => expect(getSessionSettings).toHaveBeenCalledWith('session-1'));
+    expect(trigger).not.toHaveTextContent('settings.mode.high_only');
+
+    await user.click(trigger);
 
     expect(await screen.findByTestId('chat-session-settings-popover')).toBeInTheDocument();
 
@@ -82,6 +86,10 @@ defineChatPageSuite('ChatPage control cards', () => {
         permission_mode: 'off',
         plan_approval_required: null,
       });
+    });
+
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent('settings.mode.off');
     });
   });
 

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
-import { useChatShellStore } from '@/stores';
+import { useChatShellStore, useConversationStore } from '@/stores';
 import { isMacPlatform } from '@/lib/platform';
 import { AppTitleBar } from '@/components/layout/AppTitleBar';
 import { getCompactWorkspaceLabel } from '@/components/layout/ChatWorkspacePicker';
@@ -108,5 +108,29 @@ describe('AppTitleBar', () => {
     expect(getCompactWorkspaceLabel('C:\\Users\\asuka\\.magi\\chat-workspace')).toBeNull();
     expect(getCompactWorkspaceLabel('/Users/asuka/code/magi')).toBe('magi');
     expect(getCompactWorkspaceLabel('C:\\Projects\\my-app\\')).toBe('my-app');
+  });
+
+  it('shows the active conversation title in the chat title bar when present', () => {
+    useConversationStore.setState({
+      currentSessionId: 'session-1',
+      orderedSessionIds: ['session-1'],
+      sessionsById: {
+        'session-1': {
+          session_id: 'session-1',
+          title: 'Morning notes',
+          last_user_message_preview: 'Remind me in 5 minutes',
+          last_message_preview: '',
+          last_timestamp: 10,
+          message_count: 1,
+        },
+      },
+    });
+    const view = renderBar('/chat');
+    try {
+      expect(screen.getByTestId('chat-titlebar-session-title')).toHaveTextContent('Remind me in 5 minutes');
+    } finally {
+      view.unmount();
+      useConversationStore.getState().reset();
+    }
   });
 });

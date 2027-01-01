@@ -1,7 +1,7 @@
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronUp, Loader2 } from 'lucide-react';
+import { Check, ChevronUp, Loader2, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   PermissionMode,
@@ -149,6 +149,7 @@ export function SessionSafetyControl({
   };
 
   const isUsingGlobalMode = bundle?.override?.permission_mode == null;
+  const hasSessionOverride = !isUsingGlobalMode || bundle?.override?.plan_approval_required != null;
 
   return (
     <div ref={rootRef} className={cn('relative', className)}>
@@ -156,13 +157,24 @@ export function SessionSafetyControl({
         type="button"
         onClick={() => setOpen((current) => !current)}
         aria-label={t('settings.session_trigger')}
+        title={`${t('settings.session_trigger')}: ${triggerLabel}`}
         aria-expanded={open}
         aria-controls={open ? 'chat-session-settings-popover' : undefined}
         disabled={!sessionId}
-        className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-50"
+        className={cn(
+          'inline-flex h-8 items-center justify-center rounded-lg text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-50',
+          hasSessionOverride
+            ? 'gap-1.5 bg-primary/10 px-2 text-primary hover:bg-primary/15'
+            : 'w-8 text-muted-foreground hover:bg-muted/45 hover:text-foreground',
+        )}
       >
-        <span>{triggerLabel}</span>
-        <ChevronUp className={cn('h-3.5 w-3.5 transition-transform', !open && 'rotate-180')} />
+        <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {hasSessionOverride ? (
+          <>
+            <span>{triggerLabel}</span>
+            <ChevronUp className={cn('h-3.5 w-3.5 transition-transform', !open && 'rotate-180')} aria-hidden="true" />
+          </>
+        ) : null}
       </button>
 
       {open ? (
@@ -170,7 +182,7 @@ export function SessionSafetyControl({
           id="chat-session-settings-popover"
           ref={panelRef}
           data-testid="chat-session-settings-popover"
-          className="absolute bottom-full left-0 z-20 mb-2 w-[300px] rounded-2xl border border-border/70 bg-background/98 p-2 shadow-[0_18px_50px_rgba(15,23,42,0.14)] backdrop-blur-sm"
+          className="absolute bottom-full left-0 z-20 mb-2 w-[300px] rounded-xl border border-border/75 bg-card p-2 text-card-foreground shadow-[0_14px_36px_hsl(var(--shadow-color)/0.14)]"
         >
           <div className="px-2 pb-2 pt-1">
             <div className="text-sm font-semibold text-foreground">

@@ -22,9 +22,9 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 /* -------------------------------------------------------------------------- */
 
 function ringColor(ratio: number): string {
-  if (ratio >= 0.9) return 'var(--color-destructive, #ef4444)';
-  if (ratio >= 0.7) return 'var(--color-warning, #f59e0b)';
-  return 'var(--color-primary, #6366f1)';
+  if (ratio >= 0.9) return 'hsl(var(--status-error))';
+  if (ratio >= 0.7) return 'hsl(var(--status-warning))';
+  return 'hsl(var(--primary))';
 }
 
 /* -------------------------------------------------------------------------- */
