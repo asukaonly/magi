@@ -164,7 +164,7 @@ the original search may be shown to resolve ambiguity.
 
 ### Profile-worthiness of observed objects
 
-Graph-to-profile derivation reads active L1 source semantics in batches before counting evidence. Navigation/search/feed pages, UI/menu labels, task instructions and explicit `profile_eligible=false` records do not support a profile assertion. A structured entity's semantic role (`topic`, `creator`, `work`, `product`, `organization`, `person`) can identify a meaningful object within a surrounding feed; an explicit non-profile role still wins. Thus “动态(2)” is excluded while “动态规划” and a named work with that title remain valid candidates. Raw facts and behavioral graph edges remain available independently of profile admission.
+Graph-to-profile derivation counts active independent L1 records. Source-declared navigation, search, feed, UI, task-instruction and excluded records cannot establish a profile. A role such as topic, creator or work on the exact structured object can distinguish it from the surrounding feed. Match by the source-bound identity used at ingestion. Neither permission nor exclusion transfers to a namesake. A conflicting non-profile role wins. Titles, imperatives and short names carry no implicit role. Apply artifact and identifier checks to the actual proposed value regardless of its internal key. The behavior edges and original records remain independent of profile eligibility.
 
 ### Independent evidence and confidence
 

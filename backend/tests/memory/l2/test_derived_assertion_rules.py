@@ -210,9 +210,13 @@ async def test_rule_skips_low_quality_profile_values(l2_store_with_schema):
         ("topic:https://example.com/articles/123?utm_source=feed", "https://example.com/articles/123?utm_source=feed"),
         ("topic:/Users/asuka/code/magi/backend/run_server.py", "/Users/asuka/code/magi/backend/run_server.py"),
         ("topic:30.123456,120.654321", "30.123456,120.654321"),
+        ("topic:unrelated-slug", "https://private.example.test/article"),
         ("topic:69ebe866b62c4f6db421b9f3de4d3fd3", "69ebe866b62c4f6db421b9f3de4d3fd3"),
     ]
+    now = time.time()
+    times = {f"mem-{j}": now - j * 86400 for j in range(1, 4)}
     for index, (object_id, canonical_name) in enumerate(low_quality_objects):
+        times.update({f"noise-{index}-{j}": now - j * 86400 for j in range(1, 4)})
         await _seed_edge(
             store,
             object_id=object_id,
@@ -230,34 +234,38 @@ async def test_rule_skips_low_quality_profile_values(l2_store_with_schema):
     stats = await evaluate_graph_derived_assertion_rule(
         store,
         _interest_rule(),
-        l1_store=_EvidenceEventStore(),
+        l1_store=_EvidenceEventStore(times),
     )
 
-    assert stats["edges_seen"] == 5
+    assert stats["edges_seen"] == len(low_quality_objects) + 1
     assert stats["assertions_written"] == 1
     assertions = await _assertions_for(store)
     assert [item["trait_name"] for item in assertions] == ["interest.memory-systems"]
 
 
 @pytest.mark.asyncio
-async def test_rule_keeps_version_like_profile_values(l2_store_with_schema):
+async def test_title_spelling_cannot_invalidate_independent_support(l2_store_with_schema):
     store = l2_store_with_schema
-    await _seed_edge(
-        store,
-        object_id="topic:gpt-5.5",
-        event_ids=["gpt-1", "gpt-2", "gpt-3"],
-    )
-    await _seed_canonical_name(store, entity_id="topic:gpt-5.5", canonical_name="GPT-5.5")
+    names = {"GPT-5.5", "一", "Home", "请帮我修复记忆页面", "Please Wait", "动态", "Fix Broken Windows"}
+    now = time.time()
+    times = {}
+    for index, name in enumerate(sorted(names)):
+        times.update({f"work-{index}-{j}": now - j * 86400 for j in range(3)})
+        object_id = f"entity:{index:032x}"
+        await _seed_edge(
+            store, object_id=object_id, event_ids=[f"work-{index}-{j}" for j in range(3)],
+        )
+        await _seed_canonical_name(store, entity_id=object_id, canonical_name=name)
 
     stats = await evaluate_graph_derived_assertion_rule(
         store,
         _interest_rule(),
-        l1_store=_EvidenceEventStore(),
+        l1_store=_EvidenceEventStore(times),
     )
 
-    assert stats["assertions_written"] == 1
+    assert stats["assertions_written"] == len(names)
     assertions = await _assertions_for(store)
-    assert [item["trait_value"] for item in assertions] == ["GPT-5.5"]
+    assert {item["trait_value"] for item in assertions} == names
 
 
 @pytest.mark.asyncio

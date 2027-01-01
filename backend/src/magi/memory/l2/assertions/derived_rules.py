@@ -102,14 +102,11 @@ async def evaluate_graph_derived_assertion_rule(
         entity_id=entity_id,
         limit=limit,
     )
-    object_ids = [str(edge.get("object_id") or "") for edge in edges]
-    canonical_names = await get_canonical_names(store.db_path, object_ids)
     evaluation_time = float(now if now is not None else time.time())
     evidence_stats = await _load_edge_evidence_stats(
         edges=edges,
         l1_store=l1_store,
         now=evaluation_time,
-        canonical_names=canonical_names,
     )
     qualifying = _qualifying_edges(
         edges=edges,
@@ -120,6 +117,8 @@ async def evaluate_graph_derived_assertion_rule(
         _log_no_qualifying_edges(rule=rule, entity_id=entity_id, edges_seen=edges_seen)
         return {"edges_seen": edges_seen, "assertions_written": 0}
 
+    object_ids = [str(edge["object_id"]) for edge in qualifying]
+    canonical_names = await get_canonical_names(store.db_path, object_ids)
     assertions_written = await _write_derived_assertion_candidates(
         store=store,
         rule=rule,
@@ -184,20 +183,18 @@ async def _load_edge_evidence_stats(
     edges: list[dict[str, Any]],
     l1_store: Any,
     now: float,
-    canonical_names: Mapping[str, str],
 ) -> dict[str, _EdgeEvidenceStats]:
     event_ids = _unique_edge_event_ids(edges)
     records = await l1_store.get_evidence_records(event_ids)
     stats = {}
     for edge in edges:
         object_id = str(edge.get("object_id") or "")
-        label = canonical_names.get(object_id, _object_slug(object_id))
         eligible_times = {}
         for event_id in edge.get("evidence_event_ids") or []:
             record = records.get(str(event_id))
             if record is None:
                 continue
-            reason = profile_evidence_reason(record, object_id=object_id, label=label)
+            reason = profile_evidence_reason(record, object_id=object_id)
             if reason:
                 logger.debug("Profile evidence excluded", event_id=event_id, reason_code=reason)
                 continue
@@ -378,15 +375,11 @@ def _candidate_from_edge(
         object_slug=context.raw_object_slug,
         canonical_names=canonical_names,
     )
-    if _is_low_quality_profile_value(
-        raw_slug=context.raw_object_slug,
-        trait_value=trait_value,
-    ):
+    if _looks_like_profile_noise(trait_value):
         logger.debug(
-            "graph-derived assertion rule skipped low-quality profile value",
+            "Skipped a non-displayable graph profile value",
             rule_id=rule.rule_id,
             object_id=context.object_id,
-            trait_value=trait_value,
         )
         return None
     return _build_derived_assertion_candidate(
@@ -546,16 +539,9 @@ def _trait_value_for_edge(
     return canonical_names.get(object_id, object_slug)
 
 
-def _is_low_quality_profile_value(*, raw_slug: str, trait_value: str) -> bool:
-    labels = [str(label).strip() for label in (trait_value, raw_slug) if str(label).strip()]
-    if not labels:
-        return True
-    return all(_looks_like_profile_noise(label) for label in labels)
-
-
 def _looks_like_profile_noise(label: str) -> bool:
     value = label.strip().strip("\"'`()[]{}")
-    if len(value) <= 1:
+    if not value:
         return True
     compact = value.replace(" ", "")
     if _LONG_HEX_VALUE_RE.fullmatch(compact):

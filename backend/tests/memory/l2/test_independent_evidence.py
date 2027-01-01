@@ -20,7 +20,7 @@ async def test_repeated_article_visits_keep_lineage_but_one_support():
     class Source:
         async def get_evidence_records(self, ids):
             return {identity: {"event_id": identity, "source": "browser", "timestamp": 1000 + i * 86400, "metadata_json": {"url": "https://example.com/article"}} for i, identity in enumerate(ids)}
-    result = await _load_edge_evidence_stats(edges=[{"triple_id": "edge", "object_id": "topic:music", "observation_count": 9, "evidence_event_ids": ["a", "b", "c"]}], l1_store=Source(), now=200000, canonical_names={"topic:music": "爵士乐"})
+    result = await _load_edge_evidence_stats(edges=[{"triple_id": "edge", "object_id": "topic:music", "observation_count": 9, "evidence_event_ids": ["a", "b", "c"]}], l1_store=Source(), now=200000)
     assert result["edge"].evidence_count == 1
     assert result["edge"].observation_count == 9
     assert set(result["edge"].event_ids) == {"a", "b", "c"}

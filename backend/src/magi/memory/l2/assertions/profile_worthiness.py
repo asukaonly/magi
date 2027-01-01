@@ -1,35 +1,38 @@
-"""Host-owned semantic checks before behavior becomes a profile assertion."""
+"""Check the declared source role of the exact object behind a behavior edge."""
 
 from __future__ import annotations
 
-import re
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
+
+from ..entities.identity import entity_hint_id
 
 _NAVIGATION_ROLES = frozenset({"navigation", "menu", "page_title", "task_instruction", "search_query", "ui_label"})
 _NON_CONTENT_PAGES = frozenset({"home", "homepage", "feed", "search", "search_results", "login", "settings", "navigation", "index"})
 _SEMANTIC_ROLES = frozenset({"topic", "creator", "work", "product", "organization", "person"})
-_NAV_LABEL = re.compile(r"^(?:首页|动态|消息|通知|设置|搜索|推荐|关注|收藏|home|feed|notifications?|settings|search)(?:\s*[（(]?\d+[)）]?)?$", re.IGNORECASE)
-_TASK_LABEL = re.compile(r"^(?:请(?:帮我)?|帮我|替我|实现|修复|修改|总结一下|please\s|(?:implement|fix|update|summari[sz]e)\s)", re.IGNORECASE)
 
 
-def profile_evidence_reason(event: Mapping[str, Any], *, object_id: str, label: str) -> str | None:
-    """Return an exclusion reason; raw events and their behavior edges remain intact."""
+def profile_evidence_reason(event: Mapping[str, Any], *, object_id: str) -> str | None:
+    """Account for an object's own source declarations, never a namesake's."""
     metadata = event.get("metadata_json") or {}
-    hints = metadata.get("structured_entity_hints") or []
-    matched = [hint for hint in hints if isinstance(hint, dict) and (hint.get("resolved_entity_id") == object_id or label in {hint.get("mention_text"), hint.get("canonical_name_hint")})]
-    roles = {str(hint.get("semantic_role") or hint.get("object_role") or "").casefold() for hint in matched}
-    roles.add(str(metadata.get("object_role") or "").casefold())
-    if metadata.get("profile_eligible") is False or any(hint.get("profile_eligible") is False for hint in matched):
+    if metadata.get("profile_eligible") is False:
         return "source_excludes_profile"
+    roles = {str(metadata.get("object_role") or "").casefold()}
+    hints = metadata.get("structured_entity_hints")
+    if isinstance(hints, list):
+        for ordinal, hint in enumerate(hints):
+            if not isinstance(hint, dict) or entity_hint_id(
+                hint,
+                source=str(event.get("source") or ""),
+                event_id=str(event.get("event_id") or ""),
+                source_ordinal=ordinal,
+            ) != object_id:
+                continue
+            if hint.get("profile_eligible") is False:
+                return "source_excludes_profile"
+            roles.update(str(hint.get(key) or "").casefold() for key in ("semantic_role", "object_role"))
     if roles & _NAVIGATION_ROLES:
         return "non_profile_object_role"
-    # A semantic topic or named work inside a page is distinct from the page's navigation label.
-    if roles & _SEMANTIC_ROLES:
-        return None
-    if str(metadata.get("page_kind") or "").casefold() in _NON_CONTENT_PAGES:
+    if roles.isdisjoint(_SEMANTIC_ROLES) and str(metadata.get("page_kind") or "").casefold() in _NON_CONTENT_PAGES:
         return "non_content_page"
-    if _NAV_LABEL.fullmatch(label.strip()):
-        return "navigation_label"
-    if _TASK_LABEL.match(label.strip()):
-        return "task_instruction_label"
     return None
