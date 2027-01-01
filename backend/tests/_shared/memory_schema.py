@@ -7,8 +7,12 @@ tests/api/conftest.py.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import ModuleType
 
 import aiosqlite
@@ -123,12 +127,36 @@ def _load_migration(filename: str) -> ModuleType:
     return module
 
 
+def _migration_sql(filename: str) -> str:
+    migration = _load_migration(filename)
+    fresh_schema = getattr(migration, "schema_sql_for_fresh_database", None)
+    return fresh_schema() if fresh_schema is not None else migration.SCHEMA_SQL
+
+
+@contextmanager
+def _publish_new_database(path: Path) -> Iterator[Path]:
+    """Only publish on success, without replacing a concurrent creator's file."""
+    with TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        yield staged
+        # Keep publication atomic with no cancellation point before cleanup.
+        path.hardlink_to(staged)
+
+
 async def apply_memory_shared_schema(db_path: str) -> None:
-    """Apply the memory_shared release baseline to a fresh sqlite file."""
-    for filename in MEMORY_SHARED_MIGRATIONS:
-        migration = _load_migration(filename)
-        fresh_schema = getattr(migration, "schema_sql_for_fresh_database", None)
-        sql = fresh_schema() if fresh_schema is not None else migration.SCHEMA_SQL
-        async with aiosqlite.connect(db_path) as db:
-            # executescript runs its own implicit COMMIT — no explicit commit needed.
-            await db.executescript(sql)
+    """Build each new test database in memory and publish one completed backup."""
+    path = Path(db_path)
+    special = not db_path or str(db_path) == ":memory:" or str(db_path).startswith("file:")
+    if special or await asyncio.to_thread(path.exists):
+        for filename in MEMORY_SHARED_MIGRATIONS:
+            async with aiosqlite.connect(db_path) as db:
+                await db.executescript(_migration_sql(filename))
+        return
+
+    with _publish_new_database(path) as staged:
+        # Backup runs on the source worker. Drain it before closing the target on cancellation.
+        async with aiosqlite.connect(staged) as target, aiosqlite.connect(":memory:") as source:
+            for filename in MEMORY_SHARED_MIGRATIONS:
+                await source.executescript(_migration_sql(filename))
+            await source.commit()
+            await source.backup(target)
