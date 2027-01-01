@@ -79,7 +79,10 @@ treat the resulting event IDs as opaque, including any `event:` or `#` prefix. A
 claim must cite the exact admitted IDs. This signal alone
 does not grant fact authority or authorize a profile write.
 The existing bounded self-report review also identifies the speech act of a
-supported proposition. Only direct, positive, asserted Claims with a current
+supported proposition. A temporary instruction cannot support a durable
+Claim. A standing or proposed form of address or style cannot establish an
+unrelated behavior, and a prohibition cannot establish a preferred name.
+Only direct, positive, asserted Claims with a current
 authored chat quote can carry a directive into projection. A prohibition is a
 positive disallowed-address Claim. A one-off or recent Claim cannot authorize
 a standing instruction. A response to the first preferred-name question offers

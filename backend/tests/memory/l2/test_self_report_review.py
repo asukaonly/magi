@@ -70,6 +70,36 @@ async def test_live_misattribution_replay_is_reviewed_before_storage(case, self_
     assert result.diagnostics["self_report_review"]["rejected"] == len(response["fact_claims"])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "verdict", "action", "accepted"),
+    [
+        ("我写周报一般用表格。", "supported", "none", True),
+        ("她习惯用表格整理。", "third_party", "none", False),
+        ("以后写周报都用表格。", "supported", "set", False),
+        ("以后用表格可以吗？", "supported", "suggest", False),
+    ],
+)
+async def test_confident_activity_requires_review_of_who_acted(text, verdict, action, accepted):
+    proposal = {
+        "subject_ref": "user:self", "subject_type": "user", "predicate": "USES",
+        "object_ref": "表格", "object_type": "other", "evidence_ref": "E1.S1",
+        "fact_kind": "stable_preference", "temporal_cue": "recurring",
+        "specificity": "underspecified", "assertion_mode": "asserted", "confidence": 0.98,
+    }
+    review = {"claim_index": 0, "verdict": verdict, "chat_action": action, "directive_ref": "E1.S1"}
+    adapter = _FakeAdapter(
+        json.dumps({"entities": [], "fact_claims": [proposal]}),
+        review_responses=[json.dumps({"reviews": [review]})],
+    )
+    event = L2BatchEvent("e1", text, source="chat", author_type="user", user_id="local_user", event_type="UserMessage")
+    result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=L2EventWindow(events=[event]), focal_subject={"entity_ref": "user:local_user"},
+    )
+    assert len(adapter.review_calls) == 1
+    assert [claim.object_ref for claim in result.fact_claims] == (["表格"] if accepted else [])
+
+
 @pytest.mark.parametrize(
     "reviews",
     [

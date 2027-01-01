@@ -31,11 +31,12 @@ frontmatter, and transcript protocol roles). Ordinary labels, name-like strings,
 inline quotation marks, and reporting verbs do not establish authorship; prose
 attribution belongs to the same semantic extraction contract.
 
-Before persistence, the host groups high-risk self candidates (`user:self` or
-the canonical self entity reference) for one bounded authorship and entailment
-review. It includes profile signals, preferences, interests and other sensitive
-predicates, plus negated, low-confidence, contextual or attribution-sensitive
-self claims. Empty batches and third-party-only batches need no such review.
+Before persistence, the host submits all model-proposed self Claims
+(`user:self` or the canonical self entity reference) for one bounded authorship
+and entailment review per extraction batch. A high confidence score, a direct
+citation or an apparently ordinary activity does not establish who acted.
+This also covers batches containing only such self Claims, which cost one
+additional background call. Empty and third-party-only batches need none.
 The default reviewer uses the auxiliary model with thinking disabled.
 `agent.memory.l2.strict_core_self_report_review` selects the core reviewer
 with reasoning allowed. Each receiving adapter still checks source permissions.

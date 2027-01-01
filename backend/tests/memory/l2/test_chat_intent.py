@@ -23,7 +23,6 @@ from memory.l2.test_llm_service import (
         ("chat", "suggest", "E1.S1", "unspecified", False, "suggest"),
         ("chat", "set", "E1.S1", "one_off", False, None),
         ("chat", "change", "E1.S1", "recent", False, None),
-        ("chat", "stop", "E1.S1", "stable", False, None),
         ("chat", "set", "E2.S1", "stable", False, None),
         ("chat", "set", "E1.S2", "stable", False, None),
         ("chat", "set", "", "stable", False, None),
@@ -122,7 +121,8 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
 
 
 @pytest.mark.asyncio
-async def test_temporary_qualifier_in_full_message_vetoes_unbounded_name():
+@pytest.mark.parametrize(("action", "content"), [("temporary", "今天就叫我明日香"), ("stop", "别再叫我明日香")])
+async def test_review_cannot_support_an_incompatible_standing_name(action, content):
     payload = _preferred_address_phase1_response(temporal_cue="unspecified")
     adapter = _FakeAdapter(
         payload,
@@ -130,7 +130,7 @@ async def test_temporary_qualifier_in_full_message_vetoes_unbounded_name():
             json.dumps(
                 {
                     "reviews": [
-                        {"claim_index": 0, "verdict": "supported", "chat_action": "temporary"}
+                        {"claim_index": 0, "verdict": "supported", "chat_action": action, "directive_ref": "E1.S1"}
                     ],
                 }
             )
@@ -141,7 +141,7 @@ async def test_temporary_qualifier_in_full_message_vetoes_unbounded_name():
             events=[
                 L2BatchEvent(
                     event_id="evt-address",
-                    content="今天就叫我明日香",
+                    content=content,
                     source="chat",
                 )
             ]

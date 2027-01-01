@@ -19,11 +19,19 @@ from .phase1_models import (
 _DIRECTIVES = frozenset({"set", "change", "correct", "stop", "remember", "suggest"})
 
 
-def directive_target_is_grounded(
+def directive_supports_claim(
     claim: L2Phase1FactClaim, review: dict[str, Any], result: L2Phase1Result,
 ) -> bool:
-    """A direct instruction cannot name a target only found in another sentence."""
+    """Check the reviewed speech act against the proposition and its own source."""
     action = review.get("chat_action")
+    if action == "temporary":
+        return False
+    if action in ("set", "suggest") and claim.predicate not in {
+        "PREFERRED_FORM_OF_ADDRESS", "PREFERRED_COMMUNICATION_STYLE",
+    }:
+        return False
+    if action == "stop" and claim.predicate != "DISALLOWED_FORM_OF_ADDRESS":
+        return False
     if not isinstance(action, str) or action not in _DIRECTIVES:
         return True
     if claim.evidence_mode is not L2ClaimEvidenceMode.DIRECT:
@@ -67,11 +75,6 @@ def reviewed_chat_instruction(
         return None
     if review.get("directive_ref") != claim.evidence_span.ref or "directive_quote" in review:
         return None
-    if (predicate == "DISALLOWED_FORM_OF_ADDRESS") != (action == "stop"):
-        return None
-    if action in {"set", "suggest"} and predicate not in {
-        "PREFERRED_FORM_OF_ADDRESS",
-        "PREFERRED_COMMUNICATION_STYLE",
-    }:
+    if predicate == "DISALLOWED_FORM_OF_ADDRESS" and action != "stop":
         return None
     return ChatInstruction(action, event.event_id, event.timestamp)
