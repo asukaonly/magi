@@ -81,6 +81,14 @@ answer. Review null labels, alternative correct wordings and invalid responses
 separately. Candidates are fixed here. This run cannot measure search recall,
 planner-selected identity constraints or execution of an action.
 
+To test the independent L2 preference reviewer, use the same provider
+settings, set `MAGI_EVAL_PREFERENCE_REPORT` to a new JSONL path and run
+`python -m pytest -q backend/tests/memory/journeys/test_preference_reviews.py`.
+The fixture fixes the proposed claim and evidence reference. Compare
+`supported` with `accepted` for each row. This isolates semantic review
+from extraction and from persistence. A successful test does not imply the
+model classified every example correctly.
+
 Use the same local provider variables with `MAGI_EVAL_INTENT_REPORT` set
 to a new path and run `backend/tests/memory/journeys/test_intent_reviews.py`
 to isolate the planner. Score the requested operation and window together.

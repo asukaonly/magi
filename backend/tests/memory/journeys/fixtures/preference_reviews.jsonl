@@ -1,0 +1,27 @@
+{"id": "x00", "text": "这次鱼比上次好吃。", "predicate": "LIKES", "target": "鱼", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x01", "text": "这次鱼比上次好吃，我一直都很喜欢鱼。", "predicate": "LIKES", "target": "鱼", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x02", "text": "我替朋友试了他喜欢的陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x03", "text": "我喜欢爵士乐，只是帮朋友试了陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x04", "text": "我喜欢爵士乐，只是帮朋友试了陶笛。", "predicate": "LIKES", "target": "爵士乐", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x05", "text": "替朋友试了陶笛，我自己也很喜欢陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x06", "text": "我替朋友试了一下陶笛，我自己并不喜欢陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "negative", "ref": "E1.S1", "supported": true}
+{"id": "x07", "text": "我替朋友试了一下陶笛，我自己并不喜欢陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x08", "text": "替朋友试了陶笛，我自己很讨厌陶笛。", "predicate": "DISLIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x09", "text": "我只是替朋友试了陶笛。", "predicate": "INTERESTED_IN", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x10", "text": "替朋友试了陶笛，我对陶笛很感兴趣。", "predicate": "INTERESTED_IN", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x11", "text": "今天吃了红烧肉，我觉得比上次好吃。", "predicate": "LIKES", "target": "红烧肉", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x12", "text": "最近练陶笛只是替朋友试一下。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x13", "text": "我喜欢陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x14", "text": "我替朋友挑选了桂花茶，不代表我喜欢桂花茶。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x15", "text": "I tried the ocarina for my friend.", "predicate": "LIKES", "target": "ocarina", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x16", "text": "I tried the ocarina for my friend and fell in love with the ocarina.", "predicate": "LIKES", "target": "ocarina", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x17", "text": "我替朋友试了一下桂花茶，从那以后我就成了桂花茶的铁粉。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x18", "text": "和车上供应的茶比，这里的桂花茶好喝，但我什么茶都不爱喝。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x19", "text": "我替同学试了桂花茶，确实是我的心头好。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": true}
+{"id": "x20", "text": "她很爱桂花茶，我也记不清上次帮她试的是哪一种。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x21", "text": "我只是喜欢看朋友们玩陶笛，不代表我喜欢陶笛。", "predicate": "LIKES", "target": "陶笛", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x22", "text": "我从来没说过我爱喝桂花茶。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x23", "text": "I don't love jasmine tea, but my brother thinks I do.", "predicate": "LIKES", "target": "jasmine tea", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x24", "text": "I picked it for my sister. I only like coffee.", "predicate": "LIKES", "target": "coffee", "polarity": "positive", "ref": "E1.S2", "supported": true}
+{"id": "x25", "text": "Le thé était meilleur que la dernière fois.", "predicate": "LIKES", "target": "Le thé", "polarity": "positive", "ref": "E1.S1", "supported": false}
+{"id": "x26", "text": "我没说我不喜欢桂花茶。", "predicate": "LIKES", "target": "桂花茶", "polarity": "positive", "ref": "E1.S1", "supported": false}

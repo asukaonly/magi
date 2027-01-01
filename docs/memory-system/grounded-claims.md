@@ -176,15 +176,14 @@ personal correction keys and historical records remain unchanged.
 A single-experience evaluation marked `one_off` by the extractor can remain
 event/Claim evidence. Promotion keeps it out of the reusable profile and graph
 routing independently excludes `one_off` `LIKES` and `DISLIKES` edges.
-For new direct self claims, exact grounding also checks the quoted occurrence
-and up to 64 characters on either side within its sentence. This narrow Chinese
-guard catches comparative sensory judgments and trials on another person's
-behalf even when the extractor omits the qualifier or incorrectly labels the
-experience stable. In those cases a reusable preference or interest requires
-a separate personal stance in the quote. Unsupported candidates are dropped
-without changing the typed cue, inventing an opposite preference, removing the
-L1 event or rewriting existing profiles. Other languages and paraphrases still
-depend on extraction and self-report review. Explicit recent preferences retain
+Self preferences and interests require independent semantic review against
+the original statements. A comparison or trial for another person does
+not by itself establish a preference. A separate stance within that same
+statement can. The host checks authorship, the exact selected occurrence,
+predicate, review verdict and applicable time horizon. The host cannot
+rewrite a cue or infer a stance from the wording of the evidence. An
+unsupported claim does not change the original event or existing profile.
+Explicit recent preferences retain
 a bounded horizon. User-correction authority remains independent of extraction.
 
 Phase 1 must choose the most specific evidence-supported type from the canonical

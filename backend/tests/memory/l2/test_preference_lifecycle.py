@@ -79,13 +79,19 @@ async def _ingest_response(store, adapter, event_id, text, response, *, observed
         ("我喜欢陶笛。", "陶笛", True),
     ],
 )
-async def test_overconfident_extraction_cannot_promote_isolated_experiences(
+async def test_preference_requires_independent_support_for_the_claimed_scope(
     tmp_path, text, target, expected
 ):
     store, adapter = await _open(tmp_path)
     try:
         response = _claim_response(target=target, text_target=True, cue="stable")
+        # The extractor always proposes a durable preference. Only a reviewer
+        # confirming general scope may support that horizon.
+        adapter.review_response = json.dumps({"reviews": [{
+            "claim_index": 0, "verdict": "supported", "preference_scope": "general" if expected else "occasion",
+        }]})
         await _ingest_response(store, adapter, "trial", text, response)
+        assert len(adapter.review_calls) == 1
         assert (await store.l1.get_user_visible_event("trial"))["content"] == text
         assertions = await store.l2.list_current_assertions(entity_id="user:u1")
         if expected:

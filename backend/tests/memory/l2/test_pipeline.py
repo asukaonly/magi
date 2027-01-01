@@ -87,6 +87,7 @@ class _FakeAdapter:
         self._fallback_response = self._responses[-1] if self._responses else "{}"
         self.calls: list[dict[str, object]] = []
         self.review_calls: list[dict[str, object]] = []
+        self.review_response: str | None = None
         self.provider_name = "openai"
         self.model_name = "gpt-test"
         self._client = SimpleNamespace(
@@ -116,6 +117,8 @@ class _FakeAdapter:
             response_text = self._responses.pop(0) if self._responses else self._fallback_response
         else:
             self.review_calls.append(call)
+            if self.review_response is not None:
+                response_text = self.review_response
         claim_ids = re.findall(r"\bclm_[0-9a-f]{32}\b", prompt)
         if claim_ids:
             response_text = response_text.replace('"claim:1"', json.dumps(claim_ids[0]))
