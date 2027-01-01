@@ -276,3 +276,31 @@ def test_named_subject_cannot_come_only_from_the_selected_value(text, linked, su
     assessment = assess_fact_page(trace, _page(events), events=events)
     assert assessment.usable is supported
     assert (assessment.strategy == "answer") is supported
+
+
+@pytest.mark.parametrize(("text", "value"), [
+    ("123", "123"), ("“北门”。", "北门"), ("copper!", "copper"), ("old@example.test", "old@example.test"),
+])
+def test_unsupported_standalone_value_cannot_verify_a_property_or_authorize_reuse(text, value):
+    events = _events(text)
+    trace = _review(events, _claim(value))
+    result = assess_fact_page(trace, _page(events), events=events)
+    assert result.strategy == "abstain" and not result.facts and not result.usable
+
+
+@pytest.mark.parametrize(("text", "value"), [
+    ("编号：123", "123"), ("门？北门。", "北门"), ("colour=copper", "copper"), ("連絡先 old@example.test", "old@example.test"),
+])
+def test_terse_originals_can_ground_a_reviewed_property(text, value):
+    events = _events(text)
+    trace = _review(events, _claim(value))
+    result = assess_fact_page(trace, _page(events), events=events)
+    assert result.strategy == "answer" and result.facts[0]["value"] == value and result.usable
+
+
+def test_a_whole_statement_can_explain_why_the_value_is_unknown():
+    events = _events("我的护照号码已更改。")
+    trace = _review(events, _claim("我的护照号码已更改", relation="context"), complete=False)
+    result = assess_fact_page(trace, _page(events), events=events)
+    assert result.facts[0]["quote"] == events[0]["content"]
+    assert "value" not in result.facts[0] and not result.usable

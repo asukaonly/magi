@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .evidence.released import intact_original
+from .fact_literals import supported_value_span
 from .recall_rendering import aggregate_by_statement
 
 
@@ -127,10 +128,10 @@ def delivered_fact_guidance(
             continue
         bound = {"memory_ref": ref, "quote": quote, "support": support, "limitation": limit}
         value = fact.get("value")
-        if (
-            support == "direct" and not limit and raw["strategy"] in {"answer", "qualify"}
-            and isinstance(value, str) and value.strip() and len(value) <= 240 and value in quote
-        ):
+        if support == "direct" and not limit:
+            span = supported_value_span(statement, value, "text") if isinstance(value, str) else None
+            if span is None or statement[span[0]:span[1]] != quote:
+                continue
             bound["value"] = value
         facts.append(bound)
 

@@ -1007,8 +1007,14 @@ conjunctions.
 The host binds each value to one occurrence in a unique sentence in the
 selected original, including any negation. A selected currency amount must
 carry the original unit, an identifier and email address must match in full,
-and dates and durations use the same literal check as other text. A valid
-literal does not prove whose property it is or authorize using an address.
+and dates and durations use the same literal check as other text. In an
+unstructured record the answer alone, even with surrounding punctuation,
+does not identify a property. Require text or digits outside the proposed
+value. The verifier still establishes the relationship. A short labeled
+value suffices. An exact-ID read or a typed observation has its own contract.
+Recheck the whole sentence and literal when releasing direct support to a
+consumer. A valid literal does not prove whose property it is or authorize
+using an address.
 The verification trace retains only references, offsets, content
 fingerprints, classifications and counts. No generated answer enters storage.
 A missing, invented, ambiguously located or clipped quotation cannot support

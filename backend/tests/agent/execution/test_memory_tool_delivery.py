@@ -40,7 +40,10 @@ def _fact_recall(strategy="answer", support="direct", limitation=""):
         "findings": [{"memory_ref": "dock", "statement": f"当时的安排是{quote}。"}],
         "answering_hints": {"prefer_direct_findings": True, "fact_guidance": {
             "strategy": strategy, "missing": [limitation] if limitation else [],
-            "facts": [{"memory_ref": "dock", "quote": quote, "support": support, "limitation": limitation}],
+            "facts": [{
+                "memory_ref": "dock", "quote": f"当时的安排是{quote}。", "value": "北码头",
+                "support": support, "limitation": limitation,
+            }],
         }},
     }
 
@@ -159,7 +162,7 @@ def test_budget_omission_removes_citation_and_asset_but_keeps_independent_answer
     recall["pagination"] = {"offset": 4, "returned": 3, "next_offset": 7}
     recall["asset_refs"] = [{"event_id": "large", "asset_ref_id": "hidden", "display_name": "unseen"}]
     recall["answering_hints"]["fact_guidance"]["facts"].append(
-        {"memory_ref": "large", "quote": "large original", "support": "direct", "limitation": ""},
+        {"memory_ref": "large", "quote": "large original", "value": "original", "support": "direct", "limitation": ""},
     )
     text, payload = _deliver_with_citations(recall, budget=3500)
     assert "unseen" not in text and "large original" not in text
@@ -172,7 +175,7 @@ def test_budget_omission_removes_citation_and_asset_but_keeps_independent_answer
 def test_missing_second_reference_limits_reply_to_delivered_part():
     recall = _fact_recall()
     recall["answering_hints"]["fact_guidance"]["facts"].append(
-        {"memory_ref": "absent", "quote": "hidden detail", "support": "direct", "limitation": ""},
+        {"memory_ref": "absent", "quote": "hidden detail", "value": "detail", "support": "direct", "limitation": ""},
     )
     rendered = deliver(recall)
     guidance = _hints(rendered)["fact_guidance"]
@@ -346,15 +349,25 @@ async def test_original_read_rejects_unrecognized_time_constraints(time_range):
 
 
 @pytest.mark.parametrize(("value", "visible"), [
-    ("北码头", True), ("南码头", False), ("当时", False), ("", False), (42, False),
+    ("北码头", True), ("南码头", False), ("当时的安排是雨天会改去北码头", False), ("", False), (42, False),
 ])
 def test_only_a_literal_from_the_bound_quote_reaches_the_model(value, visible):
     recall = _fact_recall()
     recall["answering_hints"]["fact_guidance"]["facts"][0]["value"] = value
-    fact = _hints(deliver(recall))["fact_guidance"]["facts"][0]
-    assert ("value" in fact) == visible
+    hints = _hints(deliver(recall))["fact_guidance"]
     if visible:
+        fact, = hints["facts"]
         assert fact["value"] == value and value in fact["quote"]
+    else:
+        assert hints["strategy"] == "abstain" and not hints["facts"]
+
+
+def test_a_direct_quote_cannot_omit_a_condition_or_negation():
+    recall = _fact_recall()
+    recall["findings"][0]["statement"] = "并不是" + recall["findings"][0]["statement"]
+    text, payload = _deliver_with_citations(recall)
+    assert _hints(text)["fact_guidance"]["strategy"] == "abstain"
+    assert "北码头" not in text and not payload.get("recalled_memories")
 
 
 @pytest.mark.parametrize(("support", "limit"), [

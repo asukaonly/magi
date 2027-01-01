@@ -50,3 +50,12 @@ def literal_span(text: str, value: str, kind: str) -> tuple[int, int, int, int] 
         if start <= a < b <= end and end - start <= 480:
             return start, end, a, b
     return None
+
+
+def supported_value_span(text: str, value: str, kind: str) -> tuple[int, int, int, int] | None:
+    """A bare value cannot establish a property. Meaning still requires review."""
+    span = literal_span(text, value, kind)
+    if span is None:
+        return None
+    _, _, a, b = span
+    return span if any(char.isalnum() for char in text[:a] + text[b:]) else None

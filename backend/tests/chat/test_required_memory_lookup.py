@@ -238,7 +238,10 @@ def _guided(strategy="answer", support="direct", limitation=""):
         insufficient_evidence=strategy != "answer",
         answering_hints={"fact_guidance": {
             "strategy": strategy,
-            "facts": [{"memory_ref": "note-2", "quote": "青鹭码头", "support": support, "limitation": limitation}],
+            "facts": [{
+                "memory_ref": "note-2", "quote": "冬季改线后从青鹭码头出发。",
+                "support": support, "limitation": limitation, "value": "青鹭码头",
+            }],
             "missing": [limitation] if limitation else [],
         }},
     )

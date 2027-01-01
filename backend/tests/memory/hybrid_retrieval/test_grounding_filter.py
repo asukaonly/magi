@@ -342,13 +342,20 @@ async def test_listwise_relevance_never_certifies_a_fact():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("response", [
-    {"support": []}, {"keep": []}, {"support": [{"idx": 17, "quote": "Distinct OCR record 16"}]},
-    {"complete": True, "usable": True, "support": [
+@pytest.mark.parametrize(("response", "count", "invalid"), [
+    ({"support": []}, 0, True),
+    ({"keep": []}, 0, True),
+    ({"complete": True, "usable": True, "support": [
+        {"idx": 17, "slot": 1, "value": "16", "format": "text", "relation": "direct"},
+    ]}, 0, False),
+    ({"complete": True, "usable": True, "support": [
         {"idx": 2, "slot": 1, "value": "Distinct OCR record 1", "format": "text", "relation": "direct"},
-    ]},
+    ]}, 0, False),
+    ({"complete": True, "usable": True, "support": [
+        {"idx": 2, "slot": 1, "value": "1", "format": "text", "relation": "direct"},
+    ]}, 1, False),
 ])
-async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_record(response):
+async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_record(response, count, invalid):
     payload = _payload(40, 0)
     originals = deepcopy(payload.l1_events)
     bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(response)))
@@ -360,8 +367,8 @@ async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_
     assert "grounding_filter" not in result.trace
     verified = result.trace["fact_verification"]
     assert verified["input_count"] == 16
-    assert ("degraded_reason" in verified) == (verified["verified_count"] == 0)
-    assert verified["verified_count"] == int("complete" in response)
+    assert ("degraded_reason" in verified) is invalid
+    assert verified["verified_count"] == count
     assert not verified.get("usable")  # Only the first 16 of 40 candidates were reviewed.
 
 

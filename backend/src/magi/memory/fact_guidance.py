@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from .fact_literals import literal_span, original_revision
+from .fact_literals import literal_span, original_revision, supported_value_span
 
 if TYPE_CHECKING:
     from .hybrid_retrieval.models import RetrievalQuery
@@ -96,7 +96,8 @@ def bind_details(
         key, text = event.get("event_id"), event.get("content")
         if not isinstance(key, str) or not key or not isinstance(text, str) or len(text) > content_cap:
             continue
-        span = literal_span(text, value, kind)
+        locate = supported_value_span if relation == "direct" else literal_span
+        span = locate(text, value, kind)
         if span is None:
             continue
         start, end, a, b = span

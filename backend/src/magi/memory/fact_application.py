@@ -8,7 +8,6 @@ from typing import Any
 
 from .evidence.released import intact_original, record_key
 from .fact_delivery import delivered_fact_guidance
-from .fact_literals import literal_span
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,11 +71,7 @@ def _reviewed_value(page: ReleasedPage) -> tuple[dict[str, Any], str, str] | Non
     fact, = review.facts
     ref, value = fact["memory_ref"], fact["value"]
     row = next(row for row in findings if row.get("memory_ref") == ref)
-    statement = row.get("statement")
-    if not isinstance(statement, str) or record_key(row) not in page.versions or not _owner_record(row):
-        return None
-    span = literal_span(statement, value, "text")
-    if span is None or statement[span[0]:span[1]] != fact["quote"]:
+    if record_key(row) not in page.versions or not _owner_record(row):
         return None
     return row, value, fact["quote"]
 
