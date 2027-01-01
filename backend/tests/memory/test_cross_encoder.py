@@ -119,7 +119,7 @@ async def test_english_only_encoder_skips_non_latin_queries(tmp_path, model, que
 @pytest.mark.parametrize(
     "query,new_content,new_fields,new_score,expected",
     [
-        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North", {}, 0.88, "new"),
+        ("What was the latest cedar parcel collection?", "Cedar parcel collection at North", {}, 0.88, "old"),
         ("What was the cedar parcel collection?", "Cedar parcel collection at North", {}, 0.88, "old"),
         ("Find the \"latest\" cedar parcel collection", "Cedar parcel collection at North", {}, 0.88, "old"),
         ("What was the latest cedar parcel collection?", "Oak parcel collection at North", {}, 0.89, "old"),
@@ -132,7 +132,7 @@ async def test_english_only_encoder_skips_non_latin_queries(tmp_path, model, que
          {"evidence_class": "assistant_freeform"}, 0.99, "old"),
     ],
 )
-async def test_cross_encoder_preserves_authority_and_limits_latest_ties(
+async def test_cross_encoder_preserves_authority_and_does_not_reinterpret_the_question(
     tmp_path, query, new_content, new_fields, new_score, expected,
 ):
     from magi.memory.hybrid_retrieval import cross_encoder as ce

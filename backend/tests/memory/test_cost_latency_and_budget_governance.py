@@ -178,7 +178,7 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
 
 
 @pytest.mark.asyncio
-async def test_memory_query_fast_path_and_merged_intent_with_thresholded_grounding():
+async def test_memory_query_merged_intent_with_thresholded_grounding():
     """Explicit title lookup uses 0 aux LLM calls; complex query uses <= 2."""
     events = [
         {"event_id": f"e-{i}", "source": "chat", "content": f"Rust async note {i}", "timestamp": 1_760_000_000.0 + i}
@@ -219,19 +219,20 @@ async def test_memory_query_fast_path_and_merged_intent_with_thresholded_groundi
         llm_provider_bridge=bridge,
     )
 
-    # 1. Explicit title lookup within a window -> rule fast-path: 0 LLM calls total
-    fast_payload = await service.query(
+    # A quoted title is interpreted once, retaining the caller window.
+    title_page = await service.query(
         RetrievalQuery(
             query='Find notes titled "Rust async"',
             time_range={"relative": "7d"},
             query_mode="event_stream",
         )
     )
-    assert fast_payload.trace["intent_source"] == "rule_fast_path"
-    assert fast_payload.trace["query_expansion_skipped"] == "rule_fast_path"
-    assert fast_payload.trace["grounding_filter"]["applied"] is False
-    assert fast_payload.trace["grounding_filter"]["skipped_reason"] == "below_candidate_threshold"
-    assert bridge.chat.await_count == 0
+    assert title_page.trace["intent_source"] == "llm"
+    assert title_page.trace["query_expansion_source"] == "merged_intent"
+    assert title_page.trace["grounding_filter"]["applied"] is False
+    assert title_page.trace["grounding_filter"]["skipped_reason"] == "below_candidate_threshold"
+    bridge.chat.assert_awaited_once()
+    bridge.chat.reset_mock()
 
     # 2. Complex unbounded question -> 1 merged intent+expansion LLM call, 0 standalone expansion, 0 grounding (<=15 items)
     complex_payload = await service.query(

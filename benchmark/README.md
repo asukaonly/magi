@@ -80,6 +80,12 @@ recorded decisions separately. An empty expected list means no direct
 answer. Review null labels, alternative correct wordings and invalid responses
 separately. Candidates are fixed here. This run cannot measure search recall,
 planner-selected identity constraints or execution of an action.
+
+Use the same local provider variables with `MAGI_EVAL_INTENT_REPORT` set
+to a new path and run `backend/tests/memory/journeys/test_intent_reviews.py`
+to isolate the planner. Score the requested operation and window together.
+Keep ambiguous labels and invalid outputs visible. This check does not
+establish that the requested source is available or can return a total.
 The following comparisons must stay separate when publishing results.
 
 | Report together | Guard against |

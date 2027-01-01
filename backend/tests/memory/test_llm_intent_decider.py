@@ -77,12 +77,10 @@ class TestLLMParsing:
 
         assert isinstance(result, LLMRefinement)
         assert result.content_query == "browsing history"
-        assert result.reasoning == "user asked about browsing"
-        assert result.entities is None
         assert result.semantic_frame is None
 
     @pytest.mark.asyncio
-    async def test_l2_entities_and_predicate_family(self, decider: LLMIntentDecider, mock_bridge):
+    async def test_flat_l2_keys_cannot_supply_a_missing_frame(self, decider: LLMIntentDecider, mock_bridge):
         mock_bridge.chat.return_value = json.dumps({
             "content_query": "Alice 和 Bob 的关系",
             "entities": ["Alice", "Bob"],
@@ -94,9 +92,9 @@ class TestLLMParsing:
         result = await decider.evaluate(IntentDeciderInput(query="Alice和Bob什么关系"))
 
         assert result is not None
-        assert result.entities == ["Alice", "Bob"]
-        assert result.subject_hint == "explicit"
-        assert result.predicate_family == "relationship"
+        assert result.semantic_frame is None
+        decision = decider.apply(rule_decision=_make_l2_rule_plan("asked"), refinement=result)
+        assert not decision.plans[0].conditions.entities
 
     @pytest.mark.asyncio
     async def test_l2_semantic_frame_creator(self, decider: LLMIntentDecider, mock_bridge):
@@ -191,9 +189,6 @@ class TestLLMParsing:
         )
 
         assert result is not None
-        assert result.entities == ["Nate", "Joanna"]
-        assert result.subject_hint == "explicit"
-        assert result.predicate_family == "preference"
         frame = result.semantic_frame
         assert isinstance(frame, L2SemanticFrame)
         assert frame.subject_scope == "multi"
@@ -214,14 +209,12 @@ class TestLLMParsing:
         )
         refinement = await decider.evaluate(IntentDeciderInput(query="When does Quiet Cafe open?"))
         assert refinement is not None
-        assert getattr(refinement, field) is None
+        assert refinement.semantic_frame is None
         result = decider.apply(
-            original_query="When does Quiet Cafe open?",
             rule_decision=_make_l2_rule_plan("original"),
             refinement=refinement,
         )
         assert result.plans[0].conditions.content_query == "Quiet Cafe opening"
-        assert refinement.reasoning == "lookup"
 
 
 # -----------------------------------------------------------------------
@@ -293,40 +286,15 @@ class TestLLMCallParams:
 class TestApplyRefinement:
     def test_overlays_content_query_on_l1_plan(self, decider: LLMIntentDecider):
         rule_decision = _make_l1_rule_plan(query="raw user query")
-        refinement = LLMRefinement(content_query="refined query", reasoning="r")
+        refinement = LLMRefinement(content_query="refined query")
 
         result = decider.apply(
-            original_query="raw user query",
             rule_decision=rule_decision,
             refinement=refinement,
         )
 
         assert result.plans[0].conditions.content_query == "refined query"
         assert result.source == "llm"
-        assert "llm: r" in result.reasoning
-
-    def test_overlays_l2_fields_on_l2_plan(self, decider: LLMIntentDecider):
-        rule_decision = _make_l2_rule_plan(query="原始查询")
-        refinement = LLMRefinement(
-            content_query="精炼查询",
-            entities=["Alice"],
-            subject_hint="explicit",
-            predicate_family="relationship",
-            reasoning="r",
-        )
-
-        result = decider.apply(
-            original_query="原始查询",
-            rule_decision=rule_decision,
-            refinement=refinement,
-        )
-
-        l2_conditions = result.plans[0].conditions
-        assert isinstance(l2_conditions, L2Conditions)
-        assert l2_conditions.content_query == "精炼查询"
-        assert l2_conditions.entities == ["Alice"]
-        assert l2_conditions.subject_hint == "explicit"
-        assert l2_conditions.predicate_family == "relationship"
 
     def test_derives_l2_flat_fields_from_semantic_frame(self, decider: LLMIntentDecider):
         from dataclasses import asdict
@@ -346,11 +314,9 @@ class TestApplyRefinement:
         refinement = LLMRefinement(
             content_query="animal Nate and Joanna both like",
             semantic_frame=frame,
-            reasoning="r",
         )
 
         result = decider.apply(
-            original_query="What animal do both Nate and Joanna like?",
             rule_decision=rule_decision,
             refinement=refinement,
         )
@@ -389,7 +355,7 @@ class TestApplyRefinement:
         )
         refinement = await decider.evaluate(IntentDeciderInput(query="orig", query_mode_hint="summary"))
         assert refinement is not None
-        assert refinement.entities == ["Alice"]
+        assert refinement.semantic_frame.query_family == "relationship"
         rule_decision = IntentDecision(
             plans=[
                 LayerQueryPlan(
@@ -413,7 +379,7 @@ class TestApplyRefinement:
             source="rule",
         )
         result = decider.apply(
-            original_query="orig", rule_decision=rule_decision, refinement=refinement
+            rule_decision=rule_decision, refinement=refinement
         )
         assert result.query_mode == "summary"
         assert [(plan.layer, plan.is_fallback) for plan in result.plans] == [
@@ -432,66 +398,17 @@ class TestApplyRefinement:
             "limit": 3,
         }
 
-    @pytest.mark.parametrize(
-        "original_query,content_query",
-        [
-            pytest.param(
-                "How many days before the team meeting did I attend the workshop on "
-                "'Effective Communication in the Workplace'?",
-                "communication skills workshop and meeting preparation",
-                id="quoted-title",
-            ),
-            pytest.param(
-                "Which vehicle did I take care of first in February, the bike or the car?",
-                "vehicle maintenance in february",
-                id="comparison",
-            ),
-        ],
-    )
-    def test_l1_validation_rejects_overly_broad_query(
-        self, decider: LLMIntentDecider, original_query, content_query
-    ):
-        rule_decision = _make_l1_rule_plan(query=original_query)
-        refinement = LLMRefinement(
-            content_query=content_query,
-            reasoning="bad",
-        )
-
-        result = decider.apply(
-            original_query=original_query,
-            rule_decision=rule_decision,
-            refinement=refinement,
-        )
-
-        # L1 validation rolls overly-broad refinement back to original_query.
-        assert result.plans[0].conditions.content_query == original_query
-
-    def test_l1_validation_preserves_specific_anchor_queries(self, decider: LLMIntentDecider):
-        original_query = (
-            "Which event did I attend first, the 'Effective Time Management' workshop or "
-            "the 'Data Analysis using Python' webinar?"
-        )
-        rule_decision = _make_l1_rule_plan(query=original_query)
-        refinement = LLMRefinement(
-            content_query="Effective Time Management workshop",
-            reasoning="ok",
-        )
-
-        result = decider.apply(
-            original_query=original_query,
-            rule_decision=rule_decision,
-            refinement=refinement,
-        )
-
-        # Refinement preserves a quoted span → kept.
-        assert result.plans[0].conditions.content_query == "Effective Time Management workshop"
+    def test_model_terms_can_retrieve_a_paraphrase_without_a_shared_prefix(self, decider):
+        rule = _make_l1_rule_plan(query="My bike?")
+        suggestion = "commuting by bicycle to work"
+        result = decider.apply(rule_decision=rule, refinement=LLMRefinement(content_query=suggestion))
+        assert result.plans[0].conditions.content_query == suggestion
 
     def test_empty_content_query_keeps_rule_query_for_l1(self, decider: LLMIntentDecider):
         rule_decision = _make_l1_rule_plan(query="rule query")
-        refinement = LLMRefinement(content_query="", entities=["X"], reasoning="r")
+        refinement = LLMRefinement(content_query="")
 
         result = decider.apply(
-            original_query="rule query",
             rule_decision=rule_decision,
             refinement=refinement,
         )

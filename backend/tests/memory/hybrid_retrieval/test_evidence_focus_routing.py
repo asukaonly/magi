@@ -40,15 +40,9 @@ def test_llm_evidence_focus_directly_sets_allowed_evidence_classes():
         predicate_family="preference",  # Phase 1 rule would say {USER_SELF_REPORT}
     )
     decision = _make_l2_plan(conditions)
-    refinement = LLMRefinement(
-        content_query="我浏览过哪些公司",
-        subject_hint="self",
-        predicate_family="preference",
-        evidence_focus="observed",  # LLM direct call overrides family-derived
-    )
+    refinement = LLMRefinement(content_query="我浏览过哪些公司", evidence_focus="observed")
 
     decider.apply(
-        original_query="我浏览过哪些公司",
         rule_decision=decision,
         refinement=refinement,
     )

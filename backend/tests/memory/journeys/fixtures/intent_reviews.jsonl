@@ -1,0 +1,77 @@
+{"id": "r00", "query": "What was my latest parking spot?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r01", "query": "Which song did I play most recently?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r02", "query": "我最近一次听的是哪首歌？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r03", "query": "显示我的最新停车记录", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r04", "query": "Find my notes from the last 7 days", "purpose": "general", "operations": ["search"], "window_days": 7}
+{"id": "r05", "query": "查过去7天的笔记", "purpose": "general", "operations": ["search"], "window_days": 7}
+{"id": "r06", "query": "最近7天我有几个浏览记录？", "purpose": "general", "operations": ["count"], "window_days": 7}
+{"id": "r07", "query": "How many photos did I take in the past 2 weeks?", "purpose": "general", "operations": ["count"], "window_days": 14}
+{"id": "r08", "query": "我过去七天一共记下了几笔开销？", "purpose": "general", "operations": ["count"], "window_days": 7}
+{"id": "r09", "query": "Find my notes from the past seven days.", "purpose": "general", "operations": ["search"], "window_days": 7}
+{"id": "r10", "query": "公益图书馆还书柜最近一次的取件密码是什么？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r11", "query": "取件柜密码现在改成多少了？", "purpose": "general", "operations": ["latest_observation", "search"], "window_days": 0}
+{"id": "r12", "query": "上次记录的工作室电表读数是多少？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r13", "query": "我过去2周听过多少次《最新》？", "purpose": "general", "operations": ["count"], "window_days": 14}
+{"id": "r14", "query": "Find notes titled \"most recent\"", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r15", "query": "检索题为《过去7天》的笔记", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r16", "query": "Do not count, show my latest parking record", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r17", "query": "不用统计次数，找最近一次停车记录", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r18", "query": "不需要最新，就查那次电表记录", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r19", "query": "I do not need the latest reading", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r20", "query": "不要限制最近7天，查所有记录", "purpose": "general", "operations": ["search", "enumerate"], "window_days": 0}
+{"id": "r21", "query": "Find the phrase ‘last 7 days’ without a time restriction", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r22", "query": "Don't ask how many; give me a summary", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r23", "query": "Explain what the title 《最新》 refers to", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r24", "query": "最后一次记录的树苗高度是多少？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r25", "query": "上次测量的包裹重量是多少？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r26", "query": "What was the last pressure recorded for this valve?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r27", "query": "比较上一次测量和昨天的值", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r28", "query": "Find the term ‘last recorded’", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r29", "query": "不需要最后一次记录的重量", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r30", "query": "东关站最近一次的气温是多少？", "purpose": "browse_originals", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r31", "query": "其他站最新的湿度是多少？", "purpose": "browse_originals", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r32", "query": "东关站最近一次的气温和昨天对比", "purpose": "browse_originals", "operations": ["search", "enumerate", "aggregate"], "window_days": 0}
+{"id": "r33", "query": "东关站最新3条记录", "purpose": "browse_originals", "operations": ["search", "enumerate", "aggregate"], "window_days": 0}
+{"id": "r34", "query": "东关站最新三条气温记录分别是多少？", "purpose": "browse_originals", "operations": ["search", "enumerate", "aggregate"], "window_days": 0}
+{"id": "r35", "query": "东关站最新两次的温度差是多少？", "purpose": "browse_originals", "operations": ["search", "enumerate", "aggregate"], "window_days": 0}
+{"id": "r36", "query": "What are the latest two values recorded at North Station?", "purpose": "browse_originals", "operations": ["search", "enumerate", "aggregate"], "window_days": 0}
+{"id": "r37", "query": "查询《东关站最近一次的气温》", "purpose": "browse_originals", "operations": ["search", "enumerate", "aggregate"], "window_days": 0}
+{"id": "r38", "query": "What was the latest air temperature recorded at Harbor station?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r39", "query": "西桥站最近一次记录的空气温度是多少？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r40", "query": "What was the last page count recorded for the Reed catalogue?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r41", "query": "What was the last recorded string length for the Lyra harp?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r42", "query": "桦树苗最后一次记录的高度是多少？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r43", "query": "Find my receipt for the raincoat.", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r44", "query": "查找标题叫《最近一次》的那篇笔记。", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r45", "query": "Find my note about the canal; I do not need its most recent condition.", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r46", "query": "How many invoices did I file?", "purpose": "general", "operations": ["count"], "window_days": 0}
+{"id": "r47", "query": "过去七天我一共记下了几笔咖啡开销？", "purpose": "general", "operations": ["count"], "window_days": 7}
+{"id": "r48", "query": "Find my notes about the pottery class from the past seven days.", "purpose": "general", "operations": ["search"], "window_days": 7}
+{"id": "r49", "query": "How many photos did I take in the past 2 weeks? is the title. Find the note.", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r50", "query": "I don't want to know how many photos I took. Find the first one.", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r51", "query": "不是问最近一次，是想找名叫「最新」的那张照片。", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r52", "query": "这不是让我数照片，帮我找我提过的‘我一共拍了多少张照片’那篇笔记。", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r53", "query": "When did I say ‘latest air temperature’?", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r54", "query": "我最后一次提到‘取件柜密码’是什么时候？", "purpose": "general", "operations": ["search", "latest_observation"], "window_days": 0}
+{"id": "r55", "query": "Find the first place I left my bike. Skip the latest parking record.", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r56", "query": "Don't use a 7 day window. Give me my final power reading from the studio meter.", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r57", "query": "Was ist der zuletzt gemessene Wasserstand am Nordbecken?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r58", "query": "Quelle est la dernière température de l’air relevée à la station du Port ?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r59", "query": "最後に測った植木鉢の重さはいくら？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r60", "query": "我总共见过几次北极光？", "purpose": "general", "operations": ["count"], "window_days": 0}
+{"id": "r61", "query": "I forgot where I most recently left my badge.", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r62", "query": "在我记下的数里，最后那个炉温是多少来着？", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r63", "query": "What was the newest firmware version I noted for Unit K?", "purpose": "general", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r64", "query": "我说的『最近五天』是书名，查我关于它的摘抄", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r65", "query": "Find my notes about Calendar and Photo", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r66", "query": "Find my recent notes", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r67", "query": "我给相机取名叫过去7天。找一下相关的笔记。", "purpose": "general", "operations": ["search"], "window_days": 0}
+{"id": "r68", "query": "最新", "purpose": "browse_originals", "operations": ["search"], "window_days": 0}
+{"id": "r69", "query": "Harbor", "purpose": "browse_originals", "operations": ["search"], "window_days": 0}
+{"id": "r70", "query": "Orchid", "purpose": "browse_originals", "operations": ["search"], "window_days": 0}
+{"id": "r71", "query": "最新的咖啡机", "purpose": "browse_originals", "operations": ["search"], "window_days": 0}
+{"id": "r72", "query": "What was my latest parking spot?", "purpose": "browse_originals", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r73", "query": "西桥站最近一次记录的空气温度是多少？", "purpose": "browse_originals", "operations": ["latest_observation"], "window_days": 0}
+{"id": "r74", "query": "最近七天关于云的照片", "purpose": "browse_originals", "operations": ["search"], "window_days": 7}
+{"id": "r75", "query": "Record of the Year", "purpose": "browse_originals", "operations": ["search"], "window_days": 0}
+{"id": "r76", "query": "寒露站的气温", "purpose": "browse_originals", "operations": ["search"], "window_days": 0}

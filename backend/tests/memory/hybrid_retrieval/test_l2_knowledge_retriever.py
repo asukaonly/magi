@@ -421,7 +421,7 @@ async def test_model_relation_and_hop_fields_control_structured_traversal(
     )
     decision = IntentDecision(query_mode="exact_fact", plans=[LayerQueryPlan(layer="L2", conditions=conditions)])
     decider.apply(
-        original_query="albums of artists I like", rule_decision=decision, refinement=refinement
+        rule_decision=decision, refinement=refinement
     )
     assert conditions.content_query == "music catalog"
     embeddings = SimpleNamespace(

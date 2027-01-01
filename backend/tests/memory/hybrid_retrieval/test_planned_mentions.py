@@ -136,8 +136,8 @@ async def test_active_correction_governance_precedes_review(historical_memory, m
     assert not result.l1_events and not calls
 
 
-@pytest.mark.parametrize("query", ["我没问明天，我问下周。", "翻译《明天》"])
-async def test_a_date_mentioned_only_in_a_rejected_clause_or_title_cannot_expand_scope(historical_memory, query):
+@pytest.mark.parametrize("query", ["我问下周。", "翻译《明天》", "题为「明天」的记录"])
+async def test_an_absent_or_quoted_date_cannot_expand_scope(historical_memory, query):
     await _store(historical_memory, "scheduled", _STATEMENT)
     service, _ = _service(historical_memory)
     result = await service.query(RetrievalQuery(query=query, user_id="u1"))

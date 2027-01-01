@@ -51,12 +51,6 @@ def compute_diff(
     )
     if llm_refinement.content_query and llm_refinement.content_query != rule_content_query:
         parts.append("content_query")
-    if llm_refinement.entities is not None:
-        parts.append("entities")
-    if llm_refinement.subject_hint is not None:
-        parts.append("subject_hint")
-    if llm_refinement.predicate_family is not None:
-        parts.append("predicate_family")
     if llm_refinement.semantic_frame is not None:
         parts.append("semantic_frame")
     summary = "applied: " + ",".join(parts) if parts else "applied: empty"

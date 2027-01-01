@@ -94,7 +94,7 @@ CONTROLS = [
 ]
 
 
-async def query_memory(tmp_path, question, observations, bridge, *, source="field_notes", prepare=None):
+async def query_memory(tmp_path, question, observations, bridge, *, source="field_notes", prepare=None, pages=None):
     memory = build_memory_store(
         persist_dir=str(tmp_path), enable_l0=False, enable_l2=True, enable_l3=False, enable_l4=False
     )
@@ -130,8 +130,16 @@ async def query_memory(tmp_path, question, observations, bridge, *, source="fiel
                 memory_query=port, personal_retrieval=personal_port(port)
             ),
         )
-        result = await invoke_tool(MemoryQueryTool(), {"query": question, "limit": 2}, context)
+        params = {"query": question, "limit": 2}
+        result = await invoke_tool(MemoryQueryTool(), params, context)
         assert result.success, result.error
+        if pages is not None:
+            pages.append(result.data["recall"])
+            offset = pages[0]["pagination"]["next_offset"]
+            if offset is not None:
+                page = await invoke_tool(MemoryQueryTool(), {**params, "page_offset": offset}, context)
+                assert page.success, page.error
+                pages.append(page.data["recall"])
         return result.data
     finally:
         await memory.shutdown()
@@ -345,15 +353,17 @@ async def test_ordinary_document_search_can_return_a_related_original(tmp_path):
     ("上次记录的工作室电表读数是多少？",
      ["工作室电表读数是 412。工作室电表读数是 413。", "工作室电表读数是 550。工作室电表读数是 550。"], "550"),
 ])
-async def test_named_numeric_observations_without_an_auxiliary_model(tmp_path, question, records, new_value):
-    data = await query_memory(tmp_path, question, records, None)
-    recall = data["recall"]
-    assert recall["answerability"] == "sufficient"
-    assert recall["answering_hints"]["must_not_claim_current_state"]
-    assert recall["answering_hints"]["latest_observation_scope"] == "retrieved_records"
-    assert new_value in recall["findings"][0]["statement"]
-    assert recall["findings"][0]["memory_ref"] == "observation-1"
-    assert recall["findings"][1]["memory_ref"] == "observation-0"
+async def test_no_model_retrieves_observations_without_certifying_recency(tmp_path, question, records, new_value):
+    pages = []
+    await query_memory(tmp_path, question, records, None, pages=pages)
+    for recall in pages:
+        assert recall["answerability"] == "unreviewed" and recall["insufficient_evidence"]
+        assert not recall["answering_hints"].get("prefer_direct_findings")
+        assert "latest_observation_scope" not in recall["answering_hints"]
+        assert 0 < len(recall["findings"]) <= 2
+    originals = [row["statement"] for page in pages for row in page["findings"]]
+    assert all(text in records for text in originals)
+    assert any(new_value in text for text in originals)
 
 
 @pytest.mark.asyncio

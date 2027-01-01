@@ -292,11 +292,14 @@ async def test_service_structured_recall_excludes_corrected_l1_events(tmp_path) 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("query", [
-    "How many browser visits to example.com in the last 7 days?",
-    "过去7天我浏览 example.com 多少次？",
+@pytest.mark.parametrize(("query", "expression"), [
+    ("How many browser visits to example.com in the last 7 days?", "last 7 days"),
+    ("过去7天我浏览 example.com 多少次？", "过去7天"),
 ])
-async def test_count_window_reaches_structured_source_with_no_classifier(tmp_path, ensure_memory_schema, query) -> None:
+async def test_count_window_reaches_structured_source_only_with_a_bound_operation(
+    tmp_path, ensure_memory_schema, query, expression,
+) -> None:
+    import json
     import time
     from magi.memory.hybrid_retrieval.models import RetrievalConfig
 
@@ -318,9 +321,25 @@ async def test_count_window_reaches_structured_source_with_no_classifier(tmp_pat
         memory = SimpleNamespace(
             l1=store, l0=None, l2=None, l3=None, l4=None, memory_db_path=str(memory_db_path),
         )
-        service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
-        payload = await service.query(RetrievalQuery(query=query, user_id="user-1"))
-        assert payload.trace["intent_source"] == "rule_fast_path"
+        request = RetrievalQuery(query=query, user_id="user-1")
+        offline = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
+        plain = await offline.query(request)
+        assert plain.trace["intent_source"] == "rule_fallback"
+        assert not plain.structured_results and not plain.trace["resolved_time_range"]
+
+        async def intent(**kwargs):
+            assert kwargs["event_context"]["request_kind"] == "memory:hybrid_retrieval_intent"
+            return json.dumps({
+                "query_mode": "event_stream", "content_query": "example.com",
+                "recall_shape": {"operation": "count", "domain_hint": "browser"},
+                "query_temporal": {"kind": "rolling_window", "raw_expression": expression, "unit": "day", "count": 7},
+            })
+
+        service = HybridRetrievalService(
+            memory, config=RetrievalConfig(query_expansion_enabled=False), llm_provider_bridge=SimpleNamespace(chat=intent),
+        )
+        payload = await service.query(request)
+        assert payload.trace["intent_source"] == "llm"
         result, = payload.structured_results
         assert result["summary"]["metric_total"] == 5
         assert {row["event_id"] for row in result["items"]} == {"visit-1", "visit-6"}

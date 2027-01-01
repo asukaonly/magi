@@ -315,7 +315,7 @@ class IntentDecision:
     plans: List[LayerQueryPlan] = field(default_factory=list)
     time_range: Optional[TimeRange] = None  # host-resolved caller or semantic calendar restriction
     reasoning: Optional[str] = None
-    source: str = "llm"  # "llm" | "rule_fallback" | "rule_fast_path"
+    source: str = "llm"  # "llm" | "rule_fallback"
     recall_shape: RecallShape = field(default_factory=RecallShape)
     planned_day: str | None = None  # ISO civil day derived by the host
     expanded_queries: List[str] = field(default_factory=list)

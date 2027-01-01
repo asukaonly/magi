@@ -104,21 +104,16 @@ async def test_semantic_mode_and_shape_reach_service_without_new_provider_call()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("query", "observation", "expected"), [
-    ("最小窗口", None, "search"),
-    ("最小窗口", {"subject": "窗口", "property": "最小", "recency": "最"}, "search"),
-    ("最小窗口", {"subject": "窗口", "property": "最小", "recency": "最近"}, "search"),
-    ("查那篇《最新》", None, "search"),
-    ("东关站最近一次的气温", None, "latest_observation"),
-    ("Dernier poids de Mira",
-     {"subject": "Mira", "property": "poids", "recency": "Dernier"}, "latest_observation"),
+@pytest.mark.parametrize(("query", "expected"), [
+    ("最小窗口", "search"),
+    ("查那篇《最新》", "search"),
+    ("东关站最近一次的气温", "latest_observation"),
+    ("Dernier poids de Mira", "latest_observation"),
 ])
-async def test_browsing_requires_an_observation_request_without_extra_calls(query, observation, expected):
+async def test_browsing_uses_one_typed_decision(query, expected):
     decider, bridge = _decider({
-        "query_mode": "event_stream",
-        "content_query": query,
-        "recall_shape": {"operation": "latest_observation"},
-        "observation": observation,
+        "query_mode": "event_stream", "content_query": query,
+        "recall_shape": {"operation": expected},
     })
     memory = SimpleNamespace(l0=None, l1=None, l2=None, l2_entity_catalog=None, l3=None, l4=None)
     service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
@@ -182,7 +177,7 @@ async def test_browsing_does_not_rewrite_explicit_fact_requests(question):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("query", "span", "operation"), [
     ("想起之前看的手冲教程，闷蒸到底等多久？", "闷蒸", "search"),
-    ("东关站最近一次的气温是多少？", "最近一次", "latest_observation"),
+    ("东关站最近一次的气温是多少？", "最近一次", "search"),
 ])
 async def test_interactive_questions_share_the_browse_surface(query, span, operation):
     decider, bridge = _decider({

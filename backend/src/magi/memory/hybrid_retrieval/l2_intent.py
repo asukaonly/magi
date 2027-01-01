@@ -5,8 +5,6 @@ from __future__ import annotations
 from .models import L2Conditions, L2SemanticFrame, SemanticConstraint
 from .assertion_query import parse_assertion_query
 
-_VALID_SUBJECT_HINTS = {"self", "explicit", "none"}
-_VALID_PREDICATE_FAMILIES = {"preference", "relationship", "profile_fact", "activity", "unknown"}
 _VALID_QUERY_FAMILIES = {"affinity", "relationship", "profile", "activity", "lookup"}
 _VALID_SUBJECT_SCOPES = {"self", "explicit", "multi", "none"}
 _VALID_SUBJECT_MODES = {"self", "single", "multi", "none"}

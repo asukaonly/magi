@@ -55,17 +55,12 @@ class TestComputeDiff:
             query_mode="exact_fact",
             plans=[LayerQueryPlan(layer="L2", conditions=L2Conditions(content_query="x"))],
         )
-        refinement = LLMRefinement(
-            content_query="x",  # same as rule → not flagged
-            entities=["Alice"],
-            subject_hint="explicit",
-            predicate_family="relationship",
-        )
-        applied, summary = compute_diff(rule, refinement)
-        assert applied is True
-        assert "entities" in summary
-        assert "subject_hint" in summary
-        assert "predicate_family" in summary
+        from magi.memory.hybrid_retrieval.models import L2SemanticFrame
+
+        refinement = LLMRefinement(content_query="x", semantic_frame=L2SemanticFrame(
+            query_family="relationship", subject_scope="explicit", answer_kind="person",
+        ))
+        assert compute_diff(rule, refinement) == (True, "applied: semantic_frame")
 
 
 # -----------------------------------------------------------------------

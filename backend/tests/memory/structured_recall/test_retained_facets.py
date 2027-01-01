@@ -113,9 +113,21 @@ async def test_retained_source_fields_reach_chat_after_cleanup(tmp_path, monkeyp
         ))
         assert (await store.cleanup_l1_data())["archived_events"] == 5
         assert await store.l1.get_active_event("old") is None
-        service = HybridRetrievalService(store, config=RetrievalConfig(
-            intent_decider_llm_enabled=False, query_expansion_enabled=False,
-        ))
+        import json
+        from types import SimpleNamespace
+
+        async def interpret(**kwargs):
+            assert kwargs["event_context"]["request_kind"] == "memory:hybrid_retrieval_intent"
+            return json.dumps({
+                "query_mode": "event_stream", "content_query": "example.com",
+                "recall_shape": {"operation": "count", "domain_hint": "browser"},
+                "query_temporal": {"kind": "rolling_window", "raw_expression": "last 180 days", "unit": "day", "count": 180},
+            })
+
+        service = HybridRetrievalService(
+            store, config=RetrievalConfig(query_expansion_enabled=False, grounding_filter_enabled=False),
+            llm_provider_bridge=SimpleNamespace(chat=interpret),
+        )
 
         async def recall(local=False):
             return await service.query(RetrievalQuery(

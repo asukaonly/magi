@@ -222,9 +222,6 @@ class HybridRetrievalExecutionMixin(
         if not host._config.query_expansion_enabled:
             payload.trace["query_expansion_skipped"] = "disabled"
             return
-        if getattr(decision, "source", None) == "rule_fast_path":
-            payload.trace["query_expansion_skipped"] = "rule_fast_path"
-            return
 
         precomputed = list(getattr(decision, "expanded_queries", None) or [])
         if precomputed:

@@ -166,13 +166,14 @@ Each mode defines a `QueryModePlan` with:
 
 The evidence assembler and reducer fields are the mode contract, not a guarantee that every named reducer has a dedicated implementation today. If a named assembler or reducer is not registered, the hybrid retrieval service still returns normal layer payloads and answer-facing findings for that mode. In the current implementation, `activity_summary` is exposed through the mode registry and `memory_query` tool; its `activity_digest` / `time_window_aggregate` entries describe the intended reduced evidence shape while the answer-facing path prioritizes L3 summary findings and falls back to L1 activity evidence.
 
-**Fallback / auto routing**: Tool callers should pass an explicit `query_mode` when the answer shape is clear. Product-facing search surfaces and uncertain tool callers may omit `query_mode` to request auto routing. The existing query-only intent request returns a validated mode and requested recall shape. The host maps that mode to registered plans and preserves explicit caller constraints. If the model is absent, fails, or returns an unknown mode, routing defaults to `exact_fact`; words appearing in a negated instruction cannot select a mode. Unknown evidence focus adds no class restriction: the query family alone does not establish whether the user wants declared or observed evidence. Governance and evidence-basis labels still apply. Requested exhaustive coverage never implies that the source actually supports a total. The workbench trace exposes the requested mode, resolved mode, executed layers, and per-layer result counts.
+**Fallback / auto routing**: Tool callers should pass an explicit `query_mode` when the answer shape is clear. Product-facing search surfaces and uncertain tool callers may omit `query_mode` to request auto routing. The existing query-only intent request returns a validated mode and requested recall shape. The host maps that mode to registered plans and preserves explicit caller constraints. If the model is absent, fails, or returns an unknown mode, routing defaults to `exact_fact`; query words alone do not select a fallback mode. Unknown evidence focus adds no class restriction: the query family alone does not establish whether the user wants declared or observed evidence. Governance and evidence-basis labels still apply. Requested exhaustive coverage never implies that the source actually supports a total. The workbench trace exposes the requested mode, resolved mode, executed layers, and per-layer result counts.
 
 A caller-supplied time window bounds the records available for retrieval.
 Even a short query in that window can request a count, a list or a total.
-Only an explicit record operation or supported query window can skip intent
-refinement. Other queries may use one merged intent and expansion call when
-enabled. Literal previews and the offline fallback remain available.
+The query-only call can combine classification and expansion. The host
+does not bypass it on the strength of words in the query. Literal previews
+and the offline fallback remain available. They return search evidence
+without inferring an operation, query-derived date range or total.
 
 **Query time**: The same query-only intent call returns either unknown, an explicit
 no-time judgment, a grounded calendar operation with a declared boundary, or a
@@ -250,7 +251,7 @@ expander. Do not forward candidate text. Use the configured limit (two by
 default, hard cap five) and one deadline for generation, search and review.
 Preserve time, identity, context, source, domain and event constraints, and
 review new results under the same policy. A timeout leaves primary results
-intact. Fast-path decisions remain model-free for expansion. Merge repeated
+intact. Merge repeated
 event IDs before selection without replacing original evidence or authority.
 
 ### Original records in answers
@@ -357,16 +358,14 @@ containment after channel merging, so vector or structured results cannot bypass
 the topology constraint. Platform checks may follow a person's `PRESENCE_OF`
 links to verify an `ON_PLATFORM` relation. Unproven targets are excluded.
 
-The intent router recognizes direct requests for the latest retained record,
-counts, and numeric day/week windows in English and Chinese. Quoted titles
-and rejected clauses cannot create a date filter or select an operation.
-Explicit caller modes and date ranges take precedence. Named subjects that
-need catalog resolution, comparisons, live mailbox state and ambiguous scopes
-continue through the semantic classifier. Structured source counts use the
-same resolved date interval as layer queries.
-Named retained-value lookups in original-record browsing preserve an explicit
-latest operation even when semantic routing returns ordinary fact search.
-The property and subject still need evidence before selecting a reading.
+The classifier interprets the operation, domain, freshness, time and query
+terms together. Respect quoted titles and rejected requests. The semantic
+frame alone supplies entity roles and relation direction. A proposed
+search phrase may be a paraphrase. It cannot change the caller's mode,
+source, identity or calendar constraints. Structured counts and layer
+queries share the same resolved interval. A query-only interpretation is
+fallible. A result without a verified observation is not evidence of which
+value was latest.
 
 The semantic retrieval classifier sends its fixed schema and predicate catalog as
 a cacheable system prefix. OpenAI requests share a stable classifier routing
@@ -1128,12 +1127,9 @@ between semantic and lexical ranking. Without one, reuse the existing
 single scoped missing-evidence attempt. Apply the same recipient, source,
 time and correction checks to the results. Ranking cannot establish a fact.
 
-A latest reading requires an explicit request or distinct verbatim subject,
-property and recency spans. A bare term stays searchable even if the model
-classifies it as an observation. Only interactive, event-only latest readings
-use the short comparison prompt. The host orders verified candidates.
-Fact verification, planned dates, mixed evidence and answer projection
-keep their full checks. An attempted intent failure records `intent_degraded_reason`
+The classifier distinguishes a request for one latest reading from a
+list or comparison. The host cannot upgrade an ordinary search based on
+recency words. An attempted intent failure records `intent_degraded_reason`
 and uses the rule plan. A policy skip does not manufacture an intent failure.
 
 Standalone expansion requests and validates a single JSON object
@@ -1199,9 +1195,8 @@ historical questions with usable semantic separation. Scores are ranking
 features, never probabilities or an authorization to answer.
 
 The optional cross-encoder scores event text without numeric epoch timestamps.
-Keep the L1 evidence authority prior on positive scores. Only explicit newest
-requests may break a near tie using trusted occurrence times among comparable
-same-source observations sharing query terms and authority. An English-only
+Keep the L1 evidence authority prior on positive scores. Do not promote
+near ties based on question wording. An English-only
 registered cross-encoder skips non-Latin queries. The heuristic ranking stays
 in force and the trace records `unsupported_query_script`.
 
