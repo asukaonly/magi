@@ -153,6 +153,11 @@ class ChatInstruction:
     event_id: str
     occurred_at: float
 
+    @property
+    def sets_communication_preference(self) -> bool:
+        """A request to retain a fact grants no authority to choose how to respond."""
+        return self.action in {"set", "change", "correct"}
+
 
 @dataclass(slots=True)
 class L2Phase1FactClaim:

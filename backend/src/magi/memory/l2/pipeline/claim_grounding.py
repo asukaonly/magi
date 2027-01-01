@@ -96,13 +96,11 @@ def _style_instruction(claim: L2Phase1FactClaim) -> str | None:
 def _reviewed_communication_choice(claim: L2Phase1FactClaim, event: L2BatchEvent) -> bool:
     """Require a standing instruction bound to this claim and this chat event."""
     instruction = claim.chat_instruction
-    return bool(
-        instruction and instruction.action in {"set", "change", "correct", "stop", "remember"}
-        and instruction.event_id == event.event_id
-        and claim.predicate.upper() in {
-            _STYLE, "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
-        }
-    )
+    if not instruction or instruction.event_id != event.event_id:
+        return False
+    if claim.predicate.upper() == "DISALLOWED_FORM_OF_ADDRESS":
+        return instruction.action == "stop"
+    return claim.predicate.upper() in {_STYLE, "PREFERRED_FORM_OF_ADDRESS"} and instruction.sets_communication_preference
 
 
 def normalize_phase1_claim_contract(

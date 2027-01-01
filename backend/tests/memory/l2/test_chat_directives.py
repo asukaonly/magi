@@ -122,6 +122,18 @@ async def test_private_identity_and_ungrounded_instructions_do_not_take_effect(
     assert _receipts(store) == [("e1", "suggest", proposed, None)]
 
 
+async def test_retaining_a_fact_cannot_choose_an_address_or_response_style(l2_store_with_schema):
+    store = l2_store_with_schema
+    for event, trait, value in [
+        ("name", "communication.address.preferred", "许航"),
+        ("style", "communication.response_style.preferred", "Short replies"),
+    ]:
+        key = await store.upsert_assertion_candidate(_candidate("remember", event, value, trait))
+        assert (await store.get_tom_assertion(assertion_id=key))["user_feedback"] != "confirmed"
+    assert _receipts(store) == []
+    assert not (await UserProfileProjectionBuilder(store).build()).preferred_form_of_address
+
+
 async def test_chat_style_confirmation_and_receipt_commit_or_rollback_together(
     l2_store_with_schema, monkeypatch
 ):

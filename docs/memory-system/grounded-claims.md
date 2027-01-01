@@ -103,8 +103,10 @@ the matching active address. The forbidden-address list has one governed slot.
 A second distinct prohibition stops the matching active name immediately, but
 replacing an existing confirmed list requires a decision. Correcting the spelling
 of a name alone does not declare a prohibition.
-An explicitly remembered, durable preference can
-be affirmed without changing the target of an existing confirmed preference.
+A request to remember a fact cannot choose how to address the user or
+how to reply. These choices require an explicit set, change or correction.
+An explicitly remembered, durable affinity can be affirmed without changing
+the target of an existing confirmed preference.
 Sensitive identity statements and proposals still require a decision, and a
 conflict with an authoritative version is bound to that exact version. Repeated
 evidence alone produces no new change. A chat directive has user-authored

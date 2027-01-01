@@ -146,6 +146,7 @@ async def test_review_cannot_borrow_a_directive_even_when_the_name_matches(direc
     ("set", "E1.S2", "stable", True),
     ("set", "E1.S1", "stable", False),
     ("change", "E1.S2", "one_off", False),
+    ("remember", "E1.S2", "stable", False),
     ("suggest", "E1.S2", "stable", False),
     ("none", "", "stable", False),
 ])

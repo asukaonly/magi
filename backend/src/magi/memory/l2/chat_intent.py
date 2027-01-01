@@ -16,6 +16,7 @@ from .phase1_models import (
     L2TemporalCue,
 )
 
+_COMMUNICATION_PREFERENCES = frozenset({"PREFERRED_FORM_OF_ADDRESS", "PREFERRED_COMMUNICATION_STYLE"})
 _DIRECTIVES = frozenset({"set", "change", "correct", "stop", "remember", "suggest"})
 
 
@@ -26,9 +27,7 @@ def directive_supports_claim(
     action = review.get("chat_action")
     if action == "temporary":
         return False
-    if action in ("set", "suggest") and claim.predicate not in {
-        "PREFERRED_FORM_OF_ADDRESS", "PREFERRED_COMMUNICATION_STYLE",
-    }:
+    if action in ("set", "suggest") and claim.predicate not in _COMMUNICATION_PREFERENCES:
         return False
     if action == "stop" and claim.predicate != "DISALLOWED_FORM_OF_ADDRESS":
         return False
@@ -75,6 +74,9 @@ def reviewed_chat_instruction(
         return None
     if review.get("directive_ref") != claim.evidence_span.ref or "directive_quote" in review:
         return None
-    if predicate == "DISALLOWED_FORM_OF_ADDRESS" and action != "stop":
-        return None
-    return ChatInstruction(action, event.event_id, event.timestamp)
+    instruction = ChatInstruction(action, event.event_id, event.timestamp)
+    if predicate == "DISALLOWED_FORM_OF_ADDRESS":
+        return instruction if action == "stop" else None
+    if predicate in _COMMUNICATION_PREFERENCES and action != "suggest":
+        return instruction if instruction.sets_communication_preference else None
+    return instruction

@@ -21,6 +21,7 @@ from memory.l2.test_llm_service import (
         ("chat", "set", "E1.S1", "unspecified", False, "set"),
         ("chat", "set", "E1.S1", "unspecified", True, "suggest"),
         ("chat", "suggest", "E1.S1", "unspecified", False, "suggest"),
+        ("chat", "remember", "E1.S1", "stable", False, None),
         ("chat", "set", "E1.S1", "one_off", False, None),
         ("chat", "change", "E1.S1", "recent", False, None),
         ("chat", "set", "E2.S1", "stable", False, None),

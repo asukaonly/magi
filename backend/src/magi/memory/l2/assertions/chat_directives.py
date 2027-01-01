@@ -41,14 +41,8 @@ def governed_instruction(candidate: dict[str, Any]) -> ChatInstruction | None:
         return ChatInstruction("suggest", instruction.event_id, instruction.occurred_at)
     if trait == _FORBIDDEN:
         return instruction if instruction.action == "stop" else None
-    if trait in {_ADDRESS, _STYLE} and instruction.action in {
-        "set",
-        "suggest",
-        "change",
-        "correct",
-        "remember",
-    }:
-        return instruction
+    if trait in {_ADDRESS, _STYLE}:
+        return instruction if instruction.sets_communication_preference or instruction.action == "suggest" else None
     if trait == "preference.affinity" and instruction.action in {"change", "correct", "remember"}:
         return instruction
     return None
