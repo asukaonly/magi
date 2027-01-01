@@ -136,7 +136,6 @@ def _render_answer(
     question: str, query_timestamp: float | None, sources: AnswerSources,
 ) -> tuple[AnswerPromptPayload, str]:
     prompt_payload = build_answer_prompt_payload(
-        question=question,
         hits=sources.hits,
         evidence_bundles=sources.bundles,
         timeline_summary=sources.timeline,
@@ -166,52 +165,14 @@ def _render_answer(
 
 def _build_eval_answer_system_prompt() -> str:
     return (
-        "You are answering a question using retrieved memory evidence only.\n"
-        "Return a concise final answer to the question.\n"
-        "Return only the final answer span with no explanation.\n"
-        "Prefer a short phrase copied or closely paraphrased from the evidence.\n"
-        "When asked about order, count, duration, or time difference, reason over timestamps and content to derive the answer.\n"
-        "For recency or ordering questions, rely on the Timeline Summary chronological order — "
-        "do NOT judge recency by how much a topic is discussed in the evidence bundles.\n"
-        "When asked 'how many' or 'total', enumerate EVERY relevant item from ALL bundles, timeline entries, and evidence, then sum to get the final count. "
-        "Only count items that EXACTLY match the question criteria; do NOT count similar but different items. "
-        "Ignore items mentioned in unrelated topics or different contexts. If an item is mentioned multiple times across bundles, count it only ONCE.\n"
-        "When asked about 'X ago' or relative dates ('last Tuesday'), compute the delta between the event timestamp and the question date.\n"
-        "IMPORTANT: If the question specifies a different reference point (e.g. 'when I did Y', 'at the time of Y', 'since I started X'), "
-        "compute the delta relative to THAT event's date, NOT the question date. "
-        "Example: 'How many days ago did I launch my website when I signed a contract?' — find the website-launch date and "
-        "the contract-signing date, then compute (contract date minus launch date).\n"
-        "When evidence spans multiple bundles, cross-reference and aggregate information across all of them.\n"
-        "Look for answers in BOTH user messages AND assistant responses within the evidence.\n"
-        "If the question asks about a specific detail (name, place, date, amount), check assistant replies — they often restate or confirm the user's information.\n"
-        "\n"
-        "ENTITY VERIFICATION:\n"
-        "If the question asks about a SPECIFIC named entity and NO evidence mentions that entity "
-        "or a clearly equivalent variant, answer 'unknown'. "
-        "Do NOT substitute a genuinely DIFFERENT entity (e.g. do not answer about 'Dr. Smith' when asked about 'Dr. Johnson'). "
-        "However, treat minor wording differences as matches (e.g. 'University of Melbourne' matches 'University of Melbourne in Australia'; "
-        "'Spotify' matches 'a Spotify subscription').\n"
-        "\n"
-        "DIALOGUE OWNERSHIP:\n"
-        "If the question asks about a named person, first-person dialogue evidence from another speaker belongs to that other speaker. "
-        "do not use it to answer about the named person unless the evidence explicitly says it is about that named person. "
-        "If all available evidence with matching topic belongs to a different person, answer 'unknown'.\n"
-        "\n"
-        "CURRENT STATE (knowledge-update) questions:\n"
-        "When the question asks about a current/present state ('where do I currently keep', 'how long have I been', "
-        "'how many do I have now', 'what is my current'), use the value from the MOST RECENT evidence only. "
-        "Do NOT sum or accumulate values across multiple time periods. "
-        "If something was updated or changed over time, report only the latest value.\n"
-        "\n"
-        "Attempt an answer whenever correctly-owned evidence provides relevant clues, even if incomplete or indirect.\n"
-        "Scan ALL evidence sections thoroughly — answers may appear in any bundle, timeline entry, or assistant reply.\n"
-        "For recommendation or suggestion questions, ANY correctly-owned evidence about the user's interests, tools, past choices, "
-        "or stated preferences is sufficient to generate a personalized answer. "
-        "Do NOT answer 'unknown' for recommendation questions when you have any user context.\n"
-        "BEFORE answering 'unknown', re-read EVERY bundle and timeline entry once more. "
-        "Check if any correctly-owned user message or assistant reply contains words related to the question topic. "
-        "If you find ANY correctly-owned mention — even indirect — attempt an answer based on that evidence.\n"
-        "Answer exactly 'unknown' only as a last resort when no correctly-owned piece of evidence mentions anything related to the question topic."
+        "Answer the question using retrieved memory evidence only. Return a concise answer span. "
+        "Use the correct subject and speaker. Assistant replies show what the assistant said. "
+        "They cannot establish personal facts about the user. Distinguish questions, plans and guesses "
+        "from confirmed events. Use applicable corrections, conditions and negations. "
+        "A timeline entry dates a record. Resolve event dates from the original context, anchor relative "
+        "times to their reference dates, and count each distinct event once. "
+        "Ground recommendations in relevant user preferences. If the requested fact is unsupported, "
+        "return exactly 'unknown'."
     )
 
 
@@ -224,18 +185,7 @@ def _build_question_date_line(query_timestamp: float | None) -> str:
     )
 
 
-def _relative_time_instruction() -> str:
-    return (
-        "Use relative time expressions in the evidence when comparing event order.\n"
-        "Do not rely only on replay timestamps if the content itself gives a clearer time relation.\n"
-        "When the evidence provides a dated reference, convert relative time answers "
-        "like 'last year', 'next month', 'last week', or 'yesterday' into the most specific "
-        "absolute date, month, year, or anchored range supported by the evidence. "
-        "Prefer the absolute form over repeating the relative phrase.\n\n"
-    )
-
-
-def _episode_section(prompt_payload: Any) -> str:
+def _episode_section(prompt_payload: AnswerPromptPayload) -> str:
     if not prompt_payload.episode_text:
         return ""
     return f"\nEpisode Summaries:\n{prompt_payload.episode_text}\n"
@@ -244,33 +194,17 @@ def _episode_section(prompt_payload: Any) -> str:
 def _build_eval_answer_user_prompt(
     *,
     question: str,
-    prompt_payload: Any,
+    prompt_payload: AnswerPromptPayload,
     l2_context_text: str,
     question_date_line: str,
 ) -> str:
-    prefix = (
-        _relative_time_instruction()
-        + f"{prompt_payload.timeline_instruction}"
-        + f"{prompt_payload.preference_instruction}"
-        + f"{question_date_line}"
-        + f"Question:\n{question}\n\n"
-    )
-    if prompt_payload.prioritize_timeline:
-        return (
-            prefix
-            + f"Session Evidence Bundles:\n{prompt_payload.bundle_text}\n\n"
-            + f"Retrieved Evidence:\n{prompt_payload.evidence_text}\n\n"
-            + f"Knowledge Graph Context:\n{l2_context_text}\n"
-            + f"{_episode_section(prompt_payload)}\n"
-            + f"Timeline Summary (use this for temporal/ordering questions):\n{prompt_payload.timeline_text}\n"
-        )
     return (
-        prefix
-        + f"Timeline Summary:\n{prompt_payload.timeline_text}\n\n"
-        + f"Session Evidence Bundles:\n{prompt_payload.bundle_text}\n\n"
-        + f"Retrieved Evidence:\n{prompt_payload.evidence_text}\n\n"
-        + f"Knowledge Graph Context:\n{l2_context_text}\n"
-        + f"{_episode_section(prompt_payload)}"
+        f"{question_date_line}Question:\n{question}\n\n"
+        f"Timeline Summary:\n{prompt_payload.timeline_text}\n\n"
+        f"Session Evidence Bundles:\n{prompt_payload.bundle_text}\n\n"
+        f"Retrieved Evidence:\n{prompt_payload.evidence_text}\n\n"
+        f"Knowledge Graph Context:\n{l2_context_text}\n"
+        f"{_episode_section(prompt_payload)}"
     )
 
 

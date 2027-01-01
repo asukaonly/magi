@@ -48,10 +48,9 @@ class TestDedupFocusHints:
 
     def test_all_deduped_shows_focus_hint(self):
         payload = build_answer_prompt_payload(
-            question="What streaming service do I use?",
             hits=[
-                {"session_id": "s1", "turn_id": "s1:turn-3", "content": "I use Spotify."},
-                {"session_id": "s1", "turn_id": "s1:turn-5", "content": "My Spotify playlist."},
+                {"session_id": "s1", "turn_id": "s1:turn-3", "author_type": "user", "content": "I use Spotify."},
+                {"session_id": "s1", "turn_id": "s1:turn-5", "author_type": "user", "content": "My Spotify playlist."},
             ],
             evidence_bundles=[
                 {
@@ -70,10 +69,9 @@ class TestDedupFocusHints:
     @pytest.mark.parametrize("with_evidence", [False, True])
     def test_prompt_assembly_keeps_unique_hits_and_deduplicates_bundled_turns(self, with_evidence):
         payload = build_answer_prompt_payload(
-            question="What do I like?",
             hits=(
                 [
-                    {"session_id": "s1", "turn_id": "s1:turn-3", "content": "I like cats."},
+                    {"session_id": "s1", "turn_id": "s1:turn-3", "author_type": "user", "content": "I like cats."},
                     {"session_id": "s2", "turn_id": "s2:turn-1", "content": "I also like dogs."},
                 ]
                 if with_evidence
@@ -108,5 +106,20 @@ class TestDedupFocusHints:
             else "(no grouped evidence bundles)"
         )
         assert payload.timeline_text == "(no timeline summary available)"
-        assert payload.prioritize_timeline is False
-        assert payload.timeline_instruction == ""
+
+
+def test_matching_turn_ids_do_not_silence_other_speakers_sessions_or_the_full_source():
+    full = "Lead. " * 900 + "Final correction."
+    user = {"turn_id": "t", "author_type": "user", "content": "Did you say yes?"}
+    reply = {"turn_id": "t", "author_type": "assistant", "content": full}
+    payload = build_answer_prompt_payload(
+        hits=[dict(reply, session_id="a"), dict(user, session_id="b", content="I changed my mind.")],
+        evidence_bundles=[{"session_id": "a", "events": [
+            user, reply, dict(user), {"content": "first unbound line"}, {"content": "second unbound line"},
+        ]}],
+    )
+    assert payload.bundle_text.count("Did you say yes?") == 1
+    assert "role=assistant" in payload.bundle_text
+    assert "first unbound line" in payload.bundle_text and "second unbound line" in payload.bundle_text
+    assert full in payload.evidence_text and "I changed my mind." in payload.evidence_text
+    assert "speaker=assistant" in payload.evidence_text

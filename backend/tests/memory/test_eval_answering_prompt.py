@@ -7,29 +7,14 @@ import pytest
 from magi.memory.eval_support.answer_synthesis import _build_eval_answer_system_prompt
 
 
-def test_eval_system_prompt_declares_speaker_attribution_policy():
-    prompt = _build_eval_answer_system_prompt()
-    assert "DIALOGUE OWNERSHIP:" in prompt
-    assert (
-        "first-person dialogue evidence from another speaker belongs to that other speaker"
-        in prompt
-    )
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "question,temporal", [("Which event happened first?", True), ("What do I like?", False)]
-)
-async def test_synthesis_composes_temporal_evidence_without_claiming_answer_quality(
-    monkeypatch, question, temporal
-):
+@pytest.mark.parametrize("question", [
+    "Which event happened first?", "What do I like?", "Any recommendations?", "我最早参加了哪一个？",
+])
+async def test_synthesis_keeps_attributed_evidence_in_the_same_order_for_every_question(question):
     from magi.memory.eval_support import answer_synthesis
     from magi.memory.answering import build_answer_prompt_payload
 
-    relative_instruction = "RELATIVE-TIME-POLICY-CANARY\n"
-    monkeypatch.setattr(
-        answer_synthesis, "_relative_time_instruction", lambda: relative_instruction
-    )
     user_text = "I attended a workshop last Saturday."
     assistant_text = "Assistant background context canary."
     bundles = [
@@ -72,11 +57,10 @@ async def test_synthesis_composes_temporal_evidence_without_claiming_answer_qual
             "event_date": "2023-04-01",
         }
     )
-    hits = [{"turn_id": "t1", "session_id": "s1", "content": user_text}]
+    hits = [{"turn_id": "t1", "session_id": "s1", "author_type": "user", "content": user_text}]
     payload = build_answer_prompt_payload(
-        question=question, hits=hits, evidence_bundles=bundles, timeline_summary=timeline
+        hits=hits, evidence_bundles=bundles, timeline_summary=timeline
     )
-    assert payload.prioritize_timeline is temporal
     assert payload.bundle_text.count(user_text) == 1
     assert user_text not in payload.evidence_text
     assert assistant_text in payload.bundle_text
@@ -88,7 +72,6 @@ async def test_synthesis_composes_temporal_evidence_without_claiming_answer_qual
         payload.bundle_text
         == f"[bundle 1] session=s1\n- role=user turn=t1: {user_text}\n- role=assistant turn=t2: {assistant_text}"
     )
-    assert ("TIMELINE PRIORITY" in payload.timeline_instruction) is temporal
     captured = []
 
     class Adapter:
@@ -108,10 +91,10 @@ async def test_synthesis_composes_temporal_evidence_without_claiming_answer_qual
         adapter=Adapter(),
     )
     prompt = captured[-1]["content"]
-    assert prompt.startswith(relative_instruction)
+    assert question in prompt and "TIMELINE PRIORITY" not in prompt
     assert "Question date: 2023-04-05" in prompt
     assert user_text in prompt and assistant_text in prompt
-    assert (prompt.index("Workshop timeline canary.") > prompt.index(assistant_text)) is temporal
+    assert prompt.index("Workshop timeline canary.") < prompt.index(assistant_text)
     assert prompt.index("Workshop timeline canary.") < prompt.index(
         "Later webinar timeline canary."
     )
