@@ -8,11 +8,11 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
-from ..events.reply_feedback import excludes_durable_feedback, is_local_reply_critique, is_single_turn_request
+from ..events.reply_feedback import excludes_durable_feedback, is_local_reply_critique
 from ..memory.l2.profile_protection import requires_profile_confirmation
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
-from .relationship_boundaries import is_boundary_request
+from .relationship_boundaries import norm_duration
 
 _PROFILE_FAMILIES = {
     "preference_profile",
@@ -20,26 +20,11 @@ _PROFILE_FAMILIES = {
     "state_profile",
 }
 
-# After the observer nominates a norm, require a durable request or an explicit
-# shared convention in the source itself. Unrecognized wording can be skipped.
-_DURABLE_NORM_CUE = re.compile(
-    r"以后|今后|平时|每次|通常|只在|除非|我(?:更?喜欢|不喜欢|偏好|习惯|不希望)|"
-    r"别再|不要再|别拿|不要拿|我们(?:约定|的暗号|的梗)|就叫它|"
-    r"\b(?:always|never|usually|whenever|only when|unless|from now on|in future|"
-    r"i (?:prefer|like|dislike)|our (?:rule|running joke|code word)|let['’]s call)\b",
-    re.IGNORECASE,
-)
-_AMBIGUOUS_NORM = re.compile(
+_AMBIGUOUS_TASK_RULE = re.compile(
     r"[?？“”「」『』\"]|(?<!\w)['‘]|['’](?!\w)|"
     r"(?:假如|假设|比如|举例|不是让你|(?:他|她|别人|朋友|同事|我爸|我妈|老板)说|就这一次|仅限这次)|"
     r"\b(?:what if|suppose|for example|just this once|(?:he|she|they) (?:said|says)|didn['’]t mean)\b",
     re.IGNORECASE,
-)
-
-
-_DIRECT_RELATIONSHIP_REQUEST = re.compile(
-    r"请|希望你|跟我|陪我|让我|听我|叫我|喊我|告诉我|先说|先问|先听|提醒我|"
-    r"\b(?:please|i want you to|let me|call me|ask me|tell me|listen to me)\b", re.I,
 )
 
 
@@ -48,7 +33,7 @@ def select_turn_observations(
     relationship_feedback: bool = False,
 ) -> list[InteractionObservation]:
     """Reserve one whole-utterance slot per turn, also when replaying a frozen batch."""
-    if is_local_reply_critique(user_message):
+    if not relationship_feedback and is_local_reply_critique(user_message):
         return []
     ordinary: list[InteractionObservation] = []
     norm = None
@@ -62,12 +47,12 @@ def select_turn_observations(
         confidence = args.get("confidence")
         if (
             category not in ALLOWED_NORM_CATEGORIES
+            or args.keys() != {"signal_type", "category", "duration", "evidence_text", "confidence"}
             or isinstance(confidence, bool)
             or not isinstance(confidence, (int, float))
             or not 0.65 <= confidence <= 1
             or not _is_norm_grounded(
-                norm_text=_text(args.get("norm_text")), evidence_text=_text(args.get("evidence_text")),
-                user_message=user_message, relationship_feedback=relationship_feedback,
+                duration=args.get("duration"), evidence_text=args.get("evidence_text"), user_message=user_message,
             )
         ):
             continue
@@ -283,7 +268,7 @@ async def _apply_task_preference(
         or not 0 < len(message) <= MAX_NORM_CONTENT_CHARS or args.get("evidence_text") != message
         or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
         or not 0.65 <= confidence <= 1
-        or _AMBIGUOUS_NORM.search(message) or excludes_durable_feedback(message)
+        or _AMBIGUOUS_TASK_RULE.search(message) or excludes_durable_feedback(message)
         or _LEARNING_VETO.search(message)
     ):
         return False
@@ -330,16 +315,9 @@ async def _apply_persona_relationship_signal(
     if confidence < 0.65:
         return False
     evidence_text = _text(args.get("evidence_text"))
-    if not _is_grounded_in_user_message(evidence_text, user_message):
+    if not observation.is_shared_norm and not _is_grounded_in_user_message(evidence_text, user_message):
         return False
-    signal_type = _text(args.get("signal_type")) or "boundary"
-    norm_text = _text(args.get("norm_text"))
-    if signal_type.casefold() == "shared_norm" and not _is_norm_grounded(
-        norm_text=norm_text,
-        evidence_text=evidence_text,
-        user_message=user_message, relationship_feedback=relationship_feedback,
-    ):
-        return False
+    signal_type = _text(args.get("signal_type"))
 
     kwargs: dict[str, Any] = {
         "user_id": user_id,
@@ -348,7 +326,6 @@ async def _apply_persona_relationship_signal(
         "milestone_key": _text(args.get("milestone_key")),
         "trust_delta": _clamp_float(args.get("trust_delta"), default=0.0, low=-0.2, high=0.2),
         "category": _text(args.get("category")),
-        "norm_text": norm_text,
         "evidence_text": evidence_text,
         "confidence": confidence,
         "turn_id": _text(turn_id),
@@ -385,22 +362,15 @@ def _has_meaningful_evidence(compact_evidence: str) -> bool:
     return len(alnum_chars) >= 4
 
 
-def _is_norm_grounded(
-    *, norm_text: str, evidence_text: str, user_message: str, relationship_feedback: bool = False,
-) -> bool:
-    """Only admit a complete, unambiguous utterance that fits the durable norm."""
+def _is_norm_grounded(*, duration: object, evidence_text: object, user_message: str) -> bool:
+    """Bind the nominated rule to one uncut source and an enforceable lifetime."""
     message = user_message.strip()
     return (
         0 < len(message) <= MAX_NORM_CONTENT_CHARS
-        and _has_meaningful_evidence(_compact_for_match(message))
-        and evidence_text.strip() == message
-        and (not norm_text or norm_text.strip() == message)
-        and (
-            bool(_DURABLE_NORM_CUE.search(message)) or is_boundary_request(message)
-            or (relationship_feedback and bool(_DIRECT_RELATIONSHIP_REQUEST.search(message)))
-        )
-        and not (excludes_durable_feedback(message) if relationship_feedback else is_single_turn_request(message))
-        and not _AMBIGUOUS_NORM.search(message)
+        and any(char.isalnum() for char in message)
+        and evidence_text == message
+        and duration == norm_duration(message)
+        and not _LEARNING_VETO.search(message)
     )
 
 

@@ -219,7 +219,6 @@ class SelfMemory:
         milestone_key: str = "",
         trust_delta: float = 0.0,
         category: str = "",
-        norm_text: str = "",
         evidence_text: str = "",
         confidence: float = 0.0,
         turn_id: str = "",
@@ -250,7 +249,7 @@ class SelfMemory:
             )
         elif signal == "shared_norm":
             norm_category = str(category or "").strip().lower() or "style"
-            content = str(norm_text or evidence_text or "").strip()
+            content = evidence_text.strip()
             if not content:
                 return False
             saved = await growth.upsert_norm(

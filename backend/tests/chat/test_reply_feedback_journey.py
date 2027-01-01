@@ -35,7 +35,7 @@ from magi.personality.self_memory import SelfMemory
     ("turn", "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议。", "this exchange only"),
     ("relationship", "我讲自己的糗事时，别跟着别人一起损我。", "with this persona"),
     ("user", "When I share bad news, listen first.", "across personas"),
-    ("relationship", "Just this once, listen first.", "this exchange only"),
+    ("relationship", "Just this once, listen first.", "with this persona"),
     ("user", "这次先让我吐槽。", "across personas"),
 ])
 async def test_feedback_guidance_is_local_and_cannot_acknowledge_storage(
@@ -106,7 +106,7 @@ async def test_private_agreement_needs_matching_situation_persona_and_live_evide
         store, suffix="fb", text=text, feedback_scope="relationship", execution_mode="agent_run",
     )
     norm = InteractionObservation("persona_relationship_signal", dict(
-        signal_type="shared_norm", category="style", norm_text=text, evidence_text=text, confidence=0.99,
+        signal_type="shared_norm", category="style", duration="ongoing", evidence_text=text, confidence=0.99,
     ))
     analyze = AsyncMock(return_value=BatchInteractionAnalysis(
         turn_analyses={prior: DEFAULT_ANALYSIS, outcome: replace(DEFAULT_ANALYSIS, memory_observations=[norm])},

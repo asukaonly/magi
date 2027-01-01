@@ -339,22 +339,20 @@ async def test_live_batch_requires_complete_bindings_and_exact_effect_keys(monke
         assert await analyze(bad_rows) is None
 
 
-@pytest.mark.parametrize("message,allowed", [
-    ("这次别跟我开玩笑。", False),
-    ("我不喜欢你刚才那句。", False),
-    ("以后就这样吧。", False),
-    ("以后别这样了。", False),
-    ("下次也这样？", False),
-    ("I didn't like your last message.", False),
-    ("Always do that.", False),
-    ("请把你的性格改成更毒舌。", False),
-    ("Please change your personality to be less serious.", False),
-    ("以后叫我七七。", True),
-    ("我吐槽的时候，先听我说完。", True),
-    ("以后我说家里的事，别拿我爸开玩笑。", True),
-    ("Please let me finish when I vent about work.", True),
+@pytest.mark.parametrize("message,duration,allowed", [
+    ("这次别跟我开玩笑。", "once", False),
+    ("Always do that.", None, False),
+    ("We agreed.", "unsure", False),
+    ("这次聊天请别讲笑话。", "ongoing", False),
+    ("这次聊天请别讲笑话。", "session", True),
+    ("今天请别讲笑话。", "today", True),
+    ("以后叫我七七。", "ongoing", True),
+    ("我吐槽的时候，先听我说完。", "ongoing", True),
+    ("以后我提到‘雾灯’，请只问我想不想散步。", "ongoing", True),
+    ("今後は私が愚痴を言っている時はまず話を聞いて。", "ongoing", True),
+    ("Please let me finish when I vent about work.", "ongoing", True),
 ])
-def test_private_feedback_preserves_only_a_complete_actionable_convention(message, allowed):
+def test_private_feedback_preserves_only_a_complete_actionable_convention(message, duration, allowed):
     from dataclasses import replace
     from magi.personality.interaction_persistence import decode_interaction_analysis, encode_interaction_analysis
 
@@ -363,7 +361,7 @@ def test_private_feedback_preserves_only_a_complete_actionable_convention(messag
         "turn_id": "private", "outcome": "success", "memory_observations": [
             {"kind": "profile_signal", "arguments": {"evidence_text": message, "confidence": 0.99}},
             {"kind": "persona_relationship_signal", "arguments": {
-                "signal_type": "shared_norm", "category": "style", "norm_text": message,
+                "signal_type": "shared_norm", "category": "style", "duration": duration,
                 "evidence_text": message, "confidence": 0.98,
             }},
             {"kind": "task_preference", "arguments": {"evidence_text": message, "confidence": 0.95}},
@@ -376,4 +374,4 @@ def test_private_feedback_preserves_only_a_complete_actionable_convention(messag
         assert len(observations) == int(allowed)
         if allowed:
             assert observations[0].is_shared_norm
-            assert observations[0].arguments["norm_text"] == message
+            assert observations[0].arguments["evidence_text"] == message

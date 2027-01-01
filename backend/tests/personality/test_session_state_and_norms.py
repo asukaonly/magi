@@ -281,7 +281,7 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
                             "arguments": {
                                 "signal_type": "shared_norm",
                                 "category": "style",
-                                "norm_text": turn.user_message,
+                                "duration": "ongoing",
                                 "evidence_text": turn.user_message,
                                 "confidence": 0.9,
                             },
@@ -500,7 +500,7 @@ async def test_disabling_state_memory_blocks_relationship_norms_while_keeping_ca
             arguments={
                 "signal_type": "shared_norm",
                 "category": "style",
-                "norm_text": "聊技术先说结论再展开",
+                "duration": "ongoing",
                 "evidence_text": "以后聊技术先说结论再展开",
                 "confidence": 0.92,
             },
@@ -579,7 +579,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
                 arguments={
                     "signal_type": "shared_norm",
                     "category": "boundary",
-                    "norm_text": secret_quote,
+                    "duration": "ongoing",
                     "evidence_text": secret_quote,
                     "confidence": 0.9,
                 },
@@ -602,7 +602,7 @@ async def test_forgetting_source_event_removes_relationship_norm_and_scrubs_evid
                 arguments={
                     "signal_type": "shared_norm",
                     "category": "style",
-                    "norm_text": kept_quote,
+                    "duration": "ongoing",
                     "evidence_text": kept_quote,
                     "confidence": 0.9,
                 },
@@ -662,7 +662,7 @@ async def test_ungrounded_or_fabricated_shared_norms_are_rejected(stores) -> Non
                 arguments={
                     "signal_type": "shared_norm",
                     "category": "style",
-                    "norm_text": "以后都用英文回复",
+                    "duration": "ongoing",
                     "evidence_text": "好，以后都用英文",
                     "confidence": 0.95,
                 },
@@ -679,7 +679,7 @@ async def test_ungrounded_or_fabricated_shared_norms_are_rejected(stores) -> Non
     )
     assert applied_expanded is False
 
-    # Case 2: Model quotes an authentic substring but invents an unrelated norm_text
+    # An authentic substring still cannot authorize a partial rule.
     applied_unrelated = await apply_interaction_observations(
         observations=[
             InteractionObservation(
@@ -687,7 +687,7 @@ async def test_ungrounded_or_fabricated_shared_norms_are_rejected(stores) -> Non
                 arguments={
                     "signal_type": "shared_norm",
                     "category": "style",
-                    "norm_text": "以后都用英文回复",
+                    "duration": "ongoing",
                     "evidence_text": "今天加班好累啊",
                     "confidence": 0.95,
                 },
@@ -770,20 +770,22 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
 
 
 
-@pytest.mark.parametrize(("message", "evidence", "candidate"), [
-    ("以后不要用英文回复", "以后不要用英文回复", "以后用英文回复"),
-    ("不是让你以后都用英文回复，我是让你把引用保留原文。", "以后都用英文回复", "以后都用英文回复"),
-    ("工作邮件用英文，平时用中文。", "工作邮件用英文，平时用中文。", "平时用英文，工作邮件用中文。"),
-    ("只在我问到时给建议。", "只在我问到时给建议。", "每次都给建议。"),
-    ("今天加班好累啊", "今天加班好累啊", "今天加班好累啊"),
-    ("Okay", "Okay", "Okay"),
-    ("She said: always reply in English.", "She said: always reply in English.", ""),
-    ("What if I said please reply in English?", "What if I said please reply in English?", ""),
+@pytest.mark.parametrize(("message", "evidence", "duration"), [
+    ("以后不要用英文回复", "以后用英文回复", "ongoing"),
+    ("不是让你以后都用英文回复，我是让你把引用保留原文。", "以后都用英文回复", "ongoing"),
+    ("工作邮件用英文，平时用中文。", "平时用英文，工作邮件用中文。", "ongoing"),
+    ("只在我问到时给建议。", "每次都给建议。", "ongoing"),
+    ("今天别跟我开玩笑。", "今天别跟我开玩笑。", "ongoing"),
+    ("I am working.", "I am working.", "session"),
+    ("好", "好", "once"),
+    ("Okay", "Okay", None),
+    ("...", "...", "ongoing"),
+    ("Don't save this rule.", "Don't save this rule.", "ongoing"),
 ])
-def test_uncertain_or_rewritten_shared_norms_are_skipped(message, evidence, candidate):
+def test_partial_or_unbounded_shared_norms_are_skipped(message, evidence, duration):
     from magi.personality.interaction_observation_router import _is_norm_grounded
 
-    assert not _is_norm_grounded(norm_text=candidate, evidence_text=evidence, user_message=message)
+    assert not _is_norm_grounded(duration=duration, evidence_text=evidence, user_message=message)
 
 
 @pytest.mark.asyncio
@@ -848,7 +850,7 @@ async def test_forget_carryover_uses_origin_not_last_decay(stores):
 ])
 def test_complete_durable_norm_preserves_qualifiers(statement):
     from magi.personality.interaction_observation_router import _is_norm_grounded
-    assert _is_norm_grounded(norm_text=statement, evidence_text=statement, user_message=statement)
+    assert _is_norm_grounded(duration="ongoing", evidence_text=statement, user_message=statement)
 
 
 @pytest.mark.asyncio
@@ -870,7 +872,7 @@ async def test_boundary_reservation_survives_batch_and_recovery_without_profile_
 
     def norm(text):
         return dict(kind="persona_relationship_signal", arguments=dict(
-            signal_type="shared_norm", category="boundary", norm_text=text, evidence_text=text, confidence=0.9,
+            signal_type="shared_norm", category="boundary", duration="ongoing", evidence_text=text, confidence=0.9,
         ))
 
     rows = [

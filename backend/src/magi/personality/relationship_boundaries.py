@@ -7,8 +7,6 @@ from datetime import datetime, time, timedelta
 import hashlib
 import re
 
-from ..events.reply_feedback import is_single_turn_request
-
 
 # A bare acknowledgment, laughter or a model-supplied label never grants permission.
 _CHANGE = re.compile(
@@ -60,9 +58,11 @@ def is_proactive_limit(content: str) -> bool:
     return bool(_PROACTIVE.search(content))
 
 
-def is_boundary_request(content: str) -> bool:
-    """Require an explicit user directive before accepting a scoped restriction or edit."""
-    return bool(_LIMIT.search(content) or _CHANGE.search(content) or is_proactive_limit(content))
+def norm_duration(text: str) -> str:
+    """Return the expiry the host can enforce for a nominated rule."""
+    if _SESSION.search(text):
+        return "session"
+    return "today" if _TODAY.search(text) else "ongoing"
 
 
 def _portable_limit(text: str) -> str:
@@ -127,8 +127,6 @@ def norm_scope(
     text: str, *, category: str, session_ref: str, accepted_at: float,
 ) -> NormScope | None:
     """Resolve time, audience and exact amendment target from the user's own words."""
-    if is_single_turn_request(text):
-        return None
     expires_at = None
     by_day, by_session = _TODAY.search(text), _SESSION.search(text)
     if by_session and not session_ref:

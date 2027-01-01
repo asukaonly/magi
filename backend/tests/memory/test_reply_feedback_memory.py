@@ -281,8 +281,8 @@ def test_recent_reference_alone_does_not_turn_ordinary_preferences_into_feedback
     "这次请先给结论。", "我不喜欢你刚才那句。", "以后就这样吧。", "请把你的人设改成毒舌。",
     "Just this once, call me Max.", "Please change your name to Max.",
 ])
-def test_private_feedback_cannot_promote_a_local_reaction_or_persona_edit(text):
+def test_private_feedback_always_keeps_its_receipt_and_cannot_enter_l2(text):
     event = _event("relationship", content=text)
     assert event.metadata_json["feedback_target_message_id"] == "bubble-2"
-    assert event.metadata_json["reply_feedback_scope"] == "turn"
+    assert event.metadata_json["reply_feedback_scope"] == "relationship"
     assert not event.cognition_eligible and not event_allows_l2_projection(event)

@@ -84,15 +84,17 @@ Memory observations are optional explicit durable evidence from the user's own w
   Only a complete, explicit owner statement can establish that scope. Never infer it from a missing dimension.
   Never invent or translate an aspect. A change of value does not change the aspect. Omit the attribute value.
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
-  optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,
-  evidence_text, confidence
-  Emit shared_norm only for interpersonal norms, explicit limits or shared conventions
-  expressed by the user. Use boundary also for explicit exceptions, changes, revocations
-  and limits scoped to today or the current chat. Do not infer permission from humor or silence.
-  Copy the complete user message verbatim into both norm_text and evidence_text. Skip mixed
-  topics, quotes, hypotheticals, ambiguous, single-reply or truncated messages. Keep all conditions.
+  optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"),
+  evidence_text, confidence.
+  For shared_norm, quote just the user's explicit interaction rule or shared convention verbatim
+  in evidence_text, including every condition, exception and punctuation. Give its duration:
+  "once" for one response or task, "today", "session" for this chat or recent limits, or "ongoing"
+  for a standing rule. A boundary includes changes, revocations and restrictions.
+  The entire statement must establish a self-contained rule beyond the present exchange.
+  Omit ambiguous references, persona edits, retracted, mixed, reported or truncated instructions.
+  A correction to this response alone does not establish a rule. Never infer consent.
   Reserve one shared_norm per qualifying turn independently of the batch budget. A boundary
-  takes priority. Never also submit a relationship norm as a global profile or task preference.
+  takes priority. Never also submit it as a global profile or task preference.
 Do not infer durable preferences from one-off wording. Emit at most three other observations across the batch.
 
 Attention is not a transcript summary or a task list. It is the minimum state needed to
@@ -129,10 +131,8 @@ third parties, casual chat or uncertainty. This hint supplies no memory evidence
 
 
 _PRIVATE_FEEDBACK_GUIDANCE = """
-A turn marked relationship_feedback is a private request to this persona. Only propose
-a shared_norm if the full user statement specifies a self-contained way to interact.
-Do not infer a rule from complaints, approval, ambiguous references or proposed persona edits.
-Do not use this turn for other observations, milestones, attention or links.
+A turn marked relationship_feedback is private to this persona. Its only possible effect is
+a shared_norm. Do not resolve references from the previous reply.
 """
 
 

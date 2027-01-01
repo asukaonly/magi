@@ -26,11 +26,11 @@ async def memory(tmp_path, monkeypatch, ensure_db_schema):
     return service
 
 
-async def say(memory, text, at, *, source=None, outcome=None, persona="p", session="s", category="boundary"):
+async def say(memory, text, at, *, source=None, outcome=None, persona="p", session="s", category="boundary", duration="ongoing"):
     source = source or str(at)
     return await apply_interaction_observations(
         observations=[InteractionObservation("persona_relationship_signal", dict(
-            signal_type="shared_norm", category=category, norm_text=text, evidence_text=text, confidence=0.98,
+            signal_type="shared_norm", category=category, duration=duration, evidence_text=text, confidence=0.98,
         ))],
         outcome_id=outcome or source, user_id="u", user_message=text, unified_memory=None, self_memory=memory,
         persona_id=persona, session_id=session, turn_id=f"turn-{source}",
@@ -48,10 +48,10 @@ async def read(memory, at, *, persona="p", session="s", uid="u"):
 async def test_dated_limit_survives_new_session_until_original_midnight_and_one_reply_never_persists(memory):
     midnight = datetime(2026, 12, 22).timestamp()
     at = midnight - 100
-    assert await say(memory, "今天别主动找我。", at)
-    assert await say(memory, "最近别闹。", at + 1)
-    assert await say(memory, "这次聊天别提工作。", at + 2)
-    assert not await say(memory, "就这一次，别给建议。", at + 3)
+    assert await say(memory, "今天别主动找我。", at, duration="today")
+    assert await say(memory, "最近别闹。", at + 1, duration="session")
+    assert await say(memory, "这次聊天别提工作。", at + 2, duration="session")
+    assert not await say(memory, "就这一次，别给建议。", at + 3, duration="once")
     assert await read(memory, at + 5) == ["这次聊天别提工作。", "最近别闹。", "今天别主动找我。"]
     assert await read(memory, at + 5, session="another") == ["今天别主动找我。"]
     assert await read(memory, at + 5, session="") == ["今天别主动找我。"]
@@ -89,9 +89,9 @@ async def test_temporary_exact_change_and_narrow_exception_leave_unrelated_rule_
     at = datetime(2026, 12, 21, 20).timestamp()
     assert await say(memory, old, at)
     assert await say(memory, exception, at + 1)
-    assert not await say(memory, "哈哈哈哈", at + 2)
+    assert not await say(memory, "哈哈哈哈", at + 2, duration="once")
     assert await read(memory, at + 3) == [exception, old]
-    assert await say(memory, "今天可以拿开会开玩笑。", at + 4)
+    assert await say(memory, "今天可以拿开会开玩笑。", at + 4, duration="today")
     assert await read(memory, at + 5) == ["今天可以拿开会开玩笑。", exception]
     assert await read(memory, at + 86400) == [exception, old]
 
@@ -186,7 +186,7 @@ async def test_worker_update_cannot_authorize_norm(memory):
         source_turn_id="turn", persona_id="p", accepted_at=100,
     )
     item = InteractionObservation("persona_relationship_signal", dict(
-        signal_type="shared_norm", category="boundary", norm_text=text, evidence_text=text, confidence=0.9,
+        signal_type="shared_norm", category="boundary", duration="ongoing", evidence_text=text, confidence=0.9,
     ))
     assert not await processor._apply_memory_observations(request, [item], lease=AsyncMock())
     assert not await read(memory, 101)

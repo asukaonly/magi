@@ -92,7 +92,7 @@ def _compact_observation_args(args: dict[str, Any], *, task_rule: bool = False) 
         if not key_text:
             continue
         if isinstance(value, str):
-            if task_rule or (norm and key_text in {"norm_text", "evidence_text"}):
+            if task_rule or (norm and key_text == "evidence_text"):
                 # Preserve the exact source, including whitespace. Never turn a
                 # longer fabricated candidate into an apparent match by clipping.
                 if len(value.strip()) > MAX_NORM_CONTENT_CHARS:

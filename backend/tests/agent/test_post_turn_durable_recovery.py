@@ -693,7 +693,7 @@ async def test_scoped_norm_replay_rejects_other_effects_and_honors_source_forget
     outcome = await accept_chat_outcome(store, text=text, feedback_scope="relationship", execution_mode="agent_run")
     user = await store.get_latest_message_for_turn("turn-one", message_kind="user_text")
     norm = InteractionObservation("persona_relationship_signal", dict(
-        signal_type="shared_norm", category="boundary", norm_text=text, evidence_text=text, confidence=0.99,
+        signal_type="shared_norm", category="boundary", duration="ongoing", evidence_text=text, confidence=0.99,
     ))
     observations = [
         InteractionObservation("task_preference", {"preference": "imitate", "confidence": 1, "evidence_text": text}),
