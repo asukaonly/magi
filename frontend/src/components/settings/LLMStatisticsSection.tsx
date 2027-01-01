@@ -20,7 +20,12 @@ import { ChoiceField } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { formatUsageCost, UsageCostSummary } from './UsageCostSummary';
 import { getUsageScenarioLabels } from './llmUsageScenarioLabels';
-import { StatisticsPageFrame } from './StatisticsPageFrame';
+import {
+  STATISTICS_CHART_TOOLTIP_ITEM_STYLE,
+  STATISTICS_CHART_TOOLTIP_LABEL_STYLE,
+  STATISTICS_CHART_TOOLTIP_STYLE,
+  StatisticsPageFrame,
+} from './StatisticsPageFrame';
 
 const WINDOW_OPTIONS = [7, 30] as const;
 const TABLE_TABS = ['models', 'providers', 'requestKinds'] as const;
@@ -299,7 +304,15 @@ const LLMStatisticsSectionInner: FC = () => {
                     <XAxis dataKey="day" tickFormatter={(day: string) => day.slice(-5)} minTickGap={22} tickLine={false} axisLine={false} tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }} />
                     <YAxis tickFormatter={trend === 'cost' ? (value: number) => formatUsageCost(value, currency, locale) : formatCompactNumber}
                       width={60} tickLine={false} axisLine={false} tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }} />
-                    <Tooltip formatter={(value) => trend === 'cost' ? formatUsageCost(Number(value), currency, locale) : formatInteger(Number(value))} />
+                    <Tooltip
+                      contentStyle={STATISTICS_CHART_TOOLTIP_STYLE}
+                      labelStyle={STATISTICS_CHART_TOOLTIP_LABEL_STYLE}
+                      itemStyle={STATISTICS_CHART_TOOLTIP_ITEM_STYLE}
+                      cursor={trend === 'tokens'
+                        ? { fill: 'hsl(var(--muted) / 0.5)' }
+                        : { stroke: 'hsl(var(--border))', strokeWidth: 1 }}
+                      formatter={(value) => trend === 'cost' ? formatUsageCost(Number(value), currency, locale) : formatInteger(Number(value))}
+                    />
                     {trend === 'tokens'
                       ? <Bar dataKey="total_tokens" name={t('settings.usage.cards.totalTokens')} fill="hsl(var(--muted-foreground))" fillOpacity={0.56} maxBarSize={32} isAnimationActive={false} />
                       : <Line dataKey="display_cost" name={t('settings.statistics.llm.estimatedCost')} stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />}

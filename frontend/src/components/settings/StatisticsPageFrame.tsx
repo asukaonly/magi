@@ -1,5 +1,26 @@
-import type { FC, ReactNode } from 'react';
+import type { CSSProperties, FC, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+
+export const STATISTICS_CHART_TOOLTIP_STYLE: CSSProperties = {
+  backgroundColor: 'hsl(var(--card))',
+  border: '1px solid hsl(var(--border))',
+  borderRadius: '0.5rem',
+  boxShadow: '0 4px 12px hsl(var(--shadow-color) / 0.12)',
+  color: 'hsl(var(--foreground))',
+  fontSize: '12px',
+  padding: '8px 10px',
+};
+
+export const STATISTICS_CHART_TOOLTIP_LABEL_STYLE: CSSProperties = {
+  color: 'hsl(var(--muted-foreground))',
+  fontWeight: 500,
+  marginBottom: '4px',
+};
+
+export const STATISTICS_CHART_TOOLTIP_ITEM_STYLE: CSSProperties = {
+  color: 'hsl(var(--foreground))',
+  padding: '1px 0',
+};
 
 interface StatisticsPageFrameProps {
   toolbar: ReactNode;

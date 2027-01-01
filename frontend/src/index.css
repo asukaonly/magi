@@ -15,6 +15,7 @@
   --color-status-success: hsl(var(--status-success));
   --color-status-warning: hsl(var(--status-warning));
   --color-status-error: hsl(var(--status-error));
+  --color-status-info: hsl(var(--status-info));
 
   --color-primary-50: hsl(var(--primary) / 0.08);
   --color-primary-100: hsl(var(--primary) / 0.15);
@@ -77,6 +78,11 @@
 @utility status-error {
   color: hsl(var(--status-error));
   background-color: hsl(var(--status-error-bg));
+}
+
+@utility status-info {
+  color: hsl(var(--status-info));
+  background-color: hsl(var(--status-info-bg));
 }
 
 @utility desktop-panel {
@@ -268,6 +274,8 @@
     --status-warning-bg: 37 46% 91%;
     --status-error: 6 50% 40%;
     --status-error-bg: 10 52% 93%;
+    --status-info: 212 46% 38%;
+    --status-info-bg: 212 34% 92%;
     --trace-status-completed-fg: var(--status-success);
     --trace-status-completed-bg: var(--status-success-bg);
     --trace-status-completed-border: 145 18% 77%;
@@ -393,6 +401,8 @@
     --status-warning-bg: 32 35% 22%;
     --status-error: 7 52% 72%;
     --status-error-bg: 6 20% 22%;
+    --status-info: 212 52% 72%;
+    --status-info-bg: 212 22% 22%;
     --trace-status-completed-fg: var(--status-success);
     --trace-status-completed-bg: var(--status-success-bg);
     --trace-status-completed-border: 145 13% 30%;
