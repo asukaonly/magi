@@ -86,7 +86,8 @@ async def _project_user_message(
             if not await projection.confirmed(timeout_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS):
                 return False, _chat_projection_failed_outcome(submission, persisted)
             return True, None
-        timeout = None if explicit_memory_request(submission.message) is not None else 0.0
+        save = explicit_memory_request(submission.message) is not None and projection.standalone_text
+        timeout = None if save else 0.0
         return await projection.confirmed(timeout_seconds=timeout), None
     except Exception as exc:
         logger.warning("Failed to project chat user message into L1: %s", exc)

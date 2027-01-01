@@ -19,6 +19,8 @@ from magi.agent.task_agents.common import (
     UserMessagePayload,
 )
 from magi.chat.projector import ChatProjector
+from magi.chat.user_turn_delivery.envelope import UserTurnRuntimeEnvelope
+from magi.chat.user_turn_delivery.projection import UserTurnProjection
 from magi.config.memory_models import PrivacyFilterSettings
 from magi.i18n import t
 from magi.chat.task_agent.forget_handler import ForgetHandler
@@ -78,6 +80,8 @@ class ChatRows:
             role="user",
             content_text=text,
             is_visible=True,
+            is_final=True,
+            reply_to_message_id=None,
             replaced_by_message_id=None,
         )
 
@@ -294,12 +298,18 @@ async def test_forget_receipt_follows_the_completed_operation(monkeypatch, statu
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reason", ["hidden", "other_user", "replaced", "changed", "different_payload"])
+@pytest.mark.parametrize("reason", ["hidden", "other_user", "replaced", "changed", "unfinalized", "reply", "duplicate", "different_payload"])
 async def test_forget_requires_the_unchanged_committed_user_command(monkeypatch, reason):
     text = "忘记我的停车位"
     chat = ChatRows(text)
     request = make_request(text, mode=ExecutionMode.FORGET)
-    if reason == "hidden":
+    if reason == "unfinalized":
+        chat.row.is_final = False
+    elif reason == "reply":
+        chat.row.reply_to_message_id = "an-earlier-message"
+    elif reason == "duplicate":
+        chat.list_messages_for_turn = AsyncMock(return_value=[chat.row, chat.row])
+    elif reason == "hidden":
         chat.row.is_visible = False
     elif reason == "other_user":
         chat.row.user_id = "other"
@@ -314,3 +324,45 @@ async def test_forget_requires_the_unchanged_committed_user_command(monkeypatch,
     result = await ForgetHandler(chat, object()).execute(request)
     service.assert_not_awaited()
     assert result.response_text == t("chat.forget.unconfirmed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value", [
+    ("source", "external-channel"),
+    ("reply_to_message_id", "previous-message"),
+    ("run_disposition", "follow_up"),
+    ("personal_task_id", "task-1"),
+    ("reply_feedback_scope", "user"),
+    ("record_selection", {"include_chat": True, "sources": []}),
+])
+async def test_a_scoped_message_cannot_authorize_a_whole_topic_withdrawal(monkeypatch, field, value):
+    text = "忘记我的停车位"
+    request = make_request(text, mode=ExecutionMode.FORGET)
+    updated = UserMessagePayload.from_dict(
+        {**request.context.user_payload.to_dict(), field: value}, fallback_user_id="",
+    )
+    request.context.latest_payload = updated
+    service = AsyncMock()
+    monkeypatch.setattr("magi.chat.task_agent.forget_handler.withdraw_chat_memory", service)
+    await ForgetHandler(ChatRows(text), object()).execute(request)
+    service.assert_not_awaited()
+    assert ChatTurnAdmissionService().resolve(request.context).execution_mode is not ExecutionMode.FORGET
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value", [
+    ("reply_to_message_id", "previous"),
+    ("source", "external-channel"),
+    ("metadata", {"record_selection": {"include_chat": True, "sources": []}}),
+    ("metadata", {"run_disposition": "follow_up"}),
+])
+async def test_delivery_replay_does_not_mark_scoped_input_as_a_save(field, value):
+    envelope = UserTurnRuntimeEnvelope.model_validate({
+        "source": "api", "session_id": "session-a", "user_id": "owner", "turn_id": "turn-a",
+        "message": "记住我不吃香菜", "metadata": {}, "attachments": [], "runtime_namespace": "test", field: value,
+    })
+    projection = UserTurnProjection(envelope, "msg", 1000)
+    bus = SimpleNamespace(publish=AsyncMock(return_value=True))
+    await projection.publish(ChatProjector(event_bus=bus))
+    event = translate(bus.publish.await_args.args[0])
+    assert not (event.metadata_json or {}).get("explicit_memory")

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from magi.agent.task_agents.common import ExecutionMode, ExecutionRequest, ExecutionResult
-from magi.chat.contracts import ChatMessageRecord
+from magi.chat.memory_commands import committed_memory_command
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
@@ -35,12 +35,7 @@ class RememberHandler:
             result.response_text = t("chat.remember.clarify")
             return result
         try:
-            receipt = await self._confirm_source(
-                user_id=ctx.user_id,
-                session_id=ctx.session_id,
-                turn_id=turn_id,
-                text=ctx.latest_user_message,
-            )
+            receipt = await self._confirm_source(request)
         except Exception:
             logger.warning(
                 "Explicit chat memory could not be verified", turn_id=turn_id, exc_info=True
@@ -65,21 +60,10 @@ class RememberHandler:
         ]
         return result
 
-    async def _confirm_source(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        turn_id: str | None,
-        text: str,
-    ) -> tuple[str, bool] | None:
-        if not user_id or not session_id or not turn_id or self._chat is None:
-            return None
+    async def _confirm_source(self, request: ExecutionRequest) -> tuple[str, bool] | None:
         if self._memory is None or self._memory.l1 is None:
             return None
-        message = await committed_memory_command(
-            self._chat, user_id=user_id, session_id=session_id, turn_id=turn_id, text=text
-        )
+        message = await committed_memory_command(self._chat, request)
         if message is None:
             return None
         event_id = await self._memory.l1.find_event_id_by_idempotency(
@@ -94,8 +78,8 @@ class RememberHandler:
             RetrievalQuery(
                 query="",
                 read_event_id=event_id,
-                user_id=user_id,
-                session_id=session_id,
+                user_id=message.user_id,
+                session_id=message.session_id,
                 query_mode="exact_fact",
                 source_filters=["chat"],
                 is_local_llm=True,
@@ -104,7 +88,8 @@ class RememberHandler:
         for item in evidence.l1_events:
             if (
                 item.get("event_id") == event_id
-                and item.get("turn_id") == turn_id
+                and item.get("turn_id") == message.turn_id
+                and item.get("content") == (message.content_text or "").strip()
                 and item.get("source_item_id") == message.message_id
                 and (item.get("metadata_json") or {}).get("explicit_memory") is True
             ):
@@ -113,24 +98,3 @@ class RememberHandler:
                 )
                 return event_id, local_only
         return None
-
-
-async def committed_memory_command(
-    chat: ChatRepository, *, user_id: str, session_id: str, turn_id: str, text: str
-) -> ChatMessageRecord | None:
-    """Locate the caller's visible, unchanged command before acting on it."""
-    messages = await chat.list_messages_for_turn(turn_id=turn_id)
-    return next(
-        (
-            item
-            for item in messages
-            if item.role == "user"
-            and item.user_id == user_id
-            and item.session_id == session_id
-            and item.turn_id == turn_id
-            and item.is_visible
-            and not item.replaced_by_message_id
-            and (item.content_text or "").strip() == text.strip()
-        ),
-        None,
-    )

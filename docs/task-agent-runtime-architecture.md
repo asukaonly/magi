@@ -662,6 +662,11 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   order remains available in `batch_facts`. Revalidation, admission and
   settlement use this same source. Correlation IDs cannot supply a turn ID.
 - `ChatTurnAdmissionService` routes non-user facts to `ExecutionMode.FACT_ONLY`;
+- only a direct native owner turn can authorize a whole-topic withdrawal or
+  an explicit save receipt. Replies, feedback, attached files, selected
+  records, external targets and task continuations stay on their own paths.
+  Projection and execution check the same scope. The handler requires one
+  final, visible, unchanged user message from the selected session and turn;
 - a standalone Chinese or English “remember” request with stated content uses
   the committed user chat message as its sole L1 source. The host confirms the
   visible transcript identity and reads the source through local factual recall

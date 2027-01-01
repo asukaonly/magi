@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 
 from magi.agent.execution.initial_read import InitialRead
-from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
+from magi.chat.memory_commands import standalone_owner_message
 from magi.events.literals import QUOTED, mask_quoted
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, restricts_to_chat
 
@@ -60,16 +60,7 @@ def accepts_plain_input(payload: UserMessagePayload, *, scoped_run: bool) -> boo
 
 
 def _standalone_owner(payload: UserMessagePayload) -> bool:
-    return not (
-        payload.source not in MAGI_NATIVE_SOURCES or payload.run_disposition != "message"
-        or _PRIVATE_CREDENTIAL.search(payload.content)
-        or payload.personal_task_id
-        or payload.first_context
-        or payload.reply_to_message_id
-        or payload.delivery_targets
-        or payload.reply_feedback_scope or payload.recall_feedback
-        or payload.attachments or payload.skill_invocation or payload.interaction_kind
-    )
+    return standalone_owner_message(payload) and not _PRIVATE_CREDENTIAL.search(payload.content)
 
 
 _OUT_OF_SCOPE = re.compile(
