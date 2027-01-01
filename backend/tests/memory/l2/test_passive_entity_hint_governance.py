@@ -62,10 +62,11 @@ def _visit(*, hints=(), graph=()):
     return event
 
 
-def _graph_candidates(pipeline, event):
+async def _graph_candidates(pipeline, event):
     return pipeline.graph_hints.build_structured_graph_candidates(
         event=event,
         profile=resolve_extraction_profile(event),
+        catalog_name_index=await pipeline.entity_evidence.build_catalog_name_index(),
         policy=resolve_l2_policy(classify_event_evidence(event)),
         evidence_event_ids=[event.event_id],
     )
@@ -116,7 +117,7 @@ async def test_passive_valid_graph_hint_still_materializes_clean_endpoint(pipeli
     assert [(r["entity_id"], r["canonical_name"], r["entity_type"]) for r in rows] == [
         ("site:google.com", "google.com", "software"),
     ]
-    candidates, rejected = _graph_candidates(pipeline, event)
+    candidates, rejected = await _graph_candidates(pipeline, event)
     assert rejected == 0
     assert [row["object_id"] for row in candidates] == ["site:google.com"]
 
@@ -142,7 +143,7 @@ async def test_passive_noisy_page_title_graph_hint_is_rejected(pipeline, tmp_pat
             == 0
         )
         assert await pipeline.state.entity_catalog.list_entities() == []
-        assert _graph_candidates(pipeline, event) == ([], 1)
+        assert await _graph_candidates(pipeline, event) == ([], 1)
         assert await l1.get_event(event.event_id) == before
     finally:
         await l1.shutdown()
@@ -248,7 +249,7 @@ async def test_only_an_admissible_matching_graph_reference_unlocks_a_passive_hin
     assert [(item["canonical_name"], item["entity_type"]) for item in existing] == [
         ("Douban", "software")
     ]
-    candidates, rejected = _graph_candidates(pipeline, event)
+    candidates, rejected = await _graph_candidates(pipeline, event)
     assert rejected == 1
     assert [item["object_id"] for item in candidates] == [existing[0]["entity_id"]]
 

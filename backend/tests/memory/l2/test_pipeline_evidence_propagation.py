@@ -60,7 +60,7 @@ def test_user_prose_cannot_supply_structured_graph_authority(structured):
         profile=profile,
         policy=resolve_l2_policy(classification),
         evidence_event_ids=["evt-sgh"],
-        catalog_name_index=None,
+        catalog_name_index={"person:alice": "person:alice"},
         classification=classification,
     )
 

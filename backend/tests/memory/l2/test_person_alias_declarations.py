@@ -16,7 +16,7 @@ from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.models import L2BatchEvent, L2Phase1Entity, L2Phase1FactClaim, L2Phase1Result
 from magi.memory.l2.person_aliases import bind_person_aliases
 from magi.memory.l2.pipeline import L2Pipeline
-from magi.memory.l2.pipeline.claim_persistence import _declared_person_binding
+from magi.memory.l2.pipeline.validation.graph_resolution import _declared_person_binding
 
 
 def _event(event_id, content, **kwargs):
@@ -228,9 +228,9 @@ def test_name_and_nickname_need_distinct_occurrences_in_one_current_authored_eve
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("conflicting_subject_id", [False, True])
+@pytest.mark.parametrize("subject", ["cited", "name_only", "conflict"])
 async def test_two_people_in_one_relationship_keep_their_own_persisted_endpoints(
-    tmp_path, conflicting_subject_id
+    tmp_path, subject
 ):
     from .test_claim_text_pipeline import _entity, _ingest, _open_store, _response
 
@@ -239,7 +239,7 @@ async def test_two_people_in_one_relationship_keep_their_own_persisted_endpoints
     payload = json.loads(
         _response(
             evidence_ref="E1.S2",
-            subject_ref=prior_id if conflicting_subject_id else "林舟",
+            subject_ref=prior_id if subject == "conflict" else "林舟",
             subject_type="person",
             object_ref="林川",
             object_type="person",
@@ -247,7 +247,9 @@ async def test_two_people_in_one_relationship_keep_their_own_persisted_endpoints
             fact_kind="explicit_fact",
             entities=[
                 _entity("林川", "林川", "person", alias_signals=["老林"], resolved_id=prior_id),
-            ],
+            ] + ([{
+                **_entity("林舟", "林舟", "person", resolved_id=prior_id), "evidence_ref": "E1.S2",
+            }] if subject == "cited" else []),
         )
     )
     payload["person_alias_declarations"] = [
@@ -276,8 +278,8 @@ async def test_two_people_in_one_relationship_keep_their_own_persisted_endpoints
         assert second_id != prior_id
         (claim,) = await store.l2.list_grounded_claims()
         refs = await store.l2.list_claim_entity_refs(claim_id=claim["claim_id"])
-        if conflicting_subject_id:
-            # The model incorrectly used Zhou's ID on the only extracted Chuan span.
+        if subject != "cited":
+            # Neither a bare catalog name nor an ID rejected for Chuan establishes Zhou.
             assert {(row["ref_role"], row["entity_id"]) for row in refs} == {("object", second_id)}
             assert not await store.l2.list_current_relationships(subject_id=prior_id)
             assert not await store.l2.list_current_relationships(subject_id=second_id)

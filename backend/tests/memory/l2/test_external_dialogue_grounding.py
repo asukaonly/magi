@@ -98,6 +98,7 @@ def test_host_owns_user_identity_in_model_and_structured_paths(subject, kind, al
     pipeline = L2Pipeline(None)
     edges, _ = pipeline.graph_hints.build_structured_graph_candidates(
         event=observation, evidence_event_ids=["source"],
+        catalog_name_index={"rock climbing": "activity:climbing", "person:alex": "person:alex"},
         policy=resolve_l2_policy(classify_event_evidence(observation)),
         profile=pipeline.extraction._resolve_batch_extraction_profile(observation),
     )

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import uuid
 from dataclasses import dataclass
 from typing import Any, Optional, cast
 
@@ -72,20 +70,6 @@ class ProjectionValues:
             seen.add(normalized)
             facets.append(("category", normalized))
         return facets
-
-    def build_concept_node(self, *, entity_type: str, normalized_surface: str) -> Optional[str]:
-        surface = self.non_empty_text(normalized_surface)
-        if not surface:
-            return None
-        slug = self._slugify(surface)
-        return f"{entity_type}:{slug}"
-
-    def _slugify(self, value: str) -> str:
-        normalized = value.strip().casefold()
-        slug = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")
-        if slug:
-            return slug
-        return uuid.uuid5(uuid.NAMESPACE_URL, normalized).hex[:12]
 
     def non_empty_text(self, value: Any) -> Optional[str]:
         if value is None:

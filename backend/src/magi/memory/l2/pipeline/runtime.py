@@ -16,7 +16,6 @@ from magi.memory.l2.pipeline.projection_flow import ClaimMaterializer
 from magi.memory.l2.pipeline.queueing import ProjectionQueues
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
-from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
 from magi.memory.l2.pipeline.validation.phase1_graph import ClaimGraphProjector
 from magi.memory.l2.pipeline.validation.structured_entity_hints import StructuredEntityHints
 from magi.memory.l2.pipeline.validation.structured_facet_hints import StructuredFacetHints
@@ -95,18 +94,14 @@ class L2Pipeline:
         self.claim_graph = ClaimGraphProjector(values=self.values)
         self.entity_hints = StructuredEntityHints(state=self.state, values=self.values)
         self.links = EntityLinks(state=self.state)
-        self.endpoints = GraphEndpointResolver(
-            state=self.state,
-            values=self.values,
-        )
         self.entities = EntityResolver(
             entity_evidence=self.entity_evidence,
             catalog=entity_catalog,
             state=self.state,
             values=self.values,
         ) if entity_catalog is not None else None
-        self.claims = ClaimWriter(endpoints=self.endpoints, state=self.state, values=self.values)
-        self.graph_hints = StructuredGraphHints(endpoints=self.endpoints, values=self.values)
+        self.claims = ClaimWriter(state=self.state, values=self.values)
+        self.graph_hints = StructuredGraphHints(values=self.values)
         self.facet_hints = StructuredFacetHints(values=self.values)
         self.materializer = ClaimMaterializer(
             claim_graph=self.claim_graph,

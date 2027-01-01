@@ -11,7 +11,7 @@ import aiosqlite
 
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
-from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
+from magi.memory.l2.pipeline.validation.graph_resolution import resolve_claim_endpoint
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
@@ -47,73 +47,9 @@ from .source_time_policy import resolve_event_time_semantics
 from .temporal_claims import resolve_claim_temporal_fields
 
 logger = get_logger("magi.memory.l2.pipeline")
-EXTRACTOR_CONTRACT_VERSION = 14
+EXTRACTOR_CONTRACT_VERSION = 15
 EVIDENCE_RULE_VERSION = 3
-ENTITY_RESOLUTION_VERSION = 1
-
-
-def _resolved_grounded_surface_id(
-    claim: L2Phase1FactClaim,
-    *,
-    object_type: str | None,
-    resolved_mentions: list[ResolvedEntityMention],
-) -> str | None:
-    """Bind a grounded source mention to its independently resolved identity.
-
-    The extractor's proposed ID can be rejected and replaced by entity resolution.
-    Never repair that ID text or look up an ungrounded name in the global catalog.
-    """
-    surface = str(claim.object_surface or "").strip().casefold()
-    evidence_ids = set(claim.supporting_event_ids) | set(claim.antecedent_event_ids)
-    if not surface or not object_type or not evidence_ids:
-        return None
-    matching_mentions = [
-        mention for mention in resolved_mentions
-        if mention.entity_type == object_type
-        and evidence_ids.intersection(mention.evidence_event_ids)
-        and surface in {
-            mention.mention_text.strip().casefold(),
-            mention.normalized_surface.strip().casefold(),
-        }
-    ]
-    if not matching_mentions or any(not mention.resolved_entity_id for mention in matching_mentions):
-        return None
-    identities = {mention.resolved_entity_id for mention in matching_mentions}
-    return next(iter(identities)) if len(identities) == 1 else None
-
-
-def _declared_person_binding(
-    claim: L2Phase1FactClaim, mentions: list[ResolvedEntityMention], *, role: str,
-) -> tuple[bool, str | None]:
-    """Override a conflicting catalog proposal only in its own naming event."""
-    if (claim.object_type if role == "object" else claim.subject_type) != "person":
-        return False, None
-    raw_ref = claim.object_ref if role == "object" else claim.subject_ref
-    surface = claim.object_surface if role == "object" else claim.subject_surface
-    affected = [
-        mention for mention in mentions
-        if mention.declared_person
-        and set(claim.supporting_event_ids).intersection(mention.evidence_event_ids)
-    ]
-    rejected_names = {mention.rejected_reference_names[raw_ref] for mention in affected
-                      if raw_ref in mention.rejected_reference_names}
-    if rejected_names:
-        # A surface inferred from this very ID is circular. The catalog name of
-        # the rejected candidate may still identify a separately mentioned actor.
-        if len(rejected_names) == 1:
-            old_name = rejected_names.pop()
-            if surface == old_name and old_name not in {
-                mention.mention_text for mention in affected
-            }:
-                return True, raw_ref
-        return True, None
-    matching = {
-        mention.resolved_entity_id for mention in affected
-        if mention.mention_text == (surface or raw_ref)
-    }
-    if not matching:
-        return False, None
-    return True, matching.pop() if len(matching) == 1 else None
+INITIAL_RESOLUTION_VERSION = 1
 
 
 def _claim_event_links(
@@ -244,7 +180,6 @@ def _evidence_locator(event: L2BatchEvent, span: ClaimSpan) -> dict[str, Any]:
 class ClaimWriter:
     """Persist grounded Claims before entity resolution and deterministic projection."""
 
-    endpoints: GraphEndpointResolver
     state: PipelineState
     values: ProjectionValues
 
@@ -426,7 +361,7 @@ class ClaimWriter:
                         claim_id=claim.claim_id,
                         ref_role="subject",
                         entity_id=batch.self_entity_id,
-                        resolution_version=ENTITY_RESOLUTION_VERSION,
+                        resolution_version=INITIAL_RESOLUTION_VERSION,
                     ),
                     projection_leases=batch.projection_leases,
                 )
@@ -467,27 +402,19 @@ class ClaimWriter:
             if current_subject is not None:
                 claim.subject_ref = str(current_subject["entity_id"])
             elif subject_ref != batch.self_entity_id:
-                declared, subject_id = _declared_person_binding(
-                    claim, resolved_mentions, role="subject",
+                target = resolve_claim_endpoint(
+                    claim, role="subject", mentions=resolved_mentions,
+                    catalog_name_index=batch.catalog_name_index,
                 )
-                claim.subject_binding_blocked = declared and not subject_id
-                if not declared:
-                    subject_id = self.endpoints.resolve_grounded_object_id(
-                        raw_object_ref=subject_ref,
-                        object_type=self.values.normalize_entity_type(claim.subject_type),
-                        resolved_mentions=resolved_mentions,
-                        catalog_name_index=batch.catalog_name_index,
-                    )
-                if subject_id:
-                    subject_id = resolve_subject_ref(subject_id, claim.subject_type, batch.self_entity_id)
-                    claim.subject_binding_blocked = subject_id is None
+                subject_id = resolve_subject_ref(target, claim.subject_type, batch.self_entity_id) if target else None
+                claim.subject_binding_blocked = subject_id is None
                 if subject_id:
                     stored_subject = await self.state.cognition_store.upsert_claim_entity_ref(
                         ClaimEntityRefInput(
                             claim_id=claim.claim_id,
                             ref_role="subject",
                             entity_id=subject_id,
-                            resolution_version=ENTITY_RESOLUTION_VERSION,
+                            resolution_version=INITIAL_RESOLUTION_VERSION,
                         ),
                         projection_leases=batch.projection_leases,
                     )
@@ -503,18 +430,10 @@ class ClaimWriter:
                     object_type or str(claim.object_type or "other"),
                 )
                 continue
-            declared, object_id = _declared_person_binding(claim, resolved_mentions, role="object")
-            if not declared:
-                object_id = self.endpoints.resolve_grounded_object_id(
-                    raw_object_ref=claim.object_ref,
-                    object_type=object_type,
-                    resolved_mentions=resolved_mentions,
-                    catalog_name_index=batch.catalog_name_index,
-                )
-                if not object_id:
-                    object_id = _resolved_grounded_surface_id(
-                        claim, object_type=object_type, resolved_mentions=resolved_mentions
-                    )
+            object_id = resolve_claim_endpoint(
+                claim, role="object", mentions=resolved_mentions,
+                catalog_name_index=batch.catalog_name_index,
+            )
             if not object_id:
                 continue
             stored_ref = await self.state.cognition_store.upsert_claim_entity_ref(
@@ -522,7 +441,7 @@ class ClaimWriter:
                     claim_id=claim.claim_id,
                     ref_role="object",
                     entity_id=object_id,
-                    resolution_version=ENTITY_RESOLUTION_VERSION,
+                    resolution_version=INITIAL_RESOLUTION_VERSION,
                 ),
                 projection_leases=batch.projection_leases,
             )

@@ -54,7 +54,8 @@ def grounded_reference_surface(
         return grounded_literal_surface(claim.predicate, ref, sources)
     matches = [
         entity for entity in result.entities
-        if ref in {entity.surface, entity.normalized_name, entity.resolved_id, *entity.alias_signals}
+        if entity.evidence_span == claim.evidence_span
+        and ref in {entity.surface, entity.normalized_name, entity.resolved_id, *entity.alias_signals}
     ]
     surfaces = {
         entity.surface for entity in matches
@@ -63,7 +64,7 @@ def grounded_reference_surface(
     }
     if len(surfaces) == 1:
         return next(iter(surfaces))
-    if matches or any(entity.resolved_id == ref for entity in result.entities):
+    if matches:
         return None
     if ref and any(ref in text for text in sources):
         return ref

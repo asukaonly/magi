@@ -184,8 +184,10 @@ class EntityResolver:
             for row in await self.catalog.list_entities(entity_ids=rejected_ids, limit=None)
         } if rejected_ids else {}
         mentions = []
-        for surface in (name, alias):
-            mention = L2Phase1Entity(surface=surface, normalized_name=surface, entity_type="person")
+        for span, surface in declaration.labels:
+            mention = L2Phase1Entity(
+                surface=surface, normalized_name=surface, entity_type="person", evidence_span=span,
+            )
             pending = PendingEntityResolution(
                 entity=mention, mention_text=surface, normalized_surface=surface,
                 entity_type="person", mention_confidence=1.0, resolved_entity_id=entity_id,
@@ -629,4 +631,5 @@ class EntityResolver:
             resolved_entity_id=pending_item.resolved_entity_id,
             confidence=pending_item.resolved_confidence,
             evidence_event_ids=mention_event_ids,
+            evidence_span=pending_item.entity.evidence_span,
         )

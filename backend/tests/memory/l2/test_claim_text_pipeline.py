@@ -156,7 +156,7 @@ async def test_entity_claim_name_survives_pipeline_restart_and_portrait(
         assert claim["object_surface"] == surface
         assert claim["subject_ref"] == "user:u1"
         assert claim["temporal_cue"] == "unspecified"
-        assert claim["extractor_contract_version"] == 14
+        assert claim["extractor_contract_version"] == 15
         hydrated_claim = await store.l2.get_grounded_claim(claim["claim_id"])
         assert hydrated_claim is not None
         evidence_rows = hydrated_claim["evidence"]
@@ -636,7 +636,7 @@ async def test_pipeline_retry_keeps_latest_merged_subject_and_object_refs(l2_sto
     def unexpected_resolution(**_kwargs):
         raise AssertionError("A current governed entity reference must not be resolved again")
 
-    monkeypatch.setattr(pipeline.endpoints, "resolve_grounded_object_id", unexpected_resolution)
+    monkeypatch.setattr("magi.memory.l2.pipeline.claim_persistence.resolve_claim_endpoint", unexpected_resolution)
     batch = SimpleNamespace(
         projection_leases=leases, self_entity_id="user:u1", catalog_name_index={},
         attempt_key=derive_projection_attempt_key(leases),

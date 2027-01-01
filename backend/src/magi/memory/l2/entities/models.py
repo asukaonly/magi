@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..claim_spans import ClaimSpan
+
 
 def _non_empty_text(value: str, *, field_name: str) -> str:
     text = value.strip()
@@ -30,6 +32,7 @@ class ResolvedEntityMention:
     resolved_entity_id: str | None
     confidence: float | None
     evidence_event_ids: list[str] = field(default_factory=list)
+    evidence_span: ClaimSpan | None = None
     declared_person: bool = False
     rejected_reference_names: dict[str, str] = field(default_factory=dict)
 
@@ -47,7 +50,9 @@ class ResolvedEntityMention:
         ]
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        row = asdict(self)
+        row.pop("evidence_span")
+        return row
 
 
 @dataclass(slots=True)

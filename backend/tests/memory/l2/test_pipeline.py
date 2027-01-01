@@ -2976,11 +2976,15 @@ async def test_structured_graph_ref_preserves_its_explicit_identity():
         ]
         assert len(ipad_entities) == 1
         catalog_name_index = await pipeline.entity_evidence.build_catalog_name_index()
-        object_id = pipeline.endpoints.resolve_grounded_object_id(
-            raw_object_ref="hardware:apple-ipad-pro-(11-inch)-(3rd-generation)",
-            object_type="hardware", resolved_mentions=[], catalog_name_index=catalog_name_index,
+        from magi.memory.l2.pipeline.validation.structured_graph_hints import structured_graph_hint_shape
+
+        hint = event.metadata_json["structured_graph_hints"][0]
+        shape = structured_graph_hint_shape(event=event, raw_hint=hint, values=pipeline.values, profile=None)
+        assert shape is not None
+        endpoints = pipeline.graph_hints._structured_graph_hint_endpoints(
+            event=event, shape=shape, catalog_name_index=catalog_name_index,
         )
-        assert object_id == "hardware:apple-ipad-pro-(11-inch)-(3rd-generation)"
+        assert endpoints.object_id == hint["object_ref"]
 
 
 @pytest.mark.asyncio
@@ -3342,12 +3346,20 @@ async def test_extract_worker_persists_category_facets_from_structured_graph_hin
             await store.shutdown()
 
 
-@pytest.mark.asyncio
-async def test_build_structured_graph_candidates_rejects_stable_preference_hints():
-    from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
-    from magi.memory.l2.pipeline import L2Pipeline
+@pytest.fixture
+async def registered_pipeline(tmp_path):
+    pipeline = await _build_pipeline(temp_dir=str(tmp_path))
+    try:
+        yield pipeline
+    finally:
+        await pipeline.shutdown()
 
-    pipeline = L2Pipeline(None)
+
+@pytest.mark.asyncio
+async def test_build_structured_graph_candidates_rejects_stable_preference_hints(registered_pipeline):
+    from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
+
+    pipeline = registered_pipeline
     event = _make_memory_event(event_id="evt-structured-pref", content="source hinted preference")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3368,10 +3380,10 @@ async def test_build_structured_graph_candidates_rejects_stable_preference_hints
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
+    await pipeline.entity_hints.upsert_structured_hint_entities(event, profile=profile)
     candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
-        event=event,
-        profile=profile,
-        policy=policy,
+        event=event, profile=profile, policy=policy,
+        catalog_name_index=await pipeline.entity_evidence.build_catalog_name_index(),
         evidence_event_ids=[event.event_id],
     )
 
@@ -3380,11 +3392,10 @@ async def test_build_structured_graph_candidates_rejects_stable_preference_hints
 
 
 @pytest.mark.asyncio
-async def test_build_structured_graph_candidates_rejects_heuristic_follows_hints():
+async def test_build_structured_graph_candidates_rejects_heuristic_follows_hints(registered_pipeline):
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
-    from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline(None)
+    pipeline = registered_pipeline
     event = _make_memory_event(event_id="evt-structured-follows-heuristic", content="creator page")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3407,10 +3418,10 @@ async def test_build_structured_graph_candidates_rejects_heuristic_follows_hints
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
+    await pipeline.entity_hints.upsert_structured_hint_entities(event, profile=profile)
     candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
-        event=event,
-        profile=profile,
-        policy=policy,
+        event=event, profile=profile, policy=policy,
+        catalog_name_index=await pipeline.entity_evidence.build_catalog_name_index(),
         evidence_event_ids=[event.event_id],
     )
 
@@ -3419,11 +3430,10 @@ async def test_build_structured_graph_candidates_rejects_heuristic_follows_hints
 
 
 @pytest.mark.asyncio
-async def test_build_structured_graph_candidates_accepts_structured_follows_profile_hints():
+async def test_build_structured_graph_candidates_accepts_structured_follows_profile_hints(registered_pipeline):
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
-    from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline(None)
+    pipeline = registered_pipeline
     event = _make_memory_event(event_id="evt-structured-follows-profile", content="creator page")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3446,10 +3456,10 @@ async def test_build_structured_graph_candidates_accepts_structured_follows_prof
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
+    await pipeline.entity_hints.upsert_structured_hint_entities(event, profile=profile)
     candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
-        event=event,
-        profile=profile,
-        policy=policy,
+        event=event, profile=profile, policy=policy,
+        catalog_name_index=await pipeline.entity_evidence.build_catalog_name_index(),
         evidence_event_ids=[event.event_id],
     )
 
@@ -3461,11 +3471,10 @@ async def test_build_structured_graph_candidates_accepts_structured_follows_prof
 
 
 @pytest.mark.asyncio
-async def test_build_structured_graph_candidates_accepts_internal_topology_hints():
+async def test_build_structured_graph_candidates_accepts_internal_topology_hints(registered_pipeline):
     from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
-    from magi.memory.l2.pipeline import L2Pipeline
 
-    pipeline = L2Pipeline(None)
+    pipeline = registered_pipeline
     event = _make_memory_event(event_id="evt-structured-topology", content="creator profile")
     event.source = "chrome_history"
     event.author_type = "external"
@@ -3487,10 +3496,10 @@ async def test_build_structured_graph_candidates_accepts_internal_topology_hints
 
     profile = _chrome_history_profile()
     policy = resolve_l2_policy(classify_event_evidence(event))
+    await pipeline.entity_hints.upsert_structured_hint_entities(event, profile=profile)
     candidates, rejected = pipeline.graph_hints.build_structured_graph_candidates(
-        event=event,
-        profile=profile,
-        policy=policy,
+        event=event, profile=profile, policy=policy,
+        catalog_name_index=await pipeline.entity_evidence.build_catalog_name_index(),
         evidence_event_ids=[event.event_id],
     )
 
@@ -3867,63 +3876,36 @@ class TestEntityResolutionCache:
 class TestGraphCatalogNameIndex:
     """Tests for graph object resolution using catalog name index."""
 
-    @pytest.fixture
-    def pipeline_cls(self):
-        from magi.memory.l2.pipeline import L2Pipeline
-        return L2Pipeline
-
-    def test_catalog_index_hit(self, pipeline_cls):
-        p = pipeline_cls(None)
-        p.state.entity_catalog = None
-        index = {"bilibili": "software:bilibili-hash"}
-        result = p.endpoints.resolve_grounded_object_id(
-            raw_object_ref="bilibili",
-            object_type="software",
-            resolved_mentions=[],
-            catalog_name_index=index,
-        )
-        assert result == "software:bilibili-hash"
-
+    @pytest.mark.parametrize("reference,expected", [
+        ("bilibili", "software:bilibili"),
+        ("software:bilibili", "software:bilibili"),
+        ("missing", None), ("invented:bilibili", None), ("software-bilibili", None),
+    ])
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "reference,expected",
-        [("bilibili", "software:bilibili"), ("missing", None), ("software:invented", None)],
-    )
-    async def test_graph_references_require_known_catalog_identity(self, tmp_path, reference, expected):
-        pipeline = await _build_pipeline(temp_dir=str(tmp_path))
-        await pipeline.state.entity_catalog.upsert_entity(
-            entity_id="software:bilibili", canonical_name="bilibili", entity_type="software"
-        )
-        index = await pipeline.entity_evidence.build_catalog_name_index()
-        assert (
-            pipeline.endpoints.resolve_grounded_object_id(
-                raw_object_ref=reference,
-                object_type="software",
-                resolved_mentions=[],
-                catalog_name_index=index,
-            )
-            == expected
-        )
+    async def test_structured_endpoints_require_exact_catalog_identity(self, tmp_path, reference, expected):
+        from magi.memory.l2.pipeline.validation.structured_graph_hints import structured_graph_hint_shape
 
-    def test_resolved_mentions_take_precedence(self, pipeline_cls):
-        from magi.memory.l2.pipeline import ResolvedEntityMention
-        p = pipeline_cls(None)
-        p.state.entity_catalog = None
-        mention = ResolvedEntityMention(
-            mention_text="bilibili",
-            normalized_surface="bilibili",
-            entity_type="software",
-            resolved_entity_id="software:mention-resolved",
-            confidence=0.95,
-        )
-        index = {"bilibili": "software:catalog-entity"}
-        result = p.endpoints.resolve_grounded_object_id(
-            raw_object_ref="bilibili",
-            object_type="software",
-            resolved_mentions=[mention],
-            catalog_name_index=index,
-        )
-        assert result == "software:mention-resolved"
+        pipeline = await _build_pipeline(temp_dir=str(tmp_path))
+        try:
+            await pipeline.state.entity_catalog.upsert_entity(
+                entity_id="software:bilibili", canonical_name="bilibili", entity_type="software"
+            )
+            index = await pipeline.entity_evidence.build_catalog_name_index()
+            event = _make_memory_event(event_id="structured")
+            shape = structured_graph_hint_shape(
+                event=event, raw_hint={
+                    "subject_ref": "user:self", "subject_type": "user", "predicate": "USES",
+                    "object_ref": reference, "object_type": "software",
+                    "fact_kind": "interaction_evidence", "origin_mode": "source_structured",
+                }, values=pipeline.values, profile=None,
+            )
+            assert shape is not None
+            endpoints = pipeline.graph_hints._structured_graph_hint_endpoints(
+                event=event, shape=shape, catalog_name_index=index,
+            )
+            assert (endpoints.object_id if endpoints else None) == expected
+        finally:
+            await pipeline.shutdown()
 
     @pytest.mark.asyncio
     async def test_rejects_invented_colon_id_when_catalog_index_is_available(self):

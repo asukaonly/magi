@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.memory.l2.pipeline.utils import ProjectionValues
-from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
 
 from ....event_contracts import MemoryEvent
 from ....evidence import EvidenceClassification
@@ -42,7 +41,6 @@ class _StructuredGraphHintEndpoints:
 class StructuredGraphHints:
     """Convert source-owned structured graph hints into deterministic candidates."""
 
-    endpoints: GraphEndpointResolver
     values: ProjectionValues
 
     def build_structured_graph_candidates(
@@ -52,7 +50,7 @@ class StructuredGraphHints:
         profile: ExtractionProfile,
         policy: Any,
         evidence_event_ids: list[str],
-        catalog_name_index: dict[str, str] | None = None,
+        catalog_name_index: dict[str, str],
         classification: EvidenceClassification | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Convert source-owned structured graph hints into deterministic graph candidates."""
@@ -105,7 +103,7 @@ class StructuredGraphHints:
         event: MemoryEvent,
         profile: ExtractionProfile,
         evidence_event_ids: list[str],
-        catalog_name_index: dict[str, str] | None,
+        catalog_name_index: dict[str, str],
         classification: EvidenceClassification | None,
     ) -> dict[str, Any] | None:
         shape = structured_graph_hint_shape(raw_hint=raw_hint, event=event, profile=profile, values=self.values)
@@ -133,27 +131,41 @@ class StructuredGraphHints:
         *,
         event: MemoryEvent,
         shape: _StructuredGraphHintShape,
-        catalog_name_index: dict[str, str] | None,
+        catalog_name_index: dict[str, str],
     ) -> _StructuredGraphHintEndpoints | None:
-        subject_id = resolve_subject_ref(
-            shape.hint.subject_ref, shape.hint.subject_type, user_entity_id(event.user_id),
-        )
-        if not subject_id:
-            return None
-        for hint in (event.metadata_json or {}).get("structured_entity_hints", []):
-            if not isinstance(hint, dict) or not hint.get("source_entity_key"):
-                continue
-            if hint.get("entity_type") == shape.object_type and normalized_entity_name(shape.hint.object_ref) in {normalized_entity_name(str(hint.get("mention_text") or "")), normalized_entity_name(str(hint.get("canonical_name_hint") or ""))}:
-                return _StructuredGraphHintEndpoints(subject_id, entity_hint_id(hint, source=event.source, event_id=event.event_id))
-        object_id = self.endpoints.resolve_grounded_object_id(
-            raw_object_ref=shape.hint.object_ref,
-            object_type=shape.object_type,
-            resolved_mentions=[],
-            catalog_name_index=catalog_name_index,
-        )
-        if not object_id:
+        hint = shape.hint
+        owner = user_entity_id(event.user_id)
+        subject_id = resolve_subject_ref(hint.subject_ref, hint.subject_type, owner)
+        if subject_id and subject_id != owner:
+            subject_id = self._source_identity(event, subject_id, hint.subject_type, catalog_name_index)
+            if subject_id:
+                subject_id = resolve_subject_ref(subject_id, hint.subject_type, owner)
+        object_id = self._source_identity(event, hint.object_ref, shape.object_type, catalog_name_index)
+        if not subject_id or not object_id:
             return None
         return _StructuredGraphHintEndpoints(subject_id=subject_id, object_id=object_id)
+
+    def _source_identity(
+        self, event: MemoryEvent, ref: str, kind: str | None, index: dict[str, str],
+    ) -> str | None:
+        """Use the source's registered identity or an exact unambiguous catalog reference."""
+        key = normalized_entity_name(ref)
+        matches = {
+            entity_hint_id(hint, source=event.source, event_id=event.event_id, source_ordinal=ordinal)
+            for ordinal, hint in enumerate((event.metadata_json or {}).get("structured_entity_hints") or [])
+            if isinstance(hint, dict)
+            and self.values.normalize_entity_type(hint.get("entity_type")) == self.values.normalize_entity_type(kind)
+            and key in {
+                normalized_entity_name(str(hint.get("mention_text") or "")),
+                normalized_entity_name(str(hint.get("canonical_name_hint") or "")),
+            }
+        }
+        if not matches:
+            return index.get(ref.strip().casefold())
+        if len(matches) != 1:
+            return None
+        candidate = matches.pop()
+        return candidate if index.get(candidate.casefold()) == candidate else None
 
     def _structured_graph_candidate_payload(
         self,

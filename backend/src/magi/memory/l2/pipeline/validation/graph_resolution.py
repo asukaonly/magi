@@ -1,129 +1,76 @@
-"""Endpoint resolution for L2 graph validation."""
+"""Bind a Claim endpoint to a decision grounded in its own evidence."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+from typing import Literal
 
-from magi.memory.l2.pipeline.state import PipelineState
-from magi.memory.l2.pipeline.utils import ProjectionValues
-
-from ...models import ResolvedEntityMention
+from ...models import L2ClaimEvidenceMode, L2Phase1FactClaim, ResolvedEntityMention
+from ...ontology import normalize_entity_type
 
 
-@dataclass(eq=False)
-class GraphEndpointResolver:
-    """Resolve graph endpoint references."""
+def resolve_claim_endpoint(
+    claim: L2Phase1FactClaim,
+    *,
+    role: Literal["subject", "object"],
+    mentions: list[ResolvedEntityMention],
+    catalog_name_index: dict[str, str],
+) -> str | None:
+    """A name elsewhere in the batch or catalog is not an identity decision."""
+    span = claim.evidence_span
+    if span is None or span.event_id not in claim.supporting_event_ids:
+        return None
+    ref = claim.object_ref if role == "object" else claim.subject_ref
+    surface = claim.object_surface if role == "object" else claim.subject_surface
+    kind = normalize_entity_type(claim.object_type if role == "object" else claim.subject_type)
+    # Reviewed introductions establish both labels for this authored message.
+    # Ordinary proposals are decisions only about the cited sentence.
+    ids = {
+        mention.resolved_entity_id for mention in mentions
+        if mention.evidence_span == span and span.event_id in mention.evidence_event_ids
+        and mention.entity_type == kind and surface and surface == mention.mention_text
+    }
+    declared, owner = _declared_person_binding(claim, mentions, role=role)
+    if declared:
+        ids.add(owner)
+    if ids:
+        return ids.pop() if len(ids) == 1 else None
+    if (
+        claim.evidence_mode in {L2ClaimEvidenceMode.CLARIFICATION, L2ClaimEvidenceMode.CONFIRMATION}
+        and claim.antecedent_event_ids and ref and catalog_name_index.get(ref.casefold()) == ref
+    ):
+        return ref
+    return None
 
-    state: PipelineState
-    values: ProjectionValues
 
-    def resolve_grounded_object_id(
-        self,
-        *,
-        raw_object_ref: Any,
-        object_type: str,
-        resolved_mentions: list[ResolvedEntityMention],
-        catalog_name_index: dict[str, str] | None = None,
-    ) -> str | None:
-        object_ref = self.values.non_empty_text(raw_object_ref)
-        if not object_ref:
-            return None
-        lookup_candidates = self._object_ref_lookup_candidates(
-            object_ref=object_ref,
-            object_type=object_type,
-        )
-
-        for candidate in lookup_candidates:
-            mention_hit = self._lookup_resolved_mention(candidate, resolved_mentions)
-            if mention_hit:
-                return mention_hit
-
-        for candidate in lookup_candidates:
-            catalog_hit = self._lookup_catalog_index(candidate, catalog_name_index)
-            if catalog_hit:
-                return catalog_hit
-
-        catalog_required = self._catalog_resolution_required(catalog_name_index)
-        if ":" in object_ref:
-            return None if catalog_required else object_ref
-
-        fallback_surface = lookup_candidates[0] if lookup_candidates else object_ref
-        if catalog_required:
-            return None
-        return self.values.build_concept_node(
-            entity_type=object_type,
-            normalized_surface=fallback_surface,
-        )
-
-    def _catalog_resolution_required(self, catalog_name_index: dict[str, str] | None) -> bool:
-        if catalog_name_index is None:
-            return False
-        return self.state.entity_catalog is not None
-
-    def _object_ref_lookup_candidates(self, *, object_ref: str, object_type: str) -> list[str]:
-        candidates: list[str] = []
-
-        def add(value: str | None) -> None:
-            text = str(value or "").strip()
-            if text and text.casefold() not in {item.casefold() for item in candidates}:
-                candidates.append(text)
-
-        if ":" in object_ref:
-            prefix, _, suffix = object_ref.partition(":")
-            stripped_suffix = self._strip_redundant_type_prefix(
-                value=suffix,
-                object_type=object_type or prefix,
-            )
-            add(object_ref)
-            add(suffix)
-            add(stripped_suffix)
-        else:
-            stripped_ref = self._strip_redundant_type_prefix(
-                value=object_ref,
-                object_type=object_type,
-            )
-            add(stripped_ref)
-            add(object_ref)
-        return candidates
-
-    def _strip_redundant_type_prefix(self, *, value: str, object_type: str) -> str:
-        text = str(value or "").strip()
-        normalized_type = str(object_type or "").strip().casefold()
-        if not text or not normalized_type:
-            return text
-        for separator in ("-", "_", ":"):
-            marker = f"{normalized_type}{separator}"
-            if text.casefold().startswith(marker):
-                return text[len(marker):].strip()
-        return text
-
-    def _lookup_resolved_mention(
-        self,
-        candidate: str,
-        resolved_mentions: list[ResolvedEntityMention],
-    ) -> str | None:
-        candidate_casefold = candidate.casefold()
-        matches: set[str] = set()
-        for mention in resolved_mentions:
-            resolved_entity_id = self.values.non_empty_text(mention.resolved_entity_id)
-            if not resolved_entity_id:
-                continue
-            surfaces = {
-                mention.mention_text.strip().casefold(),
-                mention.normalized_surface.strip().casefold(),
-                resolved_entity_id.casefold(),
-            }
-            if candidate_casefold in surfaces:
-                matches.add(resolved_entity_id)
-        return next(iter(matches)) if len(matches) == 1 else None
-
-    def _lookup_catalog_index(
-        self,
-        candidate: str,
-        catalog_name_index: dict[str, str] | None,
-    ) -> str | None:
-        if catalog_name_index is None:
-            return None
-        catalog_hit = catalog_name_index.get(candidate.casefold())
-        return str(catalog_hit) if catalog_hit else None
+def _declared_person_binding(
+    claim: L2Phase1FactClaim, mentions: list[ResolvedEntityMention], *, role: str,
+) -> tuple[bool, str | None]:
+    """Constrain an endpoint to reviewed names from its own introduction."""
+    if (claim.object_type if role == "object" else claim.subject_type) != "person":
+        return False, None
+    raw_ref = claim.object_ref if role == "object" else claim.subject_ref
+    surface = claim.object_surface if role == "object" else claim.subject_surface
+    affected = [
+        mention for mention in mentions
+        if mention.declared_person
+        and set(claim.supporting_event_ids).intersection(mention.evidence_event_ids)
+    ]
+    rejected_names = {mention.rejected_reference_names[raw_ref] for mention in affected
+                      if raw_ref in mention.rejected_reference_names}
+    if rejected_names:
+        # A surface inferred from this very ID is circular. The catalog name of
+        # the rejected candidate may still identify a separately mentioned actor.
+        if len(rejected_names) == 1:
+            old_name = rejected_names.pop()
+            if surface == old_name and old_name not in {
+                mention.mention_text for mention in affected
+            }:
+                return True, raw_ref
+        return True, None
+    matching = {
+        mention.resolved_entity_id for mention in affected
+        if mention.mention_text == (surface or raw_ref) and mention.mention_text in claim.evidence_text
+    }
+    if not matching:
+        return False, None
+    return True, matching.pop() if len(matching) == 1 else None

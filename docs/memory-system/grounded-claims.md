@@ -227,6 +227,18 @@ Display slugs never determine identity. Replay keeps the same identity; changing
 a catalog name requires explicit rename authority and must preserve that identity.
 Ingestion cannot overwrite an existing identity with an unrelated name.
 
+Extractor contract 15 binds entity proposals and Claims to the same source
+index. An ordinary Claim endpoint requires a unique resolved mention with the
+cited sentence, source surface and proposed type. A reviewed introduction can
+establish both labels within that authored message. Contextual confirmation
+and clarification may refer to an existing opaque ID without adding mention
+evidence. An unresolved or ambiguous identity stays unresolved. Never split
+an ID or use an unrelated catalog name to complete a model proposal.
+
+Structured sources supply their own registered keys or unambiguous catalog
+references. A structured hint cannot mint a graph endpoint from a display
+slug. The event owner supplies the user endpoint.
+
 Knowledge graph endpoints must resolve through the entity catalog before they are
 persisted. The LLM is not an authority for inventing `entity_id` values. Every
 semantic route declares its projection targets explicitly: graph, assertion, or
