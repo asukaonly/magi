@@ -91,7 +91,10 @@ model classified every example correctly.
 
 For recurring tasks, set `MAGI_EVAL_TASK_DEFAULT_REPORT` to a new path and
 run `backend/tests/memory/journeys/test_task_default_reviews.py`. Compare
-`expected`, the observer proposals and `active` after an isolated L4 read.
+`expected` and the observer proposals with `applied` (L4 effect) and `active`
+(retrieval on a fresh request for that task). Repeating the original
+instruction would hide scopes that contain the entire statement. Count an
+unexpected write even when the follow-up query cannot find it.
 The deterministic withdrawal tests separately verify which rows survive.
 
 Use the same local provider variables with `MAGI_EVAL_INTENT_REPORT` set
