@@ -453,10 +453,10 @@ Current storage implementation notes:
   `attention_update_max_delay_seconds` defaults to 90 seconds. The final three
   decide when pending turns are understood and must not be described as
   checkpoint, transcript-retention, or task-recovery settings.
-- pending L0 analysis batches and their retry timers are in-process only.
-  Normal quit makes a best-effort flush with a five-second budget; force quit,
-  a crash, or a timed-out flush may drop pending analysis. Restart restores
-  checkpointed attention but does not replay a durable L0 analysis queue
+- The chat outbox retains accepted outcomes and frozen batch membership.
+  Scheduling timers are local to the process. After restart, workers and
+  frozen batches can resume immediately. Other turns use the configured
+  thresholds. See [Attention](../memory-system/attention.md).
 - L0 item expiry is currently fixed by item kind rather than exposed in
   Settings: six hours for current situations, 24 hours for focus, active
   objects, constraints, and recent consensus, 72 hours for open loops, and one

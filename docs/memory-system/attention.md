@@ -80,12 +80,11 @@ Saving attention settings wakes pending batches to recalculate their deadlines. 
 These values are configurable as
 `attention_update_turn_threshold`,
 `attention_update_idle_seconds`, and
-`attention_update_max_delay_seconds`. Explicit correction, topic closure,
-important current-state change, a new local constraint, or a promise that must
-be carried forward may trigger an immediate update instead of waiting for the
-batch when it matches the scheduler's conservative message patterns or one of
-the explicitly urgent fact kinds. Unmatched wording follows the ordinary batch
-timers. Repeated enqueue attempts for the same turn are suppressed while the
+`attention_update_max_delay_seconds`. Ordinary accepted messages share
+these limits regardless of wording or language. A frozen batch resumes
+immediately and a worker outcome can wake the scheduler to close its task.
+The batch observer interprets corrections, topic changes and commitments.
+Repeated enqueue attempts for the same turn are suppressed while the
 same scheduler instance still remembers that turn. There is currently no
 separate semantic pre-filter that guarantees acknowledgement-only turns never
 join a later analysis batch.

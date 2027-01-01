@@ -12,7 +12,6 @@ from magi.memory.l0.attention_update_scheduler import (
     AcceptedL0AttentionTurn,
     AttentionBatch,
     L0AttentionUpdateScheduler,
-    should_update_attention_immediately,
 )
 
 
@@ -531,34 +530,3 @@ async def test_shutdown_flush_retries_a_failed_forced_batch() -> None:
 
     assert await scheduler.shutdown(flush=True, timeout_seconds=1.0) is True
     assert attempts == [["turn-1"], ["turn-1"]]
-
-
-@pytest.mark.parametrize(
-    ("user_message", "incoming_fact_kind", "expected"),
-    [
-        ("普通聊聊今天的天气", "user_message", False),
-        ("继续", "user_message", False),
-        ("帮我把这个问题修一下", "user_message", False),
-        ("不是新专，是新专辑", "user_message", True),
-        ("更正一下：地点是上海，不是杭州。", "user_message", True),
-        ("这个话题到此为止。", "user_message", True),
-        ("以后讨论方案时，必须先说结论。", "user_message", True),
-        ("I meant the desktop app, not the website.", "user_message", True),
-        ("Let's stop discussing this topic.", "user_message", True),
-        ("Going forward, always lead with the conclusion.", "user_message", True),
-        ("ordinary worker result", "worker_update", True),
-        ("ordinary explore result", "explore_task_completed", True),
-    ],
-)
-def test_immediate_attention_update_detection_is_conservative(
-    user_message: str,
-    incoming_fact_kind: str,
-    expected: bool,
-) -> None:
-    assert (
-        should_update_attention_immediately(
-            user_message=user_message,
-            incoming_fact_kind=incoming_fact_kind,
-        )
-        is expected
-    )

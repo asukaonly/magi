@@ -15,7 +15,6 @@ from magi.memory.l0.attention_update_scheduler import (
     AcceptedL0AttentionTurn,
     AttentionBatch,
     L0AttentionUpdateScheduler,
-    should_update_attention_immediately,
 )
 from magi.memory.post_turn_contracts import PostTurnOutbox
 
@@ -110,9 +109,7 @@ class PostTurnUnderstandingService:
                 incoming_fact_kind="worker_update" if row["task_id"] else "user_message",
                 task_id=row["task_id"], task_attempt=row["task_attempt"],
                 delivery_attempt_no=row["delivery_attempt_no"], source_message_ids=row["source_message_ids"],
-                batch_id=row["batch_id"], immediate=bool(row["batch_id"]) or should_update_attention_immediately(
-                    user_message=row["user_message"], incoming_fact_kind="worker_update" if row["task_id"] else "user_message",
-                ),
+                batch_id=row["batch_id"], immediate=bool(row["batch_id"] or row["task_id"]),
             )))
         return admitted
 

@@ -147,6 +147,21 @@ async def _drain(service):
 
 
 @pytest.mark.asyncio
+async def test_chat_wording_cannot_force_an_early_analysis_batch(runtime, monkeypatch):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    config = runtime.memory._memory_config_getter()
+    config.l0.attention_update_turn_threshold = 2
+    monkeypatch.setattr(runtime.memory, "_memory_config_getter", lambda: config)
+    first = await accept_chat_outcome(store, suffix="example", text="Translate 'I meant the desktop app'.")
+    service = runtime.service(store)
+    assert await service.recover_ready_once() == 1
+    assert service.scheduler.has_pending_work("session")
+    second = await accept_chat_outcome(store, suffix="change", text="The venue is now Bremen.")
+    await _drain(service)
+    assert runtime.calls == [(first, second)]
+
+
+@pytest.mark.asyncio
 async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(runtime, monkeypatch):
     now = datetime(2026, 4, 1, 12).timestamp()
     clock = SimpleNamespace(time=lambda: now)

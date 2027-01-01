@@ -6,7 +6,6 @@ import asyncio
 from itertools import islice
 import logging
 import math
-import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -25,35 +24,6 @@ DEFAULT_PROCESSED_TURN_DEDUPE_LIMIT = 1024
 DEFAULT_MAX_BATCH_TURNS = 20
 DEFAULT_MAX_PENDING_TURNS_PER_SESSION = 60
 DEFAULT_MAX_BATCH_ATTEMPTS = 3
-
-_IMMEDIATE_FACT_KINDS = frozenset(
-    {
-        "worker_update",
-        "explore_task_completed",
-    }
-)
-_IMMEDIATE_MESSAGE_PATTERNS = tuple(
-    re.compile(pattern, re.IGNORECASE)
-    for pattern in (
-        r"(?:^|[\s，,。.!！?？])(?:更正|纠正)(?:一下)?(?:[\s:：，,]|$)",
-        r"(?:我(?:刚才)?说错了|准确地说|应该改成)",
-        r"(?:不对|不是这样)[\s，,。:：]*(?:应该|是|我指|我的意思)",
-        r"不是.{1,80}(?:而是|是)",
-        r"\b(?:correction|i mean|i meant|what i meant was)\b",
-        r"\bnot .{1,80}\b(?:but|rather)\b",
-        r"(?:这个|该)?(?:话题|事情|问题).{0,12}(?:到此为止|结束|关闭)",
-        r"(?:先)?不(?:用|要|再)?(?:聊|讨论|跟进)(?:这个|它)?",
-        r"\b(?:drop|close|stop discussing|do not discuss|don't discuss)\b.{0,60}"
-        r"\b(?:this|that|topic|issue)\b",
-        r"(?:从现在开始|以后|今后|接下来).{0,80}"
-        r"(?:必须|不要|不能|只|都要|一律|始终|请|回复|回答|称呼|叫我)",
-        r"(?:请|你要)?记住.{0,80}(?:必须|不要|不能|只|始终)",
-        r"(?:我保证|我承诺|我已经决定|就这么定|我们就按.{1,50}(?:来|做))",
-        r"\b(?:from now on|going forward)\b.{0,100}"
-        r"\b(?:must|always|never|only|do not|don't|keep|call|reply|respond|address)\b",
-        r"\b(?:i promise|i have decided|i've decided|we agreed to|it's settled)\b",
-    )
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -704,27 +674,10 @@ class L0AttentionUpdateScheduler:
         return max(minimum, parsed)
 
 
-def should_update_attention_immediately(
-    *,
-    user_message: str,
-    incoming_fact_kind: str | None,
-) -> bool:
-    """Identify explicit changes that should bypass normal batching delays."""
-
-    fact_kind = str(incoming_fact_kind or "").strip().lower()
-    if fact_kind in _IMMEDIATE_FACT_KINDS:
-        return True
-    message = " ".join(str(user_message or "").split())
-    if not message:
-        return False
-    return any(pattern.search(message) is not None for pattern in _IMMEDIATE_MESSAGE_PATTERNS)
-
-
 __all__ = [
     "AcceptedL0AttentionTurn",
     "AttentionBatch",
     "AttentionBatchFinalizer",
     "AttentionBatchProcessor",
     "L0AttentionUpdateScheduler",
-    "should_update_attention_immediately",
 ]
