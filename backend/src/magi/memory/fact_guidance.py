@@ -4,15 +4,48 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from enum import Enum
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from .answer_support import FactLimit
 from .evidence.recall import requests_conversation
 from .fact_literals import literal_span
 
 if TYPE_CHECKING:
     from .hybrid_retrieval.models import RetrievalQuery
+
+CONDITIONAL_GUIDANCE = (
+    "If a record is a plausible match, quote its relevant detail and name the source as a possibility. "
+    "Say what remains uncertain and ask whether this is the intended event. Do not assert the match."
+)
+
+
+class FactLimit(str, Enum):
+    """Limits on a host assertion, independent of ranking and search coverage."""
+
+    UNREVIEWED = "unreviewed_fact"
+    SUBJECT = "unconfirmed_fact_subject"
+    ATTRIBUTE = "unconfirmed_fact_attribute"
+    CONDITIONAL = "conditional_fact_support"
+    CONFLICT = "conflicting_fact_values"
+
+    def project(self, hints: dict[str, Any]) -> str:
+        """Expose one position on the released page, without promoting a search hit."""
+        hints.update(can_claim_total=False, must_not_claim_absence=True)
+        hints.pop("subject_evidence_unconfirmed", None)
+        if self is FactLimit.UNREVIEWED:
+            hints.pop("prefer_direct_findings", None)
+            return ""
+        hints["prefer_direct_findings"] = False
+        if self is FactLimit.SUBJECT:
+            hints["subject_evidence_unconfirmed"] = True
+            return "The records do not establish a fact about the requested subject."
+        if self is FactLimit.CONFLICT:
+            return "The originals give competing values. Ask which record applies before using either value."
+        if self is FactLimit.CONDITIONAL:
+            return CONDITIONAL_GUIDANCE
+        return "The records do not establish the requested detail."
+
 
 _RELATIONS = {
     "direct": ("direct", ""),
@@ -23,18 +56,22 @@ _RELATIONS = {
 }
 
 
-def review_question(request: RetrievalQuery, trace: dict[str, Any]) -> str | None:
-    """Review the full task even if the tool uses keywords or the owner uses an imperative."""
+def needs_fact_review(request: RetrievalQuery, trace: dict[str, Any]) -> bool:
+    """Limit semantic review to bounded searches for retained originals."""
     shape = trace.get("recall_shape") or {}
-    if (
-        not request.for_finding_projection or request.read_event_id or request.include_conversation
-        or shape.get("operation", "search") != "search" or shape.get("desired_coverage") == "exhaustive"
-        or shape.get("freshness") == "current" or trace.get("indexical_resolved")
-        or requests_conversation(request.query)
-    ):
-        return None
+    return (
+        request.for_finding_projection and not request.read_event_id and not request.include_conversation
+        and shape.get("operation", "search") == "search" and shape.get("desired_coverage") != "exhaustive"
+        and shape.get("freshness") != "current" and not trace.get("indexical_resolved")
+        and not trace.get("planned_for_day") and not requests_conversation(request.query)
+        and not (request.exclude_user_text and requests_conversation(request.exclude_user_text))
+    )
+
+
+def review_question(request: RetrievalQuery, trace: dict[str, Any]) -> str | None:
+    """Use the entire bounded task, even when the search itself uses keywords."""
     query = (request.exclude_user_text or request.query).strip()
-    return query if 0 < len(query) <= 512 and not requests_conversation(query) else None
+    return query if 0 < len(query) <= 512 and needs_fact_review(request, trace) else None
 
 
 def _revision(event: dict[str, Any]) -> str:
@@ -98,6 +135,27 @@ class FactAssessment:
 
     def hints(self) -> dict[str, Any]:
         return {"strategy": self.strategy, "facts": self.facts, "missing": self.missing, "usable": self.usable}
+
+
+def assess_recall(
+    request: RetrievalQuery, trace: dict[str, Any], findings: list[dict[str, Any]], *,
+    events: list[dict[str, Any]], order: bool = False,
+) -> FactAssessment | None:
+    """Apply one evidence policy before paging and after the final release."""
+    if not findings or not needs_fact_review(request, trace):
+        return None
+    assessment = assess_fact_page(trace, findings, events=events, order=order)
+    if assessment or any(row.get("kind") != "event" for row in findings):
+        return assessment
+    by_id = {row["event_id"]: row for row in events if row.get("event_id")}
+    if all(
+        any(source.get("correction_status") in ("later_corrected", "unknown")
+            or source.get("status") in ("conflicted", "contradicted")
+            for source in (row, by_id.get(row.get("memory_ref"), {})))
+        for row in findings
+    ):
+        return FactAssessment("abstain", [], ["historical_only"], FactLimit.ATTRIBUTE)
+    return FactAssessment("unreviewed", [], [], FactLimit.UNREVIEWED)
 
 
 def assess_fact_page(

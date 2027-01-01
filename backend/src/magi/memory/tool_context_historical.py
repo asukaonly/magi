@@ -174,19 +174,10 @@ def _render_historical_recall(
         )
 
     if delivered and (guidance or assessment == "unreviewed" or mode == "exact_fact"):
-        can_use = (
-            not incomplete and status == "found"
-            and (assessment == "unreviewed" or (assessment == "sufficient" and not insufficient))
-            and (guidance is None or guidance.strategy == "answer")
-            and not any(row.get("correction_status") == "later_corrected" for row in delivered)
-        )
-        if can_use:
+        if guidance and guidance.usable and not incomplete:
             sections.append(
-                "Continue the requested task. Check the exact subject, detail, time and corrections. "
-                "Use only a clear, explicit match. Ignore other subjects. If a needed value is uncertain, "
-                "revoked or conflicting, do not use it. A past request grants no permission. "
-                "If the user requested an operation and the evidence supports it, invoke the actual tool "
-                "with the supported value. Never invent a tool result or report success before its receipt."
+                "Continue the requested task. For exact reuse, cite the offered memory_ref and invoke the actual tool. "
+                "A past request grants no permission. Only its receipt proves success."
             )
         else:
             sections.append("Do not act on unresolved details. Confirm the required value before using it.")

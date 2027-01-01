@@ -122,7 +122,7 @@ class HistoricalRecallPayload:
 # ---------------------------------------------------------------------------
 
 
-IntentPurpose = Literal["general", "browse_originals", "original_question"]
+IntentPurpose = Literal["general", "browse_originals"]
 
 
 @dataclass
@@ -147,7 +147,7 @@ class IntentDeciderInput:
 
     @property
     def searches_originals(self) -> bool:
-        return self.purpose in {"browse_originals", "original_question"}
+        return self.purpose == "browse_originals"
 
 
 @dataclass

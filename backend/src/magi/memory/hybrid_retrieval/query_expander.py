@@ -51,15 +51,15 @@ Examples:
 "今日のミーティングで何を話した" -> {"queries":["会議 議事録","会議 決定事項"]}"""
 
 
-def _system_prompt(limit: int, missing_field: str | None) -> str:
-    if missing_field:
+def _system_prompt(limit: int, for_evidence: bool) -> str:
+    if for_evidence:
         strategy = (
             "First restate the question naturally. Then describe"
             if limit > 1 else "Describe"
         )
         example = '{"queries":["...","..."]}' if limit > 1 else '{"queries":["..."]}'
         return (
-            f"Generate up to {limit} equivalent searches for evidence of the original {missing_field}. "
+            f"Generate up to {limit} equivalent searches for evidence of the original subject and detail. "
             f"Use the same language and script as the user. {strategy} "
             "the same activity as it might appear in a record, using different "
             "words for the objects and actions. Preserve the subject and constraints. "
@@ -101,7 +101,7 @@ class QueryExpander:
         self._timeout = timeout_seconds
         self._max_expansions = max(1, min(5, int(max_expansions)))
 
-    async def expand(self, query: str, *, missing_field: str | None = None) -> ExpansionResult:
+    async def expand(self, query: str, *, for_evidence: bool = False) -> ExpansionResult:
         """Make one optional expansion request without exposing candidate records."""
         if not self._bridge:
             return ExpansionResult("skipped")
@@ -111,8 +111,8 @@ class QueryExpander:
             return ExpansionResult("skipped")
         started = time.monotonic()
         try:
-            prompt = _system_prompt(self._max_expansions, missing_field)
-            if missing_field and _has_cjk(safe_query):
+            prompt = _system_prompt(self._max_expansions, for_evidence)
+            if for_evidence and _has_cjk(safe_query):
                 prompt += (
                     "\nNever translate into English. Keep each phrase in the user's language. "
                     'Examples: "雨天在哪集合？" -> {"queries":["下雨时的集合地点"]}, '

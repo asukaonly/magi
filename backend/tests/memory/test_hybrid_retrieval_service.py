@@ -330,7 +330,9 @@ async def test_standalone_expansion_requires_room_for_another_original():
         expansion.assert_not_awaited()
         assert trace["query_expansion_skipped"] == "literal_scope_covered"
         browse = replace(decision, recall_shape=RecallShape(desired_coverage="sample"))
-        assert (await run(mode="exact_fact", intent=browse))["query_expansion_skipped"] == "literal_scope_covered"
+        # Punctuation alone does not turn a literal search into a request for a specific fact.
+        question = await run(query=replace(request, query="Kyoto?"), events=[{"event_id": "one", "content": "Kyoto?"}])
+        assert question["query_expansion_skipped"] == "literal_scope_covered"
         expansion.assert_not_awaited()
         scope = store.query_events.await_args.kwargs
         assert (scope["user_id"], scope["limit"], scope["start_time"], scope["end_time"]) == ("me", 2, 12, 27)
@@ -351,7 +353,7 @@ async def test_standalone_expansion_requires_room_for_another_original():
             {"query": replace(request, query="京都")},
             {"query": replace(request, include_conversation=True)},
             {"query": replace(request, for_finding_projection=True)},
-            {"query": replace(request, query="Kyoto?"), "events": [{"event_id": "one", "content": "Kyoto?"}]},
+            {"mode": "exact_fact", "intent": browse},
             {"query": replace(request, archive_cursor="x" * 32)},
             {"intent": replace(decision, recall_shape=RecallShape(operation="count"))},
             {"intent": replace(decision, expanded_queries=["京都"])},

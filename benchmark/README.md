@@ -56,20 +56,30 @@ Magi and OpenClaw each recovered six of eight independent historical paraphrases
 
 ### Paired factual checks
 
-Run the 12 synthetic question pairs from a checkout with backend test
-dependencies. Each pair checks both an unsupported record and a directly
-supported answer in an isolated retrieval service. These are deterministic
-projection checks. They use injected candidates and cannot measure retrieval
-quality, identity resolution or model behavior.
+The fixture in `backend/tests/memory/journeys/fixtures/fact_reviews.jsonl`
+contains supported, unsupported and deliberately ambiguous synthetic cases.
+Run deterministic checks for binding, privacy, page boundaries, SQLite
+recall, corrections and chat routing first.
 
 ```sh
-python -m pytest -q backend/tests/awareness/test_personal_retrieval.py::test_answer_support_rejects_noise_and_preserves_positive_control
+python -m pytest -q backend/tests/memory/test_fact_evidence.py backend/tests/memory/test_fact_guidance.py backend/tests/awareness/test_personal_retrieval.py
 python -m pytest -q backend/tests/chat/test_required_memory_lookup.py backend/tests/memory/test_archive_continuation.py backend/tests/memory/hybrid_retrieval/test_assertion_target_corrections.py
 ```
 
-A false acceptance fails the same pair as a false rejection. The second
-command exercises actual SQLite records, chat routing, continuation,
-authority changes and correction rendering. Use synthetic data only.
+To measure the verifier, point the opt-in run at a locally served model,
+choose its supported reasoning setting and supply a new output path.
+
+```sh
+MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1 MAGI_EVAL_MODEL=qwen3.5:9b \
+MAGI_EVAL_VERIFIER_EFFORT=none MAGI_EVAL_FACT_REPORT=/tmp/magi-fact-report.jsonl \
+python -m pytest -q backend/tests/memory/journeys/test_fact_reviews.py
+```
+
+A successful run confirms that the local verifier responded. Score the
+recorded decisions separately. An empty expected list means no direct
+answer. Review null labels, alternative correct wordings and invalid responses
+separately. Candidates are fixed here. This run cannot measure search recall,
+planner-selected identity constraints or execution of an action.
 The following comparisons must stay separate when publishing results.
 
 | Report together | Guard against |

@@ -186,4 +186,8 @@ async def test_plan_day_does_not_prove_a_requested_but_missing_detail(historical
         RetrievalQuery(query="我明天安排了什么，几点钟？", user_id="u1"), source_scope={},
         retrieval_policy="memory_only", context=None,
     )
-    assert response["recall"]["answering_hints"]["subject_evidence_unconfirmed"] is True
+    recall = response["recall"]
+    assert recall["insufficient_evidence"] and recall["answerability"] == "partial"
+    assert recall["answering_hints"]["stated_plan_scope"]
+    assert not recall["answering_hints"]["can_claim_total"]
+    assert "fact_guidance" not in recall["answering_hints"]

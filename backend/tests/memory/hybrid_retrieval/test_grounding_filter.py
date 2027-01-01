@@ -295,6 +295,7 @@ async def test_dialogue_prompt_identifies_speaker_without_inventing_query_people
 @pytest.mark.parametrize("events,rels", [(1, 0), (0, 1)])
 async def test_single_factual_candidate_is_judged_even_under_batch_threshold(query, events, rels):
     payload = _payload(events, rels)
+    payload.resolved_mode = "exact_fact"
     if events:
         payload.l1_events[0]["content"] = "我的租房合同放在第二个抽屉。"
     chat = AsyncMock(return_value='{"keep":[]}')
@@ -339,49 +340,17 @@ async def test_model_dropping_a_more_recent_comparable_measurement_limits_the_cl
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("quote", "index", "direct"), [
-    ("A paper ticket says the ferry sailed from Beaufort.", 1, True),
-    ("from Beaufort.", 1, False),
-    ("A paper ticket says the ferry sailed from Beaufort.", True, False),
-    ("A paper ticket says the ferry sailed from Beaufort.", 2, False),
-    ("A paper ticket says the ferry sailed from the marina.", 1, False),
-    ("A paper ticket says the ferry sailed from Beaufort.", 9, False),
-])
-async def test_verbatim_fact_support_follows_only_its_visible_record(quote, index, direct):
-    from magi.memory.answer_support import fact_limit
-
+async def test_listwise_relevance_never_certifies_a_fact():
     payload = _payload(2, 0)
-    text = "A paper ticket says the ferry sailed from Beaufort."
-    payload.l1_events[0]["content"] = text
-    payload.l1_events[1]["content"] = text
-    query = "Where did the island shuttle depart from?"
-    verdict = {"keep": [1], "support": [{"idx": index, "quote": quote}]}
-    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(verdict)))
-    result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request(query))
-    assert len(result.l1_events) == 1
-    assert text not in str(result.trace)
-    finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
-    def supported(item):
-        return fact_limit(query, result.trace, [item], events=result.l1_events) is None
-    assert supported(finding) is direct
-    assert not supported({**finding, "statement": "A paper ticket."})
-    assert not supported({**finding, "memory_ref": "event-1"})
-    assert not supported({**finding, "kind": "source_record"})
-
-
-@pytest.mark.asyncio
-async def test_quoted_falsehood_does_not_get_grounded_and_excerpt_cannot_drop_negation():
-    from magi.memory.answer_support import fact_limit
-
-    payload = _payload(1, 0)
     text = "The ferry did not leave from Beaufort."
     payload.l1_events[0]["content"] = text
-    query = "Where did the island shuttle depart from?"
-    verdict = {"keep": [1], "support": [{"idx": 1, "quote": text}, {"idx": 1, "quote": "leave from Beaufort."}]}
+    verdict = {"keep": [1], "support": [{"idx": 1, "quote": "leave from Beaufort."}]}
     bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps(verdict)))
-    result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request(query))
-    finding = {"kind": "event", "statement": text, "memory_ref": "event-0"}
-    assert fact_limit(query, result.trace, [finding], events=result.l1_events) is not None
+    result = await GroundingFilter(llm_bridge=bridge).apply(payload, _request("Where did the ferry leave from?"))
+    assert [e["content"] for e in result.l1_events] == [text]
+    assert "fact_verification" not in result.trace
+    assert "support_spans" not in result.trace["grounding_filter"]
+    assert text not in str(result.trace)
 
 
 @pytest.mark.asyncio

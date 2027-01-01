@@ -174,7 +174,9 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         "answer": None,
     }
     if session == "diet-new-session":
-        assert not recall["insufficient_evidence"] and "不吃香菜" in findings[0]["statement"]
+        # This service has no verifier. The original must still be visible to the answering model.
+        assert recall["answerability"] == "unreviewed" and recall["insufficient_evidence"]
+        assert findings[0]["memory_ref"] in expected and "不吃香菜" in findings[0]["statement"]
         retry = await invoke_tool(MemoryQueryTool(), {"query": "明确记忆", "limit": 5}, tool_context)
         assert retry.success, retry.error
         row["saved_lookup_found_original"] = any(

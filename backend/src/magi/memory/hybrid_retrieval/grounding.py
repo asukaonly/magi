@@ -44,6 +44,25 @@ def mentions_fact_subject(text: str, subject: str) -> bool:
     return re.search(left + re.escape(name) + right, body) is not None
 
 
+def subject_event_ids(subject: str, events: list[dict[str, Any]], trace: dict[str, Any]) -> list[str]:
+    """Bind an explicit subject independently of the selected values."""
+    supported = set(trace.get("linked_subject_event_ids", ()))
+    by_event: dict[str, list[list[int]]] = {}
+    for detail in trace.get("fact_verification", {}).get("details", ()):
+        if detail["relation"] in {"direct", "ambiguous"}:
+            by_event.setdefault(detail["ref"], []).append(detail["value"])
+    for event in events:
+        key = event.get("event_id")
+        if not key or key in supported:
+            continue
+        text = str(event.get("content") or "")
+        for start, end in by_event.get(key, ()):
+            text = text[:start] + "\0" * (end - start) + text[end:]
+        if mentions_fact_subject(text, subject):
+            supported.add(key)
+    return sorted(supported)
+
+
 @dataclass
 class GroundedEntityCandidate:
     """A resolved entity candidate with provenance."""

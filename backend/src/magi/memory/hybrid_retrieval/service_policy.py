@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..answer_support import is_fact_question
 from .answerability import (
     extract_comparison_spans,
     extract_query_tokens,
@@ -14,21 +13,14 @@ from .evidence_selection import has_strong_match
 from .models import IntentDecision, IntentPurpose, RetrievalPayload, RetrievalQuery
 
 
-def _automatic_original_search(request: RetrievalQuery) -> bool:
-    return (
-        request.interactive_search
-        and not request.query_mode
-        and not request.archive_cursor
-        and not request.for_finding_projection
-        and not request.include_conversation
-    )
-
-
 def intent_purpose(request: RetrievalQuery) -> IntentPurpose:
-    """Apply original-record constraints to both terms and questions, with separate model hints."""
-    if not _automatic_original_search(request):
-        return "general"
-    return "original_question" if is_fact_question(request.query) else "browse_originals"
+    """The host identifies the search surface. The model interprets the words."""
+    if (
+        request.interactive_search and not request.query_mode and not request.archive_cursor
+        and not request.for_finding_projection and not request.include_conversation
+    ):
+        return "browse_originals"
+    return "general"
 
 
 def needs_question_expansion(
@@ -37,7 +29,7 @@ def needs_question_expansion(
     """Three neighbors without a clear match do not establish coverage of a question."""
     shape = decision.recall_shape
     if not (
-        intent_purpose(request) == "original_question" and decision.source == "llm"
+        intent_purpose(request) == "browse_originals" and decision.source == "llm"
         and not decision.expanded_queries and not decision.planned_day
         and shape.operation == "search" and shape.desired_coverage == "sample"
         and shape.freshness == "retained" and shape.time_basis == "recorded"

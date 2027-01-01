@@ -23,7 +23,7 @@ from magi.awareness.source_store import SourceStore
 from magi.bootstrap.tool_capabilities import build_tool_capabilities
 from magi.config.local_embedding_registry import get_local_embedding_registry
 from magi.core.container import get_container
-from magi.memory.answer_support import FactLimit
+from magi.memory.fact_guidance import FactLimit
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.onnx_variants import resolve_variant_name
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use

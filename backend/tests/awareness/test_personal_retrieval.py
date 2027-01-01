@@ -9,6 +9,7 @@ from magi_plugin_sdk import PluginConnection, SourceCoverage, SourceCoverageScop
 from magi_plugin_sdk.deadline import Deadline, current_deadline
 from magi_plugin_sdk.source_query import SourceQueryResult, SourceEvidence
 from magi.awareness.retrieval.policy import assess_coverage
+from magi.memory.fact_guidance import bind_details
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from _shared.personal_retrieval import local_event, local_payload, make_source, setup_service
@@ -76,7 +77,8 @@ async def test_stable_historical_mail_uses_memory_without_network(tmp_path):
     service, registry, connections = setup_service(tmp_path, local_payload([local_event()]))
     source = make_source(registry, connections)
     result = await service.retrieve(RetrievalQuery(query="Find my travel plan", limit=10))
-    assert result["recall"]["answerability"] == "sufficient"
+    assert result["recall"]["answerability"] == "unreviewed"
+    assert result["recall"]["findings"][0]["statement"] == "A travel plan"
     source.query_source.assert_not_called()
 
 
@@ -248,7 +250,7 @@ async def test_unloaded_connection_can_use_retained_historical_scope(tmp_path):
     service, registry, connections = setup_service(tmp_path, local_payload([event]))
     connections["work"] = PluginConnection(connection_id="work", plugin_id="gmail", display_name="work", enabled=False)
     recall = (await service.retrieve(RetrievalQuery(query="Old travel plan"), source_scope={"provider": "gmail"}))["recall"]
-    assert recall["answerability"] == "sufficient"
+    assert recall["answerability"] == "unreviewed"
     assert len(recall["findings"]) == 1
 
 
@@ -302,6 +304,10 @@ async def test_only_subject_support_on_the_visible_page_can_answer_a_named_fact(
     rows = [local_event("a", "Nora's coat was blue."), local_event("b", "Mina's coat was red.")]
     payload = local_payload(rows, domain_hint="unknown")
     payload.trace["named_fact_subject_event_ids"] = ["event-a"]
+    payload.trace["fact_verification"] = bind_details({
+        "complete": True, "usable": False,
+        "support": [{"idx": 1, "slot": 1, "value": "blue", "format": "text", "relation": "direct"}],
+    }, rows, content_cap=4000)
     service, _, _ = setup_service(tmp_path, payload)
     for offset in (0, 1):
         recall = (await service.retrieve(RetrievalQuery(query="Nora's coat color?", limit=1, page_offset=offset)))["recall"]
@@ -487,41 +493,15 @@ async def test_timeout_is_not_a_completed_empty_search(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("query", "noise", "direct"), [
-    ("我的相机放在哪里？", "我的租房合同放在第二个抽屉。", "我的相机放在书房第二个抽屉。"),
-    ("我的相机放在哪里？", "我的相机是黑色的。合同放在床边。", "相机收在书架上。"),
-    ("我的相机放在哪里？", "我的相机是银色的，合同放在床头。", "相机放在床头。"),
-    ("我把钥匙放哪了", "我忘了钥匙放在哪里。", "我把钥匙放在门口。"),
-    ("Where did I put my camera?", "I put the contract in the drawer.", "I put my camera in the cupboard."),
-    ("Where is my wallet?", "My wallet is missing.", "The wallet is on the desk."),
-    ("《芦苇与白雁》的歌手是谁？", "听到《芦苇与白雁》。", "循环播放橘洲的《芦苇与白雁》。"),
-    ("那首歌的歌名和歌手是什么？", "耳机里放的是《青山》。", "耳机里放的是橘洲的《青山》。"),
-    ("Who sang “First Light”?", "I heard First Light.", "First Light by River."),
-    ("我住在哪家酒店？", "码头旁有好多酒店。", "当晚我入住了清水酒店。"),
-    ("Where did I stay?", "I visited the harbour.", "I stayed at Harbour Inn."),
-    ("我的护照是什么时候到期？", "租房合同六月到期。", "我的护照明年六月到期。"),
-])
-async def test_answer_support_rejects_noise_and_preserves_positive_control(tmp_path, query, noise, direct):
-    for statement, expected in [(noise, "partial"), (direct, "sufficient")]:
-        payload = local_payload([{"evidence_class": "external_observation", "event_id": "e", "content": statement, "timestamp": 100}], domain_hint="unknown")
-        service, _, _ = setup_service(tmp_path, payload)
-        result = await service.retrieve(RetrievalQuery(query=query), retrieval_policy="memory_only")
-        recall = result["recall"]
-        assert recall["answerability"] == expected, (statement, recall)
-        if expected == "partial":
-            assert recall["fact_limit"] in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
-            assert recall["insufficient_evidence"]
-            assert not recall["answering_hints"]["prefer_direct_findings"]
-            assert statement not in recall["summary"]
-
-
-@pytest.mark.asyncio
-async def test_weak_model_cannot_join_the_subject_and_the_location_across_pages(tmp_path):
+async def test_an_earlier_review_cannot_justify_a_different_original_on_a_later_page(tmp_path):
     payload = local_payload([
         {"evidence_class": "user_self_report", "event_id": "a", "content": "我的合同放在抽屉。", "timestamp": 300},
         {"evidence_class": "user_self_report", "event_id": "b", "content": "相机放在书房。", "timestamp": 200},
     ], domain_hint="unknown")
-    payload.trace["grounding_filter"] = {"applied": True, "kept_events": 2}
+    payload.trace["fact_verification"] = bind_details({
+        "complete": True, "usable": False,
+        "support": [{"idx": 2, "slot": 1, "value": "书房", "format": "text", "relation": "direct"}],
+    }, payload.l1_events, content_cap=4000)
     service, _, _ = setup_service(tmp_path, payload)
     for offset in [0, 1]:
         request = RetrievalQuery(query="我的相机放在哪里？", limit=1, page_offset=offset)
@@ -582,8 +562,8 @@ async def test_related_words_do_not_establish_requested_relation(tmp_path, query
     payload.trace["grounding_filter"] = {"applied": True, "kept_events": 1}
     service, _, _ = setup_service(tmp_path, payload)
     recall = (await service.retrieve(RetrievalQuery(query=query), retrieval_policy="memory_only"))["recall"]
-    assert recall["insufficient_evidence"] and recall["answerability"] == "partial"
-    assert not recall["answering_hints"]["prefer_direct_findings"]
+    assert recall["insufficient_evidence"] and recall["answerability"] == "unreviewed"
+    assert not recall["answering_hints"].get("prefer_direct_findings")
 
 
 @pytest.mark.asyncio

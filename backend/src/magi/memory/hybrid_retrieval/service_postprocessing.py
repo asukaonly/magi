@@ -172,11 +172,7 @@ class HybridRetrievalPostProcessingMixin:
         payload.l1_events = await scope_chat_originals(payload.l1_events, request.query)
 
     async def _apply_post_processing(
-        self,
-        payload: RetrievalPayload,
-        *,
-        request: RetrievalQuery,
-        mode_plan: Any = None,
+        self, payload: RetrievalPayload, *, request: RetrievalQuery,
     ) -> RetrievalPayload:
         """Apply fusion, manifest selection, evidence bundling, and timeline summary."""
         host = cast(_HybridRetrievalPostProcessingHostProtocol, self)
@@ -206,11 +202,6 @@ class HybridRetrievalPostProcessingMixin:
             host=host,
             pre_fusion_l1_events=fusion_audit.pre_l1_events,
         )
-        host._result_fusion.fit_window(payload, request.query)
-        payload.trace["l1_evidence_bundle_count"] = len(payload.l1_evidence_bundles)
-        self._update_post_processing_trace(payload)
-        self._apply_mode_reducer(payload, request=request, mode_plan=mode_plan)
-        self._log_post_processing_completed(payload, request=request)
         return payload
 
     async def _apply_l1_event_semantics(
@@ -426,7 +417,6 @@ class HybridRetrievalPostProcessingMixin:
             )
             if current_use():
                 bundle["events"] = bundle["answer_events"]
-        payload.trace["l1_evidence_bundle_count"] = len(payload.l1_evidence_bundles)
         payload.trace["l1_evidence_bundle_sessions_total"] = len(_session_ids(pre_fusion_l1_events))
         payload.l1_timeline_summary = build_timeline_summary(
             question=request.query,
@@ -434,6 +424,7 @@ class HybridRetrievalPostProcessingMixin:
         )
 
     def _update_post_processing_trace(self, payload: RetrievalPayload) -> None:
+        payload.trace["l1_evidence_bundle_count"] = len(payload.l1_evidence_bundles)
         payload.trace["l1_timeline_summary_count"] = len(payload.l1_timeline_summary)
         payload.trace["l2_entity_card_count"] = len(payload.l2_entity_cards)
         payload.trace["l2_relationship_count"] = len(payload.l2_relationships)

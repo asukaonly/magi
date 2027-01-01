@@ -455,7 +455,7 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
             plugin_projection_service=PluginProjectionService(iter_loaded_plugins=tuple),
         ):
             for expected, strategy in [
-                ("partial", "qualify"), ("partial", None),
+                ("partial", "qualify"), ("unreviewed", None),
                 ("sufficient", "answer"), ("partial", "abstain"),
             ]:
                 with explicit_owner_read():
@@ -483,8 +483,8 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("withdrawn", [False, True])
-async def test_review_and_action_share_the_released_owner_original(tmp_path, withdrawn):
+@pytest.mark.parametrize("context_kind", ["none", "withdrawn", "over_budget", "private"])
+async def test_review_and_action_share_the_released_owner_original(tmp_path, context_kind, monkeypatch):
     """Exercise the full chat projection and tool window with only the model response controlled."""
     from magi.agent.execution.evidence import ToolExecutionEvidence
     from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
@@ -501,6 +501,15 @@ async def test_review_and_action_share_the_released_owner_original(tmp_path, wit
     task = "Copy my confirmed West Pier reference into a note."
     statement = "My reference for West Pier is Z-19."
     qualification = "That one isn't valid anymore."
+    if context_kind == "private":
+        from magi.config.memory_models import PrivacyFilterSettings
+
+        qualification += " See https://private.invalid/revoked"
+        settings = PrivacyFilterSettings(blocked_domain_patterns=["private.invalid"])
+        monkeypatch.setattr("magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda *_: settings)
+        monkeypatch.setattr("magi.memory.hybrid_retrieval.model_egress.is_active_chat_llm_local", lambda: False)
+    if context_kind == "over_budget":
+        qualification += " More detail." * 400
     prompts = []
     ids = []
 
@@ -520,7 +529,7 @@ async def test_review_and_action_share_the_released_owner_original(tmp_path, wit
         await memory.initialize(start_workers=False)
         projector = ChatProjector(event_bus=SimpleNamespace(publish=capture))
         messages = [("old", statement), ("other", "Keep this separate.")]
-        if withdrawn:
+        if context_kind != "none":
             messages.append(("old", qualification))
         for i, (session, content) in enumerate(messages):
             await projector.project_user_message(
@@ -549,7 +558,7 @@ async def test_review_and_action_share_the_released_owner_original(tmp_path, wit
         assert prompt["query"] == task
         assert [c["content"] for c in prompt["candidates"]] == [statement]
         neighbors = prompt.get("owner_context", [])
-        assert [c["content"] for c in neighbors] == ([qualification] if withdrawn else [])
+        assert [c["content"] for c in neighbors] == ([qualification] if context_kind == "withdrawn" else [])
         assert all(c["near"] == [1] and "idx" not in c for c in neighbors)
         call = ToolCallResult("recall", "memory_query", result.success, data=result.data)
         observation = FunctionCallingPostprocessor().project_tool_result("memory_query", call, evidence_ref="read")
@@ -558,6 +567,6 @@ async def test_review_and_action_share_the_released_owner_original(tmp_path, wit
             tool_name="memory_query", success=True, effect_class="read_only", replay_policy="read_only",
             result=result.data, released_records=observation.released_records,
         )
-        assert input_sources([record], 0) == (["owner"] if withdrawn else sorted(["owner", ids[0]]))
+        assert input_sources([record], 0) == (sorted(["owner", ids[0]]) if context_kind == "none" else ["owner"])
     finally:
         await memory.shutdown()

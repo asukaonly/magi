@@ -13,7 +13,7 @@ from magi.control.run_control import RunControl
 from magi.core.chat_expression import is_memory_call_text
 from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
-from magi.memory.answer_support import FactLimit
+from magi.memory.fact_guidance import FactLimit
 from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from magi.memory.retrieval_budget import retained_read_deadline
 from magi.runtime_trace.run_events import AgentRunEventType

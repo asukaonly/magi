@@ -14,7 +14,7 @@ from magi.memory.hybrid_retrieval.query_expander import ExpansionResult, QueryEx
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("missing_field", [None, "place"])
+@pytest.mark.parametrize("for_evidence", [False, True])
 @pytest.mark.parametrize(
     "phrases,limit,expected",
     [
@@ -25,11 +25,11 @@ pytestmark = pytest.mark.asyncio
     ],
 )
 async def test_same_object_contract_for_both_expansion_paths(
-    missing_field, phrases, limit, expected
+    for_evidence, phrases, limit, expected
 ):
     bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps({"queries": phrases})))
     result = await QueryExpander(bridge, max_expansions=limit).expand(
-        "what food do I like", missing_field=missing_field
+        "what food do I like", for_evidence=for_evidence
     )
     assert result == ExpansionResult("success", expected)
     bridge.chat.assert_awaited_once()
@@ -37,7 +37,7 @@ async def test_same_object_contract_for_both_expansion_paths(
     assert request["messages"] == [{"role": "user", "content": "what food do I like"}]
     assert request["json_mode"] is True
     assert request["max_tokens"] == 256
-    if missing_field:
+    if for_evidence:
         assert 'JSON object {"queries":' in request["system_prompt"]
         assert "as it might appear in a record" in request["system_prompt"]
         assert "Never guess the answer" in request["system_prompt"]
@@ -48,7 +48,7 @@ async def test_same_object_contract_for_both_expansion_paths(
 
 async def test_single_missing_fact_variant_asks_only_for_record_wording():
     bridge = SimpleNamespace(chat=AsyncMock(return_value='{"queries":[]}'))
-    result = await QueryExpander(bridge, max_expansions=1).expand("Where?", missing_field="place")
+    result = await QueryExpander(bridge, max_expansions=1).expand("Where?", for_evidence=True)
     prompt = bridge.chat.await_args.kwargs["system_prompt"]
     assert result.status == "empty"
     assert '{"queries":["..."]}' in prompt
@@ -58,7 +58,7 @@ async def test_single_missing_fact_variant_asks_only_for_record_wording():
 @pytest.mark.parametrize("query", ["我在看什么？", "どこにいる？", "무엇을 보나요?"])
 async def test_missing_detail_keeps_language_guidance_and_rejects_translation(query):
     bridge = SimpleNamespace(chat=AsyncMock(return_value='{"queries":["translated search"]}'))
-    result = await QueryExpander(bridge).expand(query, missing_field="subject and detail")
+    result = await QueryExpander(bridge).expand(query, for_evidence=True)
     bridge.chat.assert_awaited_once()
     assert "Never translate" in bridge.chat.await_args.kwargs["system_prompt"]
     assert result == ExpansionResult("invalid_output")

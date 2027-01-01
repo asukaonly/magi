@@ -8,8 +8,7 @@ from typing import Any, Iterable
 from magi_plugin_sdk.capabilities import RecallStatus
 
 from .evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
-from .fact_guidance import review_question
-from .answer_support import FactLimit, fact_limit
+from .fact_guidance import FactLimit, assess_recall
 
 from .answering.window import ANCHOR_EXCEEDS_WINDOW
 from .hybrid_retrieval.models import HistoricalRecallPayload, RetrievalPayload, RetrievalQuery
@@ -88,13 +87,10 @@ def project_historical_recall(
         canonical_names=canonical_names or {},
     )
 
-    rejection = None
-    if not (request.read_event_id or parts.structured_results or request.include_conversation):
-        rejection = fact_limit(
-            review_question(request, payload.trace) or request.query,
-            payload.trace, parts.findings,
-            events=payload.l1_events, order=True,
-        )
+    assessment = None if parts.structured_results else assess_recall(
+        request, payload.trace, parts.findings, events=payload.l1_events, order=True,
+    )
+    rejection = assessment.limit if assessment else None
     status = _projection_status(parts.structured_results, parts.findings)
     incomplete = payload.trace.get("assertion_semantic_incomplete") is True
     if incomplete and status == "not_found":

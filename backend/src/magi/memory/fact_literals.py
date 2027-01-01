@@ -11,12 +11,6 @@ _MONEY = re.compile(
     rf"(?:[$¥￥€£]|{_CURRENCY})\s*{_NUMBER}|{_NUMBER}\s*(?:{_CURRENCY}|元|块钱|dollars?|euros?|pounds?|yuan)", re.I,
 )
 _EMAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.I)
-_TIME = re.compile(
-    r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
-    r"january|february|march|april|may|june|july|august|september|october|november|december)\b"
-    r"|\b(?:[12]\d{3}|\d{1,2}[:/-]\d{1,2}|\d{1,2}\s*(?:am|pm))\b"
-    r"|[\d一二三四五六七八九十百]+(?:年|月|日|号|点|时|分|秒)|(?:星期|周)[一二三四五六日天]", re.I,
-)
 _IDENTIFIER = re.compile(r"[a-zA-Z0-9]+(?:[._/-][a-zA-Z0-9]+)*")
 _TOKEN = re.compile(r"[a-zA-Z0-9]+(?:[._/@+-][a-zA-Z0-9]+|(?<=\d)[,:]\d+)*")
 _FORMATS = {"money": _MONEY, "email": _EMAIL, "identifier": _IDENTIFIER}
@@ -42,12 +36,9 @@ def literal_span(text: str, value: str, kind: str) -> tuple[int, int, int, int] 
     for pattern in (_TOKEN, _EMAIL, _MONEY):
         if any(m.start() < a < m.end() or m.start() < b < m.end() for m in pattern.finditer(text)):
             return None
-    if kind == "time":
-        if not _TIME.search(value):
-            return None
-    elif kind != "text":
-        pattern = _FORMATS.get(kind)
-        if not pattern or not pattern.fullmatch(value):
+    if kind != "text":
+        declared = _FORMATS.get(kind)
+        if not declared or not declared.fullmatch(value):
             return None
     for start, end in original_sentences(text):
         if start <= a < b <= end and end - start <= 480:

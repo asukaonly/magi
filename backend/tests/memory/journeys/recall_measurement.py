@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from magi.awareness.retrieval import service as retrieval
-from magi.memory.answer_support import FactSupport
 from magi.memory.hybrid_retrieval.heuristic_reranker import HeuristicRetrievalReranker
 from magi.memory.hybrid_retrieval.l1_execution import L1ExecutionMixin
 from magi.memory.hybrid_retrieval.result_fusion import ResultFusion
@@ -90,36 +89,15 @@ class StageCapture:
         monkeypatch.setattr(HeuristicRetrievalReranker, "rerank", observe_heuristic)
         monkeypatch.setattr(ResultFusion, "apply", observe_budget)
         monkeypatch.setattr(retrieval, "project_historical_recall", observe_projection)
-        self._observe_page_support(monkeypatch)
-
-    def _observe_page_support(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # An instrumented revision without a graded assessment cannot report levels.
-        assessment = getattr(FactSupport, "assess", None)
-        if assessment is None:
-            return
-        check = retrieval.fact_limit
-        checking_page = False
+        check = retrieval.assess_recall
 
         @wraps(check)
-        def observe_check(*args: Any, **kwargs: Any) -> Any:
-            nonlocal checking_page
-            checking_page = not kwargs.get("order", False)
-            if checking_page:
-                self._levels.clear()
-            try:
-                return check(*args, **kwargs)
-            finally:
-                checking_page = False
+        def observe_release(*args: Any, **kwargs: Any) -> Any:
+            review = check(*args, **kwargs)
+            self._levels = {item["memory_ref"]: item["support"] for item in review.facts} if review else {}
+            return review
 
-        @wraps(assessment)
-        def observe_level(requirement: FactSupport, item: dict[str, Any], *args: Any, **kwargs: Any) -> str:
-            level = assessment(requirement, item, *args, **kwargs)
-            if checking_page and item.get("memory_ref"):
-                self._levels[item["memory_ref"]] = level
-            return level
-
-        monkeypatch.setattr(retrieval, "fact_limit", observe_check)
-        monkeypatch.setattr(FactSupport, "assess", observe_level)
+        monkeypatch.setattr(retrieval, "assess_recall", observe_release)
 
 
 def evidence_counts(rows: list[dict[str, Any]]) -> dict[str, Any]:

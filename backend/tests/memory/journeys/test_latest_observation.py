@@ -280,8 +280,13 @@ async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
     async def decide(**kwargs):
         calls.append(kwargs["event_context"]["request_kind"])
         if calls[-1] == "memory:grounding_filter":
-            # Deliberately keep the wrong station. A relevance vote cannot replace subject evidence.
-            return json.dumps({"keep": [1]})
+            # Deliberately endorse the first reading even for a different subject.
+            first = json.loads(kwargs["messages"][0]["content"])["candidates"][0]
+            assert bool(first.get("subject_link")) is linked_alias
+            value = "30 degrees" if "Valley" in first["content"] else "17 degrees"
+            return json.dumps({"complete": True, "usable": True, "support": [
+                {"idx": 1, "value": value, "format": "text", "slot": 1, "relation": "direct"},
+            ]})
         return intent
 
     async def add_published_alias(memory):
@@ -297,10 +302,7 @@ async def test_named_fact_needs_subject_evidence_even_when_routed_to_search(
         prepare=add_published_alias if linked_alias else None,
     )
     recall = data["recall"]
-    expected = ["memory:hybrid_retrieval_intent"]
-    if len(observations) == 1:
-        expected.append("memory:grounding_filter")
-    assert calls == expected
+    assert calls == ["memory:hybrid_retrieval_intent", "memory:grounding_filter"]
     assert recall["findings"]
     assert recall["insufficient_evidence"] is partial
     assert recall["answerability"] == ("partial" if partial else "sufficient")
@@ -319,7 +321,9 @@ async def test_ordinary_document_search_can_return_a_related_original(tmp_path):
         "semantic_frame": {"query_family": "lookup", "subject_scope": "none", "subject_mentions": []},
     })))
     data = await query_memory(tmp_path, question, ["Pottery class notes: finish the glaze tomorrow."], bridge)
-    assert data["recall"]["answerability"] == "sufficient"
+    # A second intent-shaped response does not review any fact.
+    assert data["recall"]["answerability"] == "unreviewed"
+    assert data["recall"]["findings"][0]["statement"] == "Pottery class notes: finish the glaze tomorrow."
     assert not data["recall"]["answering_hints"].get("subject_evidence_unconfirmed")
 
 

@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...config.models import ThinkingDepth
-from ..answer_support import is_fact_question
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from .debug_detail import event_records, log_detail, relationship_records
@@ -30,7 +29,6 @@ from .grounding_filter_prompt import (
     build_unified_prompt_payload as _build_unified_prompt_payload,
     parse_keep_response as _parse_keep_response,
     verified_details,
-    verified_event_spans,
 )
 from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .retained_scope import current_retained_scope
@@ -66,6 +64,8 @@ class _GroundingCandidateWindow:
     planned_for_day: str | None
     verify_only: bool
     owner_context: list[dict[str, Any]]
+    complete_window: bool
+    linked_subject_ids: frozenset[str]
 
 
 @dataclass(slots=True)
@@ -152,7 +152,7 @@ class GroundingFilter:
         if scope := current_retained_scope():
             payload = scope.restrict(payload)
         window = self._candidate_window(payload, request, bundles)
-        skip_reason = self._skip_reason(window)
+        skip_reason = self._skip_reason(window, payload.resolved_mode or request.query_mode)
         if skip_reason is not None:
             self._write_skip_trace(
                 payload,
@@ -186,9 +186,7 @@ class GroundingFilter:
             review = verified_details(raw, window.sliced_events)
             if not review:
                 review = {"degraded_reason": "bad_response_shape"}
-            elif len(window.events) + len(window.owner_context) > FACT_VERIFICATION_LIMIT or any(
-                len(row["content"]) > CONTENT_CAP_CHARS for row in window.owner_context
-            ):
+            elif not window.complete_window:
                 review["usable"] = False
             payload.trace["fact_verification"] = {
                 **review,
@@ -241,6 +239,13 @@ class GroundingFilter:
             query = question
         sliced_events = events[:FACT_VERIFICATION_LIMIT if verify_only else LISTWISE_LIMIT_PER_TYPE]
         sliced_rels = rels[:LISTWISE_LIMIT_PER_TYPE]
+        neighbors = _owner_context(sliced_events, bundles) if verify_only else []
+        available = FACT_VERIFICATION_LIMIT - len(sliced_events)
+        context = [
+            row for row in neighbors[:max(0, available)]
+            if isinstance(row.get("content"), str) and len(row["content"]) <= CONTENT_CAP_CHARS
+            and prepare_model_prompt(self._bridge, row["content"], records=(row,)) is not None
+        ]
         return _GroundingCandidateWindow(
             query=query,
             events=events,
@@ -251,13 +256,14 @@ class GroundingFilter:
             planned_for_day=planned_for_day,
             latest_observation=payload.trace.get("recall_shape", {}).get("operation") == "latest_observation",
             verify_only=verify_only,
-            owner_context=_owner_context(sliced_events, bundles) if verify_only else [],
+            owner_context=context,
+            complete_window=len(sliced_events) == len(events) and len(context) == len(neighbors),
+            linked_subject_ids=frozenset(payload.trace.get("linked_subject_event_ids", ())),
         )
 
-    def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
-        single_question = window.total == 1 and is_fact_question(window.query)
-        needs_review = window.verify_only or window.latest_observation or window.planned_for_day or single_question
-        minimum = 1 if needs_review else self._min_candidates
+    def _skip_reason(self, window: _GroundingCandidateWindow, mode: str | None) -> str | None:
+        needs_review = window.verify_only or window.latest_observation or window.planned_for_day
+        minimum = 1 if needs_review or (mode == "exact_fact" and window.total == 1) else self._min_candidates
         available = len(window.events) if window.verify_only else window.total
         if available < minimum:
             return "trivial_count" if window.total < MIN_CANDIDATES_TO_FILTER else "below_candidate_threshold"
@@ -273,10 +279,8 @@ class GroundingFilter:
             latest_observation=window.latest_observation,
             planned_for_day=window.planned_for_day,
             mask_truncated_values=should_mask_model_previews(self._bridge),
-            owner_context=[
-                row for row in window.owner_context[:FACT_VERIFICATION_LIMIT - len(window.sliced_events)]
-                if len(row["content"]) <= CONTENT_CAP_CHARS
-            ],
+            linked_subject_ids=window.linked_subject_ids,
+            owner_context=window.owner_context,
         )
         self._log_input_detail(
             query=window.query,
@@ -423,10 +427,6 @@ class GroundingFilter:
             return context.payload
 
         self._apply_valid_keep_result(context=context, parsed=parsed)
-        if is_fact_question(context.query):
-            spans = verified_event_spans(raw, context.sliced_events, parsed.kept_indices)
-            if spans:
-                context.payload.trace["grounding_filter"]["support_spans"] = spans
         return context.payload
 
     def _parsed_llm_response(

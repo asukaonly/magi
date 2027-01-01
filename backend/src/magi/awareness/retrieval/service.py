@@ -15,8 +15,7 @@ from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from magi_plugin_sdk.deadline import Deadline
 from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
-from ...memory.fact_guidance import assess_fact_page, review_question
-from ...memory.answer_support import FactLimit, fact_limit
+from ...memory.fact_guidance import FactLimit, assess_recall
 from ...memory.source_read_governance import EvidenceRead
 from ...memory.retrieval_budget import retained_read_deadline
 from ...memory.use_context import current_use
@@ -317,7 +316,11 @@ class PersonalRetrievalService:
                 and (window["end"] is None or (source_request.scope.end is not None and window["end"] >= source_request.scope.end))
                 for window in accepted_windows.values()
             )
-        local_answer = bool(recall["findings"] or recall.get("structured_results")) and not recall["insufficient_evidence"]
+        # Check source coverage independently from whether a model has reviewed a detail.
+        pending_review = recall.get("fact_limit") == FactLimit.UNREVIEWED and recall["status"] == "found"
+        local_answer = bool(recall["findings"] or recall.get("structured_results")) and (
+            pending_review or not recall["insufficient_evidence"]
+        )
         eligible: set[str] | None = None
         # Historical source content must expose the requested fields, not only a summary.
         if scope.domain and scope.domain in {"mail", "notes", "calendar"} and local_answer:
@@ -333,11 +336,9 @@ class PersonalRetrievalService:
                     and not event_metadata(event).get("source_connection_id")
                 )
             local_answer = any(item.get("memory_ref") in eligible for item in recall["findings"])
-        # A missing semantic review is not a reason to contact an external provider.
-        pending_review = recall.get("fact_limit") == FactLimit.UNREVIEWED and recall["status"] == "found"
         needs_source = not ambiguous_person and (
             bool(scope.object_id or scope.thread_id) or current or (exhaustive and not local_exhaustive)
-            or (not local_answer and (not pending_review or bool(scope.domain) or restricted))
+            or not local_answer
         )
         live: list[dict[str, Any]] = []
         if needs_source and retrieval_policy != "memory_only" and not request.read_event_id:
@@ -449,12 +450,6 @@ class PersonalRetrievalService:
         if latest_observation and not current and not live:
             has_latest_reading = rank_latest_observations(ranked, payload, request.query)
             latest_resolved = has_latest_reading and request.page_offset == 0
-        question = review_question(local_request, payload.trace) or request.query
-        check_support = not (
-            ambiguous_person or request.read_event_id or request.include_conversation or recall.get("structured_results")
-        )
-        if live and check_support and not latest_observation:
-            fact_limit(question, payload.trace, ranked, events=payload.l1_events, order=True)
         start, end = request.page_offset, request.page_offset + request.limit
         page = ranked if request.read_event_id else ranked[start:end]
         if not request.read_event_id:
@@ -477,14 +472,9 @@ class PersonalRetrievalService:
                 payload, evidence, recall.get("structured_results", []),
             )
         assessment = None
-        if check_support and not (current or exhaustive or live or latest_observation):
-            assessment = assess_fact_page(payload.trace, evidence, events=payload.l1_events)
-        rejection = FactLimit.SUBJECT if unconfirmed_subject else None
-        if not rejection and check_support:
-            rejection = assessment.limit if assessment and evidence else fact_limit(
-                question, payload.trace, evidence[:1] if latest_resolved else evidence,
-                events=payload.l1_events,
-            )
+        if not (ambiguous_person or current or exhaustive or live or latest_observation or recall.get("structured_results")):
+            assessment = assess_recall(local_request, payload.trace, evidence, events=payload.l1_events)
+        rejection = FactLimit.SUBJECT if unconfirmed_subject else assessment.limit if assessment else None
         if latest_observation:
             latest_resolved = latest_resolved and not rejection
             recall["answering_hints"]["latest_observation_scope"] = "retrieved_records" if latest_resolved else "unresolved"
@@ -567,14 +557,14 @@ class PersonalRetrievalService:
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True
 
-        if assessment:
+        if assessment and assessment.limit != FactLimit.UNREVIEWED:
             guidance = assessment.hints()
             if unconfirmed_subject or unresolved:
                 guidance = {"strategy": "clarify", "facts": [], "missing": [
                     "conflicting_records" if unresolved else "identity_uncertain",
                 ]}
             elif not enough and guidance["strategy"] == "answer":
-                guidance.update(strategy="qualify", missing=["historical_only"])
+                guidance.update(strategy="qualify", missing=["historical_only"], usable=False)
             recall["answering_hints"]["fact_guidance"] = guidance
             if guidance["strategy"] != "answer":
                 recall["summary"] = "Follow the supported details and limits in fact_guidance."

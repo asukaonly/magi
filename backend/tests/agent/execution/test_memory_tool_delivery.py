@@ -66,8 +66,8 @@ def test_factual_answer_strategy_reaches_model(strategy, support, limit, action,
     assert constraint in guidance["limits"].get(limit, "")
     assert "Never show internal labels" in rendered
     assert "Answer each supported part in one short sentence" not in rendered
-    assert ("invoke the actual tool" in rendered) == (strategy == "answer")
-    assert ("before its receipt" in rendered) == (strategy == "answer")
+    assert "invoke the actual tool" not in rendered
+    assert not guidance["usable"]
     assert recall == original
 
 

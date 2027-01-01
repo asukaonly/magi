@@ -8,7 +8,7 @@ import re
 import logging
 from typing import Optional, cast, Any
 
-from ..answer_support import FactSupport
+from .evidence_selection import has_strong_match
 from .l1_handler import L1Handler
 from .models import L1Conditions, LayerQueryPlan, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_plan_execution import execute_layer_plan
@@ -32,13 +32,13 @@ class HybridRetrievalQueryExpansionMixin:
     """Generate expanded query variants and run additional L1 evidence plans."""
 
     async def _expand_missing_evidence(
-        self, *, request: RetrievalQuery, payload: RetrievalPayload, requirement: FactSupport | None,
+        self, *, request: RetrievalQuery, payload: RetrievalPayload,
         decision: Any, primary_plans: list[LayerQueryPlan], l1: L1Handler, mode_plan: Any,
     ) -> None:
         """Try at most one bounded round, never sending candidate contents to the expander."""
         host = cast(Any, self)
-        if requirement and any(requirement.assess(row) == "direct" for row in payload.l1_events[:request.limit]):
-            payload.trace["query_expansion_skipped"] = "direct_evidence"
+        if any(has_strong_match(row) for row in payload.l1_events[:request.limit]):
+            payload.trace["query_expansion_skipped"] = "strong_match"
             return
         precomputed = list(getattr(decision, "expanded_queries", None) or [])
         if not precomputed and host._llm_provider_bridge is None:
@@ -63,14 +63,13 @@ class HybridRetrievalQueryExpansionMixin:
             return
         scoped = replace(original, source_filters=sources, domain_filters=domains,
                          context_scope=dict(request.context_scope))
-        field = requirement.field.name if requirement and requirement.field else "subject and detail"
         extra = RetrievalPayload()
 
         async def retrieve() -> None:
             await self._run_query_expansion(
                 original_query=request.query, request=request, payload=extra,
                 time_range=plan.time_range or decision.time_range, l1=l1,
-                precomputed_queries=precomputed or None, missing_field=field, conditions=scoped,
+                precomputed_queries=precomputed or None, conditions=scoped,
             )
             if extra.l1_events:
                 await host._govern_l1_candidates(extra, request=request, mode_plan=mode_plan)
@@ -100,7 +99,6 @@ class HybridRetrievalQueryExpansionMixin:
         time_range: Optional[TimeRange] = None,
         l1: Optional[L1Handler] = None,
         precomputed_queries: Optional[list[str]] = None,
-        missing_field: str | None = None,
         conditions: L1Conditions | None = None,
     ) -> None:
         """Generate expanded query variants and run additional L1 plans."""
@@ -119,7 +117,7 @@ class HybridRetrievalQueryExpansionMixin:
                 timeout_seconds=_expansion_timeout(host._config, request),
                 max_expansions=host._config.query_expansion_max_expansions,
             )
-            expansion = await expander.expand(original_query, missing_field=missing_field)
+            expansion = await expander.expand(original_query, for_evidence=conditions is not None)
             expanded_queries = list(expansion.queries)
             payload.trace["query_expansion_source"] = "standalone_expander"
             payload.trace["query_expansion_status"] = expansion.status
@@ -130,7 +128,7 @@ class HybridRetrievalQueryExpansionMixin:
             normalized = " ".join(candidate.split())
             if not normalized or len(normalized) > 512 or normalized.casefold() in seen:
                 continue
-            if missing_field and not numbers.issuperset(re.findall(r"\d+", normalized)):
+            if conditions is not None and not numbers.issuperset(re.findall(r"\d+", normalized)):
                 continue
             seen.add(normalized.casefold())
             unique.append(normalized)

@@ -109,7 +109,7 @@ async def test_missing_detail_retries_even_with_many_hits_and_rechecks_authority
     assert checks.await_count == 2
     chat.assert_awaited_once()
     assert chat.await_args.kwargs["messages"] == [{"role": "user", "content": _QUESTION}]
-    assert "place" in chat.await_args.kwargs["system_prompt"]
+    assert "subject and detail" in chat.await_args.kwargs["system_prompt"]
     execute.assert_awaited_once()
     selected = execute.await_args.args[0]
     assert selected.time_range == plan.time_range
@@ -122,16 +122,18 @@ async def test_missing_detail_retries_even_with_many_hits_and_rechecks_authority
     assert execute.await_args.kwargs["session_id"] == "session"
     assert result.trace["query_expansion_eligible"] == 1
     assert "query_expansion_queries" not in result.trace
-    assert result.l1_events[0]["event_id"] == "direct"
+    assert "direct" in {event["event_id"] for event in result.l1_events}
     assert not {"sensitive", "private", "corrected"}.intersection(e["event_id"] for e in result.l1_events)
 
 
-async def test_direct_hit_does_not_call_provider_or_issue_extra_search():
+async def test_strong_independent_match_does_not_call_provider_or_issue_extra_search():
     run, payload, _, chat = _scenario()
-    payload.l1_events = [_row("direct", "Piano appointment at Riverside")]
+    payload.l1_events = [_row("direct", "Piano appointment", retrieval_trace={
+        "bm25_rank": 1, "vector_rank": 1, "token_overlap": .8,
+    })]
     with patch(_MODULE + "service_query_expansion.execute_layer_plan", new=AsyncMock()) as execute:
         result = await run()
-    assert result.trace["query_expansion_skipped"] == "direct_evidence"
+    assert result.trace["query_expansion_skipped"] == "strong_match"
     chat.assert_not_awaited()
     execute.assert_not_awaited()
 

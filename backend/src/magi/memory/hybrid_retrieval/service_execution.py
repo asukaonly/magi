@@ -7,7 +7,6 @@ from typing import Any, Optional, Protocol, cast
 
 from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
-from ..answer_support import requested_fact
 from .evidence_selection import is_single_fact
 from .l1_handler import L1Handler
 from .l2_handler import L2Handler
@@ -32,16 +31,9 @@ def _can_omit_redundant_expansion(
     """Limit coverage checks to automatic, ordinary original-record browsing."""
     if intent_purpose(request) != "browse_originals":
         return False
-    mode = decision.query_mode
-    shape = decision.recall_shape
-    if mode == "exact_fact":
-        # A mode alone cannot distinguish a search term from a request for proof.
-        if (decision.source != "llm" or shape.desired_coverage != "sample"
-                or payload.trace.get("assertion_semantic_incomplete")
-                or any(plan.get("status") != "ok" for plan in payload.trace.get("plan_executions", []))):
-            return False
-    elif mode != "event_stream":
+    if decision.query_mode != "event_stream":
         return False
+    shape = decision.recall_shape
     return (
         len(payload.l1_events) == 1 and count_payload_results(payload) == 1
         and not payload.l0_workbench and not payload.structured_results
@@ -71,11 +63,7 @@ class _HybridRetrievalExecutionHost(Protocol):
     ) -> None: ...
 
     async def _apply_post_processing(
-        self,
-        payload: RetrievalPayload,
-        *,
-        request: RetrievalQuery,
-        mode_plan: Any = None,
+        self, payload: RetrievalPayload, *, request: RetrievalQuery,
     ) -> RetrievalPayload: ...
 
     async def _supplement_activity_summary(
@@ -127,14 +115,11 @@ class HybridRetrievalExecutionMixin(
         )
         await measure("plans", self._execute_primary_plans(primary_plans, payload, l1=l1, request=request))
         payload.trace["query_expansion_status"] = "skipped"
-        requirement = None
-        if (host._config.query_expansion_enabled and getattr(decision, "source", None) != "rule_fast_path"
-                and l1 is not None and not request.include_conversation
-                and is_single_fact(request.query, payload)):
-            requirement = requested_fact(request.query, payload.trace)
-        check_evidence = requirement is not None or (
-            host._config.query_expansion_enabled and l1 is not None
-            and needs_question_expansion(request, decision, payload)
+        check_evidence = (
+            host._config.query_expansion_enabled and l1 is not None and not request.include_conversation
+            and not decision.planned_day and (
+                is_single_fact(payload) or needs_question_expansion(request, decision, payload)
+            )
         )
         if not check_evidence:
             await measure("expansion", self._maybe_run_query_expansion(host, decision, request, payload, l1=l1))
@@ -168,7 +153,7 @@ class HybridRetrievalExecutionMixin(
         await host._govern_l1_candidates(payload, request=request, mode_plan=mode_plan)
         if check_evidence and l1 is not None:
             await measure("expansion", self._expand_missing_evidence(
-                request=request, payload=payload, requirement=requirement, decision=decision,
+                request=request, payload=payload, decision=decision,
                 primary_plans=primary_plans, l1=l1, mode_plan=mode_plan,
             ))
         if prior_ids and any(row.get("event_id") in prior_ids for row in payload.l1_events):
@@ -181,7 +166,7 @@ class HybridRetrievalExecutionMixin(
                 for row in payload.l1_events
                 if verified or row.get("event_id") not in prior_ids
             ]
-        return await measure("fusion", host._apply_post_processing(payload, request=request, mode_plan=mode_plan))
+        return await measure("fusion", host._apply_post_processing(payload, request=request))
 
     def _prepare_primary_plans(
         self,

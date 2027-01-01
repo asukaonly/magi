@@ -523,12 +523,33 @@ async def test_registered_query_finds_a_real_record_in_another_session(
                 lambda: question == PRIVATE and detail is not None,
             )
         query = _HostMemoryQueryPort()
-        query._service = HybridRetrievalService(memory)
+        from magi.memory.hybrid_retrieval.models import RetrievalConfig
+
+        # This fixture controls only semantic selection. The record must actually be retrieved.
+        prompts = []
+
+        async def review(*, messages, event_context, **kwargs):
+            prompts.append(messages)
+            assert event_context["request_kind"] == "memory:grounding_filter"
+            candidates = json.loads(messages[0]["content"])["candidates"]
+            literals = {QUESTION: ["青鹭码头"], SONG: ["芦苇与白雁", "橘洲"], CAMERA: ["蓝色背包"], PRIVATE: ["粉色长廊"]}
+            support = [
+                {"idx": row["idx"], "value": value, "format": "text", "relation": "direct", "slot": slot}
+                for slot, value in enumerate(literals[question], 1)
+                for row in candidates if value in row["content"]
+            ]
+            return json.dumps({"complete": len(support) == len(literals[question]), "usable": False, "support": support})
+
+        query._service = HybridRetrievalService(
+            memory, llm_provider_bridge=SimpleNamespace(chat=review),
+            config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
+        )
         caps = ToolCapabilities(memory_query=query, personal_retrieval=personal_port(query, owner="owner"))
         monkeypatch.setattr(
             "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
         )
         result = await run_owner_handler(runtime, question)
+        assert "private.invalid" not in str(prompts)
         if detail is None:
             if question == CAMERA:
                 assert "抽屉" not in result.response_text and "合同" not in result.response_text

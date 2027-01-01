@@ -182,9 +182,9 @@ re-parse query prose through date keyword tables. Explicit caller time constrain
 take precedence; malformed caller constraints cannot trigger a prose fallback.
 Unknown meaning remains unresolved rather than inventing a date. Calendar
 exclusive endpoints are translated explicitly to the inclusive retrieval API.
-Automatic original-record searches distinguish terms (`browse_originals`)
-from direct questions (`original_question`). Only terms add a browsing hint
-to the model prompt. In both cases, a model-proposed rolling filter also
+An automatic interactive original-record search supplies the host-owned
+`browse_originals` purpose. The planner interprets the question and any
+requested details. A model-proposed rolling filter for this purpose also
 needs a duration in its cited span. The host checks the declared unit and
 directly readable quantities in English and Chinese. A topic or a generic
 recency word alone cannot remove older records. This check can only reject
@@ -952,41 +952,23 @@ For an open historical question without a bound review, word overlap is a
 retrieval signal. It cannot certify or reject the answer. A released original
 can reach the model with `answerability=unreviewed`. The host cannot assert
 a direct answer from that state. The answering model checks the visible
-subject, relationship, time and corrections in the normal turn. It can use a
-supported detail for the requested task. Missing or conflicting details must
-remain unresolved. Clipped or omitted originals never carry this invitation
-to act. A prior instruction is evidence of what was said and grants no new
-permission. Explicit identity restrictions, reviewed refusals, latest values,
-counts, coverage and source checks keep their own requirements.
+subject, relationship, time and corrections in the normal turn. It can
+explain what the original says. Reusing a personal value in a tool argument
+requires a separately verified binding. Missing or conflicting details stay
+unresolved. A prior instruction grants no new permission. Identity
+restrictions, reviewed refusals, latest values, counts, coverage and source
+checks keep their own requirements.
 
-A candidate may be useful context while its subject or requested attribute is
-unconfirmed. For supported questions (including object location and music
-credits), check the subject and detail together in the released evidence.
-A missing field stays partial even when a relevance model kept the record.
-For supported identifier and color requests a matching label alone cannot
-supply the value. Check explicitly separate factual subquestions against the
-same visible page. A later-corrected record can provide historical context
-but cannot confirm a current answer.
-Unambiguous direct support comes first. Recheck after merging live versions
-and paging, and withhold direct-answer hints and totals on an unsupported
-page. These checks are conservative heuristics, not general entailment.
-
-An amount, color, email address or identifier can appear in the right
-record but describe a different subject. Exclude these literals from
-subject matching while preserving the label attached to a code. When an
-original passes the local subject and field checks on format and wording
-alone, rank it behind bound answers and ahead of incidental mentions.
-Release it as `unreviewed` so the reader can check the relation. This
-downgrades apparent direct matches and never promotes weak or missing
-evidence to an answer.
-Named subject bindings, governed assertions and separately reviewed
-details keep their own checks. A recipient and the final arguments still
-require independent authorization.
-
-A single candidate for a factual question or a latest observation also gets a
-relevance check when a permitted filter is available. Small keyword searches
-keep their configured batching threshold. A disabled or unavailable model
-does not preclude directly supported local evidence.
+The host does not maintain a vocabulary of factual questions or parse
+fields such as locations, names or credits from prose. For a single
+explicit subject from the semantic plan, require a literal mention in the
+original outside the selected values or a published entity link. A name
+embedded only in an address or reference cannot identify its owner.
+A linked subject identifies a candidate, without certifying the property.
+If the plan supplies no such subject, identity remains part of the model
+review. The host cannot certify the model's interpretation on its own.
+Recheck released originals after merging, redaction and paging. A corrected
+record may provide context without establishing a current answer.
 
 For a bounded, event-only factual tool search, the grounding call reviews up
 to 16 leading originals even below the relevance batch threshold. It uses the
@@ -994,7 +976,10 @@ current owner task, including an imperative, even when the search uses
 keywords. Authorized neighboring owner statements in the same session
 can qualify a candidate, including a later withdrawal without the original
 search terms. These neighbors have no citation index and cannot supply
-a value. They share the same model privacy checks and review budget.
+a value. Check each neighbor against the model's privacy policy before
+including it in the bounded review window. Apply the answering model's
+bundle budget after this review. If part of the review window is withheld
+or exceeds the budget, the review cannot authorize reuse.
 The search itself retains its source, identity and time restrictions. Reads
 by ID, current checks, exhaustive requests, conversational searches and latest
 observations keep their own contracts. Mixed candidate types continue to use
@@ -1010,7 +995,7 @@ conjunctions.
 The host binds each value to one occurrence in a unique sentence in the
 selected original, including any negation. A selected currency amount must
 carry the original unit, an identifier and email address must match in full,
-and a date or time must be present in the selected value itself. A valid
+and dates and durations use the same literal check as other text. A valid
 literal does not prove whose property it is or authorize using an address.
 The verification trace retains only references, offsets, content
 fingerprints, classifications and counts. No generated answer enters storage.
@@ -1132,31 +1117,24 @@ eligible. Normal archive search, corrections and sufficiency checks still
 run. Retain supplied semantic variants and the dedicated missing
 fact path. The single interactive expansion attempt has a six-second limit
 within the shared request budget. Chat and tools keep their own timeouts.
-Paired reads never use the active-store coverage shortcut. For automatic
-`exact_fact` browsing, also require a successful intent with sample coverage,
-no fact question, no failed primary plans and no incomplete assertion semantics.
-A unique hit among multiple eligible originals is insufficient.
+Paired reads and single-fact retrieval do not use the active-store
+coverage shortcut. A unique hit among multiple eligible originals is
+insufficient.
 
-Three neighbors alone do not demonstrate coverage of a direct question.
-For automatic, retained, sample searches in episode or exact-fact mode
-without supplied variants, check the first three original hits for a
-quoted match or strong agreement between semantic and lexical ranking.
-Without one, reuse the existing single scoped missing-evidence attempt.
-Run the same recipient, source, time and correction checks on the results.
-Dedicated fact requirements still take precedence. After expansion, a
-heuristically reviewed original ranked first by one path and first or
-second by the other may compete with a conditional field match. This
-does not change its support level or override direct evidence.
+Three neighbors alone do not demonstrate coverage. For automatic retained
+sample searches in episode or exact-fact mode without supplied variants,
+check the first three original hits for a quoted match or strong agreement
+between semantic and lexical ranking. Without one, reuse the existing
+single scoped missing-evidence attempt. Apply the same recipient, source,
+time and correction checks to the results. Ranking cannot establish a fact.
 
-Automatic page lookups outside the existing fact-question path supply the host-owned `browse_originals` purpose to
-the existing intent call. It is not a client-controlled grant. A latest reading
-requires an explicit request or distinct verbatim subject, property and
-recency spans. A bare term stays searchable even if the model classifies it
-as an observation. Only interactive, event-only latest readings use the short
-comparison prompt. The host orders verified candidates. Fact verification,
-planned dates, mixed evidence and answer projection keep their full checks.
-An attempted intent failure records `intent_degraded_reason` and uses the
-rule plan. A policy skip does not manufacture an intent failure.
+A latest reading requires an explicit request or distinct verbatim subject,
+property and recency spans. A bare term stays searchable even if the model
+classifies it as an observation. Only interactive, event-only latest readings
+use the short comparison prompt. The host orders verified candidates.
+Fact verification, planned dates, mixed evidence and answer projection
+keep their full checks. An attempted intent failure records `intent_degraded_reason`
+and uses the rule plan. A policy skip does not manufacture an intent failure.
 
 Standalone expansion requests and validates a single JSON object
 `{"queries":["..."]}`. An explicit empty array is valid. For missing facts,
@@ -1227,13 +1205,9 @@ same-source observations sharing query terms and authority. An English-only
 registered cross-encoder skips non-Latin queries. The heuristic ranking stays
 in force and the trace records `unsupported_query_script`.
 
-Before allocating a single-fact page, check the requested field on reviewed
-L1 events. Prefer direct support. A strong semantic lead with a matching
-attribute can be included ahead of unrelated context while retaining its
-conditional status. Do not use a generic field cue to demote a quoted hit
-or strong agreement between the lexical and vector leaders. Projection must
-preserve this selection. Assess the visible page independently before
-claiming the answer is supported.
+For a single-fact page, prefer distinct originals over repeated copies.
+When a review binds details to visible originals, put those originals first.
+Reassess the final page before claiming the answer is supported.
 
 ### Device visibility and model eligibility
 

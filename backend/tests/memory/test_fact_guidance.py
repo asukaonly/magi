@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.memory.answer_support import fact_limit
 from magi.memory.fact_guidance import bind_details, assess_fact_page, review_question
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -44,7 +43,7 @@ async def test_verification_uses_original_question_and_keeps_untouched_candidate
     assert prompt["query"] == query and request.query == "potter"
     assert "grog" not in str(result.trace)
     findings = _page(events)
-    assert fact_limit(query, result.trace, findings, events=events, order=True) is None
+    assert assess_fact_page(result.trace, findings, events=events, order=True).limit is None
     assert findings[0]["memory_ref"] == "record-1"
     assert result.l1_events[0]["event_id"] == "record-0"
     assert assess_fact_page(result.trace, findings[:1], events=events).strategy == "answer"
@@ -63,16 +62,14 @@ def test_non_search_operations_are_outside_semantic_review(operation):
 
 def test_each_detail_must_still_be_visible_after_paging():
     events = _events("Bring linen to the lesson.", "Workshop room: 3B.")
-    question = "What material did we need and which room was booked?"
     trace = _review(events, _claim("linen"), _claim("3B", 2, slot=2))
     page = _page(events)
     assert assess_fact_page(trace, page, events=events).strategy == "answer"
-    assert fact_limit(question, trace, page, events=events) is None
     for subset in (page[:1], page[1:], [page[0], dict(page[1], statement="Workshop room")]):
         guidance = assess_fact_page(trace, subset, events=events)
         assert guidance.strategy == "qualify"
         assert len(guidance.facts) == 1 and guidance.missing == ["other_requested_detail"]
-        assert fact_limit(question, trace, subset, events=events)
+        assert guidance.limit
     for invalid in (_claim("linen"), _claim("no such room", 2), _claim("3B", True)):
         trace = _review(events, _claim("linen"), invalid)
         assert assess_fact_page(trace, page, events=events).strategy == "qualify"
@@ -127,26 +124,22 @@ def test_conflicting_specific_values_require_clarification():
 @pytest.mark.parametrize("relations", [("direct", "direct"), ("direct", "ambiguous"), ("ambiguous", "ambiguous")])
 def test_competing_values_require_two_bound_originals_for_one_detail(relations):
     events = _events("My jacket was red.", "My jacket was blue.")
-    question = "What color was my jacket?"
     trace = _review(events, _claim("red", relation=relations[0]), _claim("blue", 2, relation=relations[1]))
     page = _page(events)
-    assert fact_limit(question, trace, page, events=events) == "conflicting_fact_values"
-    assert fact_limit(question, trace, page[:1], events=events) != "conflicting_fact_values"
-    assert fact_limit(
-        question, trace, [page[0], dict(page[1], truncated=True)], events=events,
-    ) != "conflicting_fact_values"
+    assert assess_fact_page(trace, page, events=events).limit == "conflicting_fact_values"
+    assert assess_fact_page(trace, page[:1], events=events).limit != "conflicting_fact_values"
+    assert assess_fact_page(
+        trace, [page[0], dict(page[1], truncated=True)], events=events,
+    ).limit != "conflicting_fact_values"
 
 
 def test_competing_values_do_not_swallow_independent_answers_or_identical_literals():
     events = _events("My jacket was red.", "My bag was blue.")
     trace = _review(events, _claim("red"), _claim("blue", 2, relation="ambiguous", slot=2))
-    question = "What color was my jacket and what color was my bag?"
-    assert fact_limit(question, trace, _page(events), events=events) == "conditional_fact_support"
+    assert assess_fact_page(trace, _page(events), events=events).limit == "conditional_fact_support"
     events = _events("My jacket was red.", "The other jacket was red.")
     trace = _review(events, _claim("red"), _claim("red", 2, relation="ambiguous"))
-    assert fact_limit(
-        "What color was my jacket?", trace, _page(events), events=events,
-    ) == "conditional_fact_support"
+    assert assess_fact_page(trace, _page(events), events=events).limit == "conditional_fact_support"
 
 
 @pytest.mark.parametrize("claim", [None, {}, _claim(3), _claim("yes", relation=[]), _claim("yes", 0)])
@@ -212,7 +205,7 @@ def test_bad_format_duplicate_and_partial_tokens_do_not_bind(text, selected, kin
     ("The invoice amount was USD 1,250.", "USD 1,250", "money"),
     ("Orchid uses orchid@example.test.", "orchid@example.test", "email"),
     ("Contact email address: north-2@example.test.", "north-2@example.test", "email"),
-    ("It was confirmed on May 2.", "May 2", "time"),
+    ("It was confirmed on May 2.", "May 2", "text"),
     ("我的订单编号是A42。", "A42", "identifier"),
     ("The parcel code is AA-1234.", "AA-1234", "identifier"),
 ])
@@ -263,3 +256,23 @@ async def test_verifier_uses_the_owner_task_including_an_imperative_and_original
     assert [c["author"] for c in prompt["candidates"]] == ["user", "assistant"]
     assert result.trace["fact_verification"]["usable"]
     assert "Z-19" not in str(result.trace)
+
+
+@pytest.mark.parametrize(("text", "linked", "supported"), [
+    ("Contact orchid@example.test.", False, False),
+    ("Contact orchid@example.test.", True, True),
+    ("Orchid is reachable at orchid@example.test.", False, True),
+    ("Ask Orchid about registration. Contact orchid@example.test.", False, True),
+    ("The Orchids' contact is orchid@example.test.", False, False),
+])
+def test_named_subject_cannot_come_only_from_the_selected_value(text, linked, supported):
+    from magi.memory.hybrid_retrieval.grounding import subject_event_ids
+
+    events = _events(text)
+    trace = _review(events, _claim("orchid@example.test", kind="email"))
+    if linked:
+        trace["linked_subject_event_ids"] = ["record-0"]
+    trace["named_fact_subject_event_ids"] = subject_event_ids("Orchid", events, trace)
+    assessment = assess_fact_page(trace, _page(events), events=events)
+    assert assessment.usable is supported
+    assert (assessment.strategy == "answer") is supported

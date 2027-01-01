@@ -10,7 +10,6 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -24,7 +23,7 @@ from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.core.container import get_container
 from magi.db import run_upgrade_head
 from magi.i18n import language_context
-from magi.llm.openai import OpenAIAdapter
+from local_recall_model import local_adapter, local_url
 from magi.llm.provider_bridge import LLMProviderBridge
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.plugins.projections import PluginProjectionService
@@ -60,13 +59,6 @@ def _pending(report: Path, config: dict[str, Any], selected: list[tuple[str, str
     return [pair for pair in selected if pair[0] not in done]
 
 
-def _local_url(url: str) -> str:
-    parsed = urlsplit(url)
-    assert parsed.scheme in {"http", "https"} and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-    assert not (parsed.username or parsed.password or parsed.query or parsed.fragment)
-    return url
-
-
 def _append(path: Path, row: dict[str, Any]) -> None:
     with path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -81,7 +73,7 @@ def test_chat_replay_shards_are_complete_and_do_not_pass_answers() -> None:
     with pytest.raises(AssertionError):
         _select(questions, "unknown", "0/1")
     with pytest.raises(AssertionError):
-        _local_url("https://example.com/v1")
+        local_url("https://example.com/v1")
 
 
 def test_chat_resume_skips_completed_no_lookup_but_retries_errors(tmp_path: Path) -> None:
@@ -161,7 +153,7 @@ async def _run_replay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: list[tuple[str, str, int, str]],
     selected: list[tuple[str, str]], *, fixture: str,
 ) -> None:
-    url = _local_url(os.environ["MAGI_EVAL_BASE_URL"])
+    url = local_url(os.environ["MAGI_EVAL_BASE_URL"])
     model = os.environ["MAGI_EVAL_MODEL"]
     timeout = float(os.getenv("MAGI_EVAL_CHAT_TIMEOUT", "180"))
     effort = os.getenv("MAGI_EVAL_VERIFIER_EFFORT", "")
@@ -197,18 +189,7 @@ async def _run_replay(
         memory_db_path=path, l1_db_path=str(tmp_path / "l1.db"), persist_dir=str(tmp_path / "memory"), **options,
     )
     store = SourceStore(tmp_path / "sources.db")
-    adapter = OpenAIAdapter(api_key="local", model=model, base_url=url)
-    if effort:
-        # Configure the local provider without changing the prompt or tool policy.
-        completions = adapter._client.chat.completions
-        create = completions.create
-
-        async def configured_create(**kwargs: Any) -> Any:
-            if not kwargs.get("tools") and kwargs.get("response_format", {}).get("type") == "json_object":
-                kwargs["reasoning_effort"] = effort
-            return await create(**kwargs)
-
-        monkeypatch.setattr(completions, "create", configured_create)
+    adapter = local_adapter(url, model, effort, monkeypatch)
     logging.disable(logging.INFO)
     errors = []
     try:
@@ -248,8 +229,9 @@ async def _run_replay(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("bound_chat_reader")
+@pytest.mark.parametrize("verified", [False, True])
 async def test_scoped_replay_with_independent_development_sources(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified: bool,
 ) -> None:
     """Exercise real owner authorization, SQLite and delivery without the graded fixture."""
     async def reply(_transport: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
@@ -257,6 +239,11 @@ async def test_scoped_replay_with_independent_development_sources(
         payload = json.loads(request.content)
         stream = payload.get("stream")
         content = "离线答复" if payload.get("tools") else "{}"
+        if verified and payload.get("response_format", {}).get("type") == "json_object":
+            content = json.dumps({
+                "complete": True, "usable": False,
+                "support": [{"idx": 1, "slot": 1, "value": "青梅峡谷入口", "format": "text", "relation": "direct"}],
+            })
         choice = {"index": 0, "finish_reason": "stop", "delta" if stream else "message": {
             "role": "assistant", "content": content,
         }}
@@ -292,7 +279,8 @@ async def test_scoped_replay_with_independent_development_sources(
     allowed, denied, empty = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
     first = allowed["calls"][0]
     assert first["ok"] and first["found"] == ["dev-map"]
-    assert "青梅峡谷" in first["findings"][0]["statement"] and "青梅峡谷" in allowed["answer"]
+    assert "青梅峡谷" in first["findings"][0]["statement"]
+    assert ("青梅峡谷" in allowed["answer"]) is verified
     assert not denied["admission"]["allow_memory_lookup"] and not denied["calls"]
     assert all("memory_query" not in row["tools"] for row in denied["requests"])
     assert empty["calls"][0]["ok"] and not empty["calls"][0]["findings"]

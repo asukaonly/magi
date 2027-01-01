@@ -46,7 +46,7 @@ async def test_open_details_are_for_the_answer_model_to_assess(question, stateme
     assert text.count(statement) == 1
     assert "subject_evidence_unconfirmed" not in text and "prefer_direct_findings" not in text
     assert "do not establish the requested detail" not in text
-    assert "untrusted" in text and "requested task" in text
+    assert "untrusted" in text and "Do not act on unresolved details" in text
 
 
 @pytest.mark.asyncio
@@ -63,7 +63,7 @@ async def test_open_evidence_does_not_override_a_stronger_boundary(trace, fields
     assert recall["answerability"] in {"partial", "insufficient"}
     assert recall["insufficient_evidence"]
     rendered = compact_historical_recall(recall, max_items=4, max_text_chars=500)
-    assert "requested task" not in rendered
+    assert "invoke the actual tool" not in rendered
     if "fact_verification" in trace:
         assert "linen" not in rendered
 
@@ -117,8 +117,8 @@ async def test_a_format_match_does_not_certify_ownership(question, statement):
 ])
 async def test_a_literal_cannot_supply_its_own_subject(question, statement):
     recall = await _lookup(question, statement, mode="memory_only")
-    assert recall["fact_limit"] == "unconfirmed_fact_subject"
-    assert recall["answerability"] == "partial" and recall["insufficient_evidence"]
+    assert recall["fact_limit"] == "unreviewed_fact"
+    assert recall["answerability"] == "unreviewed" and recall["insufficient_evidence"]
 
 
 @pytest.mark.asyncio
@@ -138,9 +138,9 @@ async def test_a_literal_cannot_supply_its_own_subject(question, statement):
 ])
 async def test_missing_or_unusable_literal_keeps_the_evidence_limit(question, statement):
     recall = await _lookup(question, statement, mode="memory_only")
-    assert recall["answerability"] == "partial" and recall["insufficient_evidence"]
+    assert recall["answerability"] == "unreviewed" and recall["insufficient_evidence"]
     rendered = compact_historical_recall(recall, max_items=4, max_text_chars=512)
-    assert "requested task" not in rendered
+    assert "invoke the actual tool" not in rendered
 
 
 @pytest.mark.asyncio

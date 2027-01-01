@@ -23,7 +23,7 @@ from .l1_handler import L1Handler
 from .l2_handler import L2Handler
 from .l3_handler import L3Handler
 from .l4_handler import L4Handler
-from .grounding import mentions_fact_subject, named_fact_subject
+from .grounding import mentions_fact_subject, named_fact_subject, subject_event_ids
 from .evidence.session_bundles import EvidenceBundleMixin
 from .indexical_resolver import IndexicalResolution, resolve as resolve_indexical
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
@@ -521,8 +521,13 @@ class HybridRetrievalService(
                 page.trace["person_introduction_event_ids"] = [event["event_id"] for event in page.l1_events]
                 return page
         await govern_reported_claims(self._memory, payload, request)
+        subject = fact_subject if fact_subject and mentions_fact_subject(request.query, fact_subject) else None
+        if subject:
+            await self._link_fact_subject(payload)
         if not payload.trace.get("planned_for_day"):
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))
+        if subject:
+            payload.trace["named_fact_subject_event_ids"] = subject_event_ids(subject, payload.l1_events, payload.trace)
         from ..experience_evidence import authorize_experiences
         payload.l2_experiences = await authorize_experiences(self._memory, payload, request, expand=False)
         references = resolved_references(payload)
@@ -537,30 +542,27 @@ class HybridRetrievalService(
         payload = self._apply_llm_egress_privacy(
             request=request, payload=payload, references=references,
         )
-        if fact_subject and payload.l1_events and mentions_fact_subject(request.query, fact_subject):
-            await self._record_fact_subject_evidence(payload, fact_subject)
+        # Fit the answering model's window only after the reviewer has seen governed neighbors.
         self._result_fusion.fit_window(payload, request.query)
+        self._update_post_processing_trace(payload)
+        self._apply_mode_reducer(payload, request=request, mode_plan=MODE_REGISTRY[mode])
+        self._log_post_processing_completed(payload, request=request)
         _log_retrieval_trace(payload)
         return payload
 
-    async def _record_fact_subject_evidence(self, payload: RetrievalPayload, subject: str) -> None:
-        """Record original IDs mentioning the subject literally or through a published entity link."""
-        events = {str(event["event_id"]): event for event in payload.l1_events if event.get("event_id")}
-        supported = {
-            event_id for event_id, event in events.items()
-            if mentions_fact_subject(str(event.get("content") or ""), subject)
-        }
+    async def _link_fact_subject(self, payload: RetrievalPayload) -> None:
+        """Supply published identity links to the review, independently of literal mentions."""
         plan = payload.trace.get("l2_query_trace", {}).get("grounding_plan", {})
         entity_ids = plan.get("subject_entity_ids") or []
-        remaining = [event_id for event_id in events if event_id not in supported]
-        if remaining and plan.get("subject_scope") == "explicit" and len(entity_ids) == 1:
-            try:
-                links = await self._memory.l1.get_event_entity_ids(remaining)
-            except Exception:
-                logger.warning("Could not verify named subject links for original evidence", exc_info=True)
-            else:
-                supported.update(event_id for event_id in remaining if entity_ids[0] in links.get(event_id, ()))
-        payload.trace["named_fact_subject_event_ids"] = sorted(supported)
+        events = [event["event_id"] for event in payload.l1_events if event.get("event_id")]
+        if not events or plan.get("subject_scope") != "explicit" or len(entity_ids) != 1:
+            return
+        try:
+            links = await self._memory.l1.get_event_entity_ids(events)
+        except Exception:
+            logger.warning("Could not verify named subject links for original evidence", exc_info=True)
+            return
+        payload.trace["linked_subject_event_ids"] = [key for key in events if entity_ids[0] in links.get(key, ())]
 
     _apply_llm_egress_privacy = staticmethod(apply_llm_egress_privacy)
 
