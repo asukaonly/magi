@@ -254,12 +254,12 @@ def render_phase1_extract_prompt(
 
     if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
         parts.append(
-            "## Reply feedback\nOnly extract a standing address or reply-style instruction "
-            "explicitly stated by the user. A critique alone is insufficient. For a recurring "
-            "situation, preserve the full instruction including its trigger, exceptions, "
-            "negation and stopping condition. A request to avoid a response style is an "
-            "asserted, positive PREFERRED_COMMUNICATION_STYLE explicit_fact with the prohibition "
-            "inside object_ref. Omit temporary, ambiguous or hypothetical requests.\n"
+            "## Reply feedback\nThe only eligible claim is the user's own standing address "
+            "or reply-style instruction. For a choice expressed as an instruction use "
+            "assertion_mode=asserted and fact_kind=explicit_fact. For PREFERRED_COMMUNICATION_STYLE "
+            "copy the whole statement including any exception or later qualification. Keep "
+            "prohibitions inside the value with positive polarity. The rule must make sense "
+            "without the previous answer. Omit temporary requests, persona edits and mixed material.\n"
         )
 
     parts.append("## Language and Script Contract")

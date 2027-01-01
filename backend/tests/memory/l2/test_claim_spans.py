@@ -29,6 +29,18 @@ def test_text_is_sliced_from_snapshot_without_normalizing_or_splitting_correctio
     assert index.by_ref["E1.S1"].locate(replace(event, content=event.content + "!"), text) is None
 
 
+def test_user_feedback_requires_the_complete_instruction_even_for_a_replayed_reference():
+    event = L2BatchEvent("note", "Keep replies short. Except when I ask for details.", author_type="user", source="chat")
+    first = _index(event).by_ref["E1.S1"]
+    scoped = replace(event, metadata_json={
+        "reply_feedback_scope": "user", "feedback_target_message_id": "reply", "feedback_target_turn_id": "turn",
+    })
+    assert first.locate(scoped, first.text) is None
+    index = _index(scoped)
+    assert list(index.by_ref) == ["E1.S1"]
+    assert index.by_ref["E1.S1"].locate(scoped, event.content) == (0, len(event.content))
+
+
 @pytest.mark.parametrize("author,source,kind", [
     ("user", "chat", ""), ("external", "local_documents", "source_event"),
 ])

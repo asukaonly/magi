@@ -24,12 +24,11 @@ communication-profile fields.
 
 For native reply feedback, the chat receipt owns the selected scope. L1 retains
 the effective scope and the target message and turn IDs without copying the
-target reply. Incomplete receipts, explicit one-reply instructions, recognizable
-standalone evaluations, unresolved references to a previous answer and requests
-to edit the persona stay local even if the control allowed broader learning.
-Both the projection and observer apply this restriction. It cannot grant any
-additional authority. Ordinary explicit saves, recall corrections and
-withdrawal controls keep their own routes.
+target reply. Incomplete receipts remain local. For a user-wide receipt,
+the host preserves the selected ceiling even if the message refers to the
+current reply. Only reviewed choices can change a profile. Private feedback
+and ordinary critiques also have observer-specific restrictions. Ordinary
+explicit saves, recall corrections and withdrawal controls keep their own routes.
 
 - `turn` and `relationship` are conversation-only user requests in the
   interaction domain. They are ineligible for general cognition, even when a
@@ -44,9 +43,10 @@ withdrawal controls keep their own routes.
   channel. The original event remains conversation-only. The ordinary L2
   correction and source-withdrawal rules apply to an admitted choice.
 - For a style choice in this isolated `user` window, the extracted literal
-  must first occur in the cited authored sentence. The host then submits the
-  complete instruction from that sentence to the existing semantic reviewer.
-  A standalone request may omit a courtesy prefix. Triggers, exceptions,
+  must first occur in the authored text. Feedback is one evidence unit,
+  including qualifications in later sentences. Only a complete authored
+  span is eligible. The host submits it to the existing semantic reviewer.
+  Introductory wording stays intact in every language. Triggers, exceptions,
   prohibitions and conditions for resuming advice stay together. The reviewer
   must reject mixed or incomplete values. An instruction that cannot fit in
   the profile literal is withheld rather than clipped. A reviewed, supported

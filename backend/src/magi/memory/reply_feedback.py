@@ -38,7 +38,7 @@ def chat_feedback_metadata(payload: Mapping[str, Any]) -> dict[str, str] | None:
         return {"reply_feedback_scope": "turn"} if is_local_reply_critique(text) else None
     if not text.strip() or len(text) > MAX_FEEDBACK_LENGTH or payload.get("interaction_kind"):
         return {"reply_feedback_scope": "turn"}
-    if scope != "turn" and excludes_durable_feedback(text):
+    if scope == "relationship" and excludes_durable_feedback(text):
         scope = "turn"
     return {
         **{key: payload[key] for key in REPLY_FEEDBACK_FIELDS if isinstance(payload.get(key), str)},

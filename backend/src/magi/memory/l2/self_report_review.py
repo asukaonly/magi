@@ -84,7 +84,7 @@ to "none" for ordinary facts, preferences or quoted material. For a temporary
 address or style limited to today, this session or the current task, label
 "temporary" even if the candidate omits the limitation. Only label a directive
 about THIS exact candidate from the current user. For a directive, return its
-candidate's evidence_ref in directive_ref only when that cited sentence contains
+candidate's evidence_ref in directive_ref only when that cited span contains
 the directive and its value. Otherwise leave directive_ref empty. Never copy text.
 - "set": a clear standing instruction for future address or reply style.
 - "suggest": one specific proposed name or style seeking assent ("叫我小舟？").
@@ -308,11 +308,11 @@ async def review_self_report_claims(
     instructions = SELF_REPORT_REVIEW_PROMPT
     if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
         instructions += (
-            "\nFor reply feedback, verify the entire style value is a standing communication "
-            "instruction. Reject unrelated details, temporary requests and missing restrictions. "
-            "A clear rule for a recurring situation can be supported with its full condition. "
-            "A style instruction containing a prohibition uses positive polarity and set, "
-            "change or correct. Reserve stop for a forbidden name."
+            "\nReply feedback is one cited span. Only support a self-contained standing "
+            "address or style instruction from the user, with all qualifications intact. "
+            "The rule must be clear without the old reply, including any recurring condition. "
+            "Reject reactions alone, persona edits and mixed material. Forbid a name with stop. A ban on a "
+            "style uses positive polarity and set, change or correct."
         )
     if any("question_context_only" in message for message in messages):
         instructions += (

@@ -21,7 +21,6 @@ from .claim_evidence import locate_claim
 
 _CONTEXTUAL_CLAIM_CONFIDENCE_CAP = 0.75
 _STYLE = "PREFERRED_COMMUNICATION_STYLE"
-_REQUEST_PREFIX = re.compile(r"(?:以后|今后)?请?|(?:from now on,? )?(?:please )?", re.I)
 
 
 def ground_phase1_fact_claims(
@@ -100,15 +99,11 @@ def ground_phase1_fact_claims(
 
 def _feedback_style_value(claim: L2Phase1FactClaim) -> str | None:
     """Keep conditions, exceptions and negations in the literal sent for review."""
-    sentence = claim.evidence_text.rstrip("。.!！;；").rstrip()
-    # A complete standalone request can omit a courtesy prefix. Any other
-    # omitted words could limit when or how the instruction applies.
-    prefix, sep, suffix = sentence.partition(claim.object_ref)
-    value = claim.object_ref if sep and not suffix and _REQUEST_PREFIX.fullmatch(prefix) else sentence
+    instruction = claim.evidence_text.rstrip("。.!！;；").rstrip()
     # Profile normalization must never cut off a condition at the storage limit.
-    if len(unicodedata.normalize("NFKC", value)) > MAX_LITERAL_LENGTH:
+    if len(unicodedata.normalize("NFKC", instruction)) > MAX_LITERAL_LENGTH:
         return None
-    return value or None
+    return instruction or None
 
 
 def _reviewed_communication_choice(

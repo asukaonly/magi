@@ -174,8 +174,13 @@ async def test_only_direct_reviewed_communication_instruction_can_leave_feedback
 
 
 @pytest.mark.parametrize(("text", "extracted", "verdict", "action", "reviewed"), [
+    ("以后请先给结论。\n> 仅供举例", "先给结论", "supported", "set", False),
+    ("以后请先给结论。[REDACTED]", "先给结论", "supported", "set", False),
     ("出差时请先给结论。", "不要追问", "supported", "set", False),
     ("请先给结论，" + "长" * 200 + "除外。", "先给结论", "supported", "set", False),
+    ("这次请先给结论。", "先给结论", "supported", "temporary", True),
+    ("以后就这样。", "这样", "unsupported", "none", True),
+    ("请把你的人设改成毒舌。", "毒舌", "unsupported", "none", True),
     ("出差时请先给结论。", "先给结论", "unsupported", "set", True),
     ("出差时请先给结论。", "先给结论", "supported", "none", True),
     ("今天出差时请先给结论。", "先给结论", "supported", "temporary", True),
@@ -200,7 +205,13 @@ async def test_stable_style_label_cannot_bypass_literal_or_instruction_checks(
 
 
 @pytest.mark.parametrize(("text", "extracted", "kind", "cue", "expected"), [
-    ("以后请先给结论", "先给结论", "explicit_fact", "stable", "先给结论"),
+    ("以后请先给结论", "先给结论", "explicit_fact", "stable", "以后请先给结论"),
+    ("以后改代码都先列风险，和这次无关。", "先列风险", "explicit_fact", "stable",
+     "以后改代码都先列风险,和这次无关"),
+    ("When I review a patch, start with risks. Otherwise keep your usual style.", "start with risks",
+     "explicit_fact", "stable", "When I review a patch, start with risks. Otherwise keep your usual style"),
+    ("From now on, please answer briefly.", "answer briefly", "explicit_fact", "stable",
+     "From now on, please answer briefly"),
     (
         "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议。",
         "先陪我吐槽一句，等我问再给建议", "explicit_fact", "unspecified",
@@ -266,13 +277,12 @@ def test_recent_reference_alone_does_not_turn_ordinary_preferences_into_feedback
     assert event_allows_l2_projection(event)
 
 
-@pytest.mark.parametrize("scope", ["relationship", "user"])
 @pytest.mark.parametrize("text", [
     "这次请先给结论。", "我不喜欢你刚才那句。", "以后就这样吧。", "请把你的人设改成毒舌。",
     "Just this once, call me Max.", "Please change your name to Max.",
 ])
-def test_scope_cannot_promote_a_local_reaction_or_persona_edit(scope, text):
-    event = _event(scope, content=text)
+def test_private_feedback_cannot_promote_a_local_reaction_or_persona_edit(text):
+    event = _event("relationship", content=text)
     assert event.metadata_json["feedback_target_message_id"] == "bubble-2"
     assert event.metadata_json["reply_feedback_scope"] == "turn"
     assert not event.cognition_eligible and not event_allows_l2_projection(event)

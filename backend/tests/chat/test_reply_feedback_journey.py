@@ -36,7 +36,7 @@ from magi.personality.self_memory import SelfMemory
     ("relationship", "我讲自己的糗事时，别跟着别人一起损我。", "with this persona"),
     ("user", "When I share bad news, listen first.", "across personas"),
     ("relationship", "Just this once, listen first.", "this exchange only"),
-    ("user", "这次先让我吐槽。", "this exchange only"),
+    ("user", "这次先让我吐槽。", "across personas"),
 ])
 async def test_feedback_guidance_is_local_and_cannot_acknowledge_storage(
     runtime_paths_with_schema, scope, content, guidance,

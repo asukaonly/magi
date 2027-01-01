@@ -49,7 +49,7 @@ class ChatReplyContextMixin:
                 return None
             # Narrow only this run's guidance. The accepted scope stays on the transcript.
             feedback = str(getattr(latest_payload, "content", "") or "").strip()
-            if not feedback or excludes_durable_feedback(feedback):
+            if not feedback or (scope == "relationship" and excludes_durable_feedback(feedback)):
                 scope = "turn"
             return ChatReplyContext(
                 message_id=target.message_id, role="assistant",

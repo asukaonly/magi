@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from ..reply_feedback import feedback_scope
 from .batch_models import L2BatchEvent, L2EventWindow
 from .document_policy import is_personal_document
 from .pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
@@ -60,6 +61,7 @@ class ClaimSpan:
             event.event_id != self.event_id
             or (event.source, event.event_type, event.author_type) != self.provenance
             or quote != self.text
+            or (feedback_scope(event.metadata_json) == "user" and quote != event.content.strip())
             or event.content[self.start:self.end] != quote
             or _digest(event.content) != self.content_hash
             or not any(a <= self.start < self.end <= b for a, b in _ranges(event))
@@ -112,7 +114,7 @@ class ClaimSpanIndex:
 
 
 def _event_parts(event: L2BatchEvent, label: str) -> Iterator[ClaimSpan | str]:
-    """Only eligible sentences get references. Other visible text stays context."""
+    """Bind feedback as one instruction. Other events use authored sentences."""
     content = event.content
     if event.author_type.strip().casefold() == "assistant":
         yield content
@@ -120,10 +122,14 @@ def _event_parts(event: L2BatchEvent, label: str) -> Iterator[ClaimSpan | str]:
     digest = _digest(content)
     provenance = event.source, event.event_type, event.author_type
     sequence = 0
+    instruction = feedback_scope(event.metadata_json) == "user"
     for left, right in _ranges(event):
         if left or right < len(content):
             yield f"[source characters {left}:{right}, structural material excluded]"
-        for start, end in _sentences(content, left, right):
+            if instruction:
+                continue
+        units = ((left, right),) if instruction else _sentences(content, left, right)
+        for start, end in units:
             raw = content[start:end]
             text = raw.strip()
             if not text:
