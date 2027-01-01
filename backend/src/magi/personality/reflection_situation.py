@@ -107,7 +107,7 @@ class ReflectionSituation:
             and _FOLLOW_UP.search(text)
         )
         previous = (
-            _local_terms(hints.exchanges[0].user_text, cues.previous_terms)
+            terms_for(hints.exchanges[0].user_text)
             if follows and hints.exchanges else frozenset()
         )
         # A selected L0 item or a verified prior user quote can substantiate a
