@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...events.first_context import first_context_from_metadata
-from .batch_models import L2BatchEvent, L2EventWindow
+from .batch_models import L2EventWindow
 from .claim_text import grounded_reference_surface
 from .phase1_models import (
     ChatInstruction,
@@ -15,34 +15,6 @@ from .phase1_models import (
     L2Phase1Result,
     L2TemporalCue,
 )
-from .pipeline.claim_evidence import find_claim_evidence_occurrence
-
-
-def _authored_chat_quote(event: L2BatchEvent, quote: object) -> bool:
-    return (
-        event.author_type == "user"
-        and event.source == "chat"
-        and isinstance(quote, str)
-        and bool(quote.strip())
-        and find_claim_evidence_occurrence(event.content, quote, source="chat") is not None
-    )
-
-
-def ground_remember_requests(requests: object, window: L2EventWindow) -> tuple[str, ...]:
-    """Retain L1 references only, including requests without a projectable fact."""
-    if not isinstance(requests, list):
-        return ()
-    return tuple(
-        event.event_id
-        for event in window.events
-        if any(
-            isinstance(item, dict)
-            and item.get("event_id") == event.event_id
-            and _authored_chat_quote(event, item.get("quote"))
-            for item in requests
-        )
-    )
-
 
 _DIRECTIVES = frozenset({"set", "change", "correct", "stop", "remember", "suggest"})
 

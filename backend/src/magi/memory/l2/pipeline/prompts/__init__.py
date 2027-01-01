@@ -64,7 +64,7 @@ Distinguish identity from addressing by the proposition: a plain self-introducti
 11. Addressing instructions such as "叫我子涵" or "call me Zihan" are communication-profile signals. Emit one fact claim with `predicate = "PREFERRED_FORM_OF_ADDRESS"`, `object_ref` set to the requested name, and `object_type = "concept"`. Do NOT turn the requested name into a LIKES, DISLIKES, INTERESTED_IN, KNOWS, or other graph relationship.
     A single nickname offered for assent ("叫我小舟？") is an asserted addressing proposal. Asking what someone is called, weighing alternatives or seeking suggestions is not. For an ongoing prohibition ("别再叫我小舟了") emit DISALLOWED_FORM_OF_ADDRESS with positive polarity and the forbidden name alone. Do not also emit a preferred name unless a replacement is actually given. Correcting a mistaken name ("是小周，不是小舟") is a single preferred name, not a prohibition. Emit a disallowed name only if the user separately forbids using it.
     For durable instructions on how to respond, use PREFERRED_COMMUNICATION_STYLE and copy the exact requested style, including negations. Distinguish standing instructions from instructions for just this task or conversation. Never promote one-off requests to profile choices. A temporary address or style for today, this chat or this task ("今天就叫我小舟") is one_off even when the name or style is explicit.
-    In remember_requests, cite each current user chat message explicitly asking to remember specific information for later, even if no fact claim fits. Include an exact quote of the request WITH its content. Do not count recall questions, reminders to do something, hypotheticals, quoted examples, or requests not to remember.
+    In remember_refs, select the complete current user chat messages that explicitly ask to retain supplied information for later, even if no profile claim fits. Use only whole event labels such as E1. Read the entire message. Omit questions about recall, tasks or reminders, hypotheticals, examples, cancellations and unspecified pointers.
 12. Explicit self-profile facts such as real name, birthday, birth year, age, preferred language, or preferred communication style should use the matching profile-signal predicate, not graph predicates.
 13. A concrete object_ref should also appear in entities when it names a reusable catalog object. Assertion-only literal values and complete `PLANS_TO` action text do not require an entity. For a goal, keep the complete planned action in `object_ref`; extract only independently reusable nested places, software, projects, skills, or other named objects as entities. A context-only entity may be used only by its Existing Entity ID; do not create a new entity from Recent Context or History Context.
 14. For each fact choose one `evidence_ref` from the sentence labels under Messages to Analyze (e.g. E1.S1, without brackets). Never output a quote, offset or supporting IDs for facts. Interpret the complete message including surrounding sentences, attribution and negation. Multiple facts may cite the same sentence. Do not cite context, examples or labels inside source text. Every claim must also declare one `evidence_mode`:
@@ -92,7 +92,7 @@ Distinguish identity from addressing by the proposition: a plain self-introducti
 Return JSON only:
 ```json
 {
-  "remember_requests": [{"event_id":"current user event ID","quote":"exact request and content"}],
+  "remember_refs": ["E1"],
   "person_alias_declarations": [{"name": "exact full name", "name_ref": "E1.S1", "alias": "exact nickname", "alias_ref": "E1.S2"}],
   "entities": [
     {

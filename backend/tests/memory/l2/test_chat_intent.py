@@ -80,12 +80,24 @@ async def test_chat_instruction_needs_supported_direct_authored_claim(
 @pytest.mark.asyncio
 async def test_explicit_remember_event_requires_authored_current_chat_but_no_profile_fact():
     content = "记住，备用雨伞在门口。"
+
+    def chat(key, text=content, **fields):
+        return L2BatchEvent(event_id=key, content=text, source="chat", event_type="UserMessage", **fields)
+
     events = [
-        L2BatchEvent(event_id="user", content=content, source="chat"),
-        L2BatchEvent(event_id="bot", content=content, source="chat", author_type="assistant"),
+        chat("user", "记住我的快递点在楼下。周末不开门。"),
+        chat("bot", author_type="assistant"),
         L2BatchEvent(event_id="external", content=content, source="document"),
-        L2BatchEvent(event_id="other", content="今天天气不错", source="chat"),
-        L2BatchEvent(event_id="quoted", content=f"> {content}", source="chat"),
+        chat("other"),
+        chat("quoted", f"> {content}"),
+        chat("snippet", f"{content}\n> Something else"),
+        chat("private", f"{content} [REDACTED]"),
+        chat("feedback", metadata_json={"reply_feedback_scope": "turn"}),
+        chat("pinned", content_source="pinned_payload"),
+        chat("imported", metadata_json={"history_import": {}}),
+        chat("duplicate"),
+        chat("duplicate"),
+        chat("event:#opaque"),
     ]
     adapter = _FakeAdapter(
         json.dumps(
@@ -94,9 +106,9 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
                 "fact_claims": [],
                 "resolved_refs": [],
                 "remember_event_ids": ["bot"],
-                "remember_requests": [
-                    {"event_id": ref, "quote": content}
-                    for ref in ("E1", "#E1", "E2", "E3", "E4", "E5", "C1", "unknown")
+                "remember_refs": [
+                    "E1", "#E1", "E2", "E3", "other", "E4.S1", "C1", "unknown", {}, 1,
+                    "E5", "E6", "E7", "E8", "E9", "E10", "E11", "E12", "#E13",
                 ],
             }
         )
@@ -105,7 +117,7 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
         event_window=L2EventWindow(events=events),
         focal_subject={"entity_ref": "user:self"},
     )
-    assert result.remember_event_ids == ("user",)
+    assert result.remember_event_ids == ("user", "event:#opaque")
     assert not result.fact_claims
     assert not adapter.review_calls
 

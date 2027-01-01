@@ -10,7 +10,6 @@ from ...core.logger import get_logger
 from ...i18n import get_effective_language
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .claim_spans import ClaimSpanIndex
-from .chat_intent import ground_remember_requests
 from .model_egress import bind_recipient, prepare_window
 from .models import L2EventWindow, L2Phase1Result
 from .person_aliases import bind_person_aliases
@@ -126,7 +125,7 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
             ),
         )
         result = L2Phase1Result.from_dict(payload)
-        result.remember_event_ids = ground_remember_requests(payload.get("remember_requests"), event_window)
+        result.remember_event_ids = spans.remember_event_ids(payload.get("remember_refs"))
         review_json = partial(
             self._generate_json,
             source_records=[

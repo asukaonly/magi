@@ -56,11 +56,12 @@ explicit saves, recall corrections and withdrawal controls keep their own routes
 - No reply evaluation is a procedural skill recording. The post-turn
   observer must honor the same learning scope independently.
 
-For explicit requests to remember information, Phase 1 can identify the current
-user chat event and quote the request even when there is no profile Claim. The
-host resolves request-local labels to authored L1 event IDs. Only the prompt
-decoder interprets labels such as `#E1`. Projection and storage treat the
-resulting event IDs as opaque, including any `event:` or `#` prefix. A graph
+For explicit requests to remember information, Phase 1 can select a complete
+current user message by its window label in `remember_refs`. Only the host
+maps that label to a native L1 chat ID. A sentence, supplied ID, quote, context
+message or partially rendered source cannot authorize the receipt. Neither
+pasted material nor feedback can supply a request. Projection and storage
+treat the resulting event IDs as opaque, including any `event:` or `#` prefix. A graph
 claim must cite the exact admitted IDs. This signal alone
 does not grant fact authority or authorize a profile write.
 The existing bounded self-report review also identifies the speech act of a

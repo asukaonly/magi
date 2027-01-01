@@ -9,7 +9,9 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from ...events.events import EventTypes
 from ..reply_feedback import feedback_scope
+from ..use_context import native_chat
 from .batch_models import L2BatchEvent, L2EventWindow
 from .document_policy import is_personal_document
 from .pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
@@ -76,6 +78,14 @@ class ClaimSpanIndex:
 
     by_ref: Mapping[str, ClaimSpan]
     _lines: Mapping[str, tuple[str, ...]]
+    _chat_messages: Mapping[str, str]
+
+    def remember_event_ids(self, refs: object) -> tuple[str, ...]:
+        """Resolve only whole current authored messages, in source order."""
+        if not isinstance(refs, list):
+            return ()
+        labels = {ref.removeprefix("#") for ref in refs if isinstance(ref, str)}
+        return tuple(key for label, key in self._chat_messages.items() if label in labels)
 
     def bind(self, candidate: dict[str, object]) -> bool:
         """Resolve a single wire reference. The provider cannot supply host fields."""
@@ -99,18 +109,29 @@ class ClaimSpanIndex:
         counts = Counter(event.event_id for event in window.events)
         lines: dict[str, tuple[str, ...]] = {}
         by_ref: dict[str, ClaimSpan] = {}
+        messages: dict[str, str] = {}
         for event in window.events:
             if not event.event_id or counts[event.event_id] != 1:
                 continue
             rendered = []
-            for item in _event_parts(event, labels[event.event_id]):
+            complete = True
+            label = labels[event.event_id]
+            for item in _event_parts(event, label):
                 if isinstance(item, ClaimSpan):
                     by_ref[item.ref] = item
                     rendered.append(f"[{item.ref}] {item.text}")
                 else:
+                    complete = False
                     rendered.append(item)
             lines[event.event_id] = tuple(rendered)
-        return cls(MappingProxyType(by_ref), MappingProxyType(lines))
+            if (
+                complete and rendered and event.author_type == "user"
+                and event.event_type == EventTypes.USER_MESSAGE and event.content_source == "event_content"
+                and not feedback_scope(event.metadata_json) and not event.metadata_json.get("interaction_kind")
+                and native_chat(event.to_dict())
+            ):
+                messages[label] = event.event_id
+        return cls(MappingProxyType(by_ref), MappingProxyType(lines), MappingProxyType(messages))
 
 
 def _event_parts(event: L2BatchEvent, label: str) -> Iterator[ClaimSpan | str]:
