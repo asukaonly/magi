@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
+
+import pytest
 
 from magi.memory.l2.assertions.materialize import MaterializationInput, materialize_assertion
 from magi.memory.l2.assertions.occurrence_stats import (
@@ -234,15 +237,16 @@ def test_current_goal_writes_lineage_and_target_window() -> None:
     assert decision.expires_at == NOW + 20_000
 
 
-def test_trusted_historical_goal_with_unresolved_relative_time_expires_without_review() -> None:
+@pytest.mark.parametrize("when", ["今天", "等到《星际迷航 2099》上线", "等到《星际迷航 二〇九九》上线"])
+def test_unresolved_historical_goals_expire_without_a_calendar_window(when: str) -> None:
     claim = _claim(
         predicate="PLANS_TO",
-        object_ref="今天去金泽",
+        object_ref=f"{when}去金泽",
         object_type="activity",
         fact_kind="future_intent",
     )
-    claim.raw_time_expression = "今天"
-    claim.raw_time_frame = {"raw": "今天", "resolution": "unresolved_text"}
+    claim.raw_time_expression = when
+    claim.raw_time_frame = {"raw": when, "resolution": "unresolved_text"}
     route = _route(claim, object_entity_id=None)
     old_ts = NOW - (120 * 24 * 60 * 60)
     stats = replace(
@@ -274,7 +278,7 @@ def test_trusted_recent_goal_with_unresolved_time_still_requires_review() -> Non
     assert decision.reason_code == "goal_ambiguous_time"
 
 
-def test_trusted_old_goal_naming_future_year_retains_review() -> None:
+def test_resolved_future_window_outlives_a_historical_observation() -> None:
     claim = _claim(
         predicate="PLANS_TO",
         object_ref="2099 年秋天去一次海边",
@@ -282,7 +286,9 @@ def test_trusted_old_goal_naming_future_year_retains_review() -> None:
         fact_kind="future_intent",
     )
     claim.raw_time_expression = "2099 年秋天"
-    claim.raw_time_frame = {"raw": "2099 年秋天", "resolution": "unresolved_text"}
+    claim.raw_time_frame = {"raw": "2099 年秋天", "resolution": "calendar_anchor"}
+    claim.target_from = datetime.fromisoformat("2099-09-01T00:00:00+08:00").timestamp()
+    claim.target_to = datetime.fromisoformat("2099-12-01T00:00:00+08:00").timestamp()
     route = _route(claim, object_entity_id=None)
     old_ts = NOW - (180 * 24 * 60 * 60)
     stats = replace(
@@ -293,5 +299,5 @@ def test_trusted_old_goal_naming_future_year_retains_review() -> None:
 
     decision = materialize_assertion(_input(claim, route, occurrence_stats=stats, observed_at=old_ts))
 
-    assert decision.action == "review"
-    assert decision.reason_code == "goal_ambiguous_time"
+    assert decision.action == "write"
+    assert decision.expires_at == claim.target_to

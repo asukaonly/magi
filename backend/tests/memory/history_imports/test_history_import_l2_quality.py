@@ -8,6 +8,7 @@ import asyncio
 import json
 import re
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -190,6 +191,9 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
                 "fact_kind": "future_intent",
                 "temporal_cue": "one_off",
                 "raw_time_expression": "2099 年秋天",
+                "calendar_expression": {
+                    "kind": "month_window", "year": 2099, "start_month": 9, "month_count": 3,
+                },
                 "polarity": "positive",
                 "specificity": "concrete",
                 "target_sentence": "我计划 2099 年秋天去一次海边。",
@@ -271,10 +275,14 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
             {
                 "identity.real_name": 1,
                 "preference.affinity": 1,
+                "goal.intent": 1,
             }
         )
-        assert len(pending_reviews) == 1
-        assert pending_reviews[0]["kind"] == "goal_currentness"
+        assert not pending_reviews
+        goal = next(row for row in assertions if row["trait_name"] == "goal.intent")
+        assert goal["trait_value"] == "2099 年秋天去一次海边"
+        expected_end = datetime.fromisoformat("2099-12-01T00:00:00+08:00").timestamp()
+        assert goal["expires_at"] == goal["target_window"]["target_to"] == expected_end
         assert [row["predicate"] for row in relationships] == ["LIKES"]
         assert relationships[0]["object_id"] == "group:diiv"
         assert relationships[0]["evidence_event_ids"] == [l1_events[0]["event_id"]]

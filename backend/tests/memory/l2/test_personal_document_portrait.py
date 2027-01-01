@@ -6,6 +6,7 @@ from _shared.memory_stores import build_memory_store
 
 import asyncio
 import json
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -297,7 +298,7 @@ async def _memory(tmp_path: Path, adapter):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "ingress", ["local_documents", "obsidian_vault", "manual_entry", "markdown_import"]
+    "ingress", ["local_documents", "obsidian_vault", "manual_entry", "old_manual_entry", "markdown_import"]
 )
 async def test_self_reports_reach_portrait_without_quoted_or_third_party_facts(tmp_path, ingress):
     adapter = _QualityAdapter(_payload())
@@ -325,10 +326,12 @@ async def test_self_reports_reach_portrait_without_quoted_or_third_party_facts(t
                 included_source_ids=preview.included_source_ids,
             )
             await _wait_for_import_and_l2(service, memory, job_id=preview.job_id)
-        elif ingress == "manual_entry":
+        elif ingress in {"manual_entry", "old_manual_entry"}:
+            age_days = 180 if ingress == "old_manual_entry" else 1
+            event_at = time.time() - age_days * 86400
             entries = ManualEntryStore(db_path=memory.memory_db_path)
             entry = ManualEntry(
-                entry_id="note", created_at=1_790_000_001.0, event_at=1_790_000_000.0, body=_NOTE
+                entry_id="note", created_at=event_at + 1, event_at=event_at, body=_NOTE
             )
             await entries.create(entry)
             await ManualEntryWorkflow(
@@ -371,7 +374,9 @@ async def test_self_reports_reach_portrait_without_quoted_or_third_party_facts(t
             row["trait_value"] for row in assertions if row["trait_name"] == "preference.affinity"
         } == {"like"}
         reviews = await memory.l2.list_pending_reviews(subject_id="user:local_user")
-        assert [row["kind"] for row in reviews] == ["goal_currentness"]
+        assert any(row["object_value"] == "2099 年秋天去海边" for row in claims)
+        expected_reviews = [] if ingress == "old_manual_entry" else ["goal_currentness"]
+        assert [row["kind"] for row in reviews] == expected_reviews
         portrait = await UserPortraitProjectionBuilder(memory.l2).build("local_user")
         assert len(portrait.prompt_summary) == 1
         assert "尚未形成长期结论" in portrait.prompt_summary[0]
