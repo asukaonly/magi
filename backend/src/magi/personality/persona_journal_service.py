@@ -21,7 +21,9 @@ from ..memory.reflection_evidence import JournalEvidenceReader
 from .loader import PersonalityConfig
 from .persona_repository import PersonaRepository
 from .reflection_feedback import journal_digests
-from .reflection_grounding import dialogue_window, has_grounded_authorship, review_payload, validate_citations
+from .reflection_grounding import (
+    MAX_MESSAGE_CHARS, dialogue_window, has_grounded_authorship, review_payload, validate_citations,
+)
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
 from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
@@ -428,7 +430,7 @@ class PersonaJournalService:
                     return "waiting_for_idle"
 
                 async def eligible(event: dict) -> bool:
-                    return len(event["content"]) <= 1800 and await self._allow_event(event, persona_id)
+                    return len(event["content"]) <= MAX_MESSAGE_CHARS and await self._allow_event(event, persona_id)
 
                 recent = await self.evidence.recent(user_id, limit=24, admit=eligible)
                 window = dialogue_window(recent)

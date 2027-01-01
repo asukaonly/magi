@@ -6,8 +6,12 @@ import json
 import re
 from collections.abc import Mapping
 
+from ..events.literals import mask_quoted
+from ..memory.authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .reflection_feedback import feedback_anchors, grounded_feedback
 from .reflection_models import ReflectionDraft
+
+MAX_MESSAGE_CHARS = 1_800
 
 # This is a narrow check on reported words, not a semantic entailment test.
 # An exact user citation elsewhere in the thought does not support a new quote.
@@ -76,7 +80,12 @@ def validate_citations(draft: ReflectionDraft, by_id: Mapping[str, dict]) -> Non
     """Reject citations outside the precise window shown to the generator."""
     for citation in draft.citations:
         event = by_id.get(citation.event_id)
-        if event is None or not citation.quote.strip() or citation.quote not in event["content"][:1800]:
+        if (
+            event is None or event.get("source") != "chat"
+            or event.get("author_type") not in {"user", "assistant"}
+            or len(event["content"]) > MAX_MESSAGE_CHARS
+            or not citation.quote.strip() or citation.quote not in event["content"]
+        ):
             raise ValueError("Reflection citation is not grounded")
     if draft.kind == "self_review" and not any(
         by_id[c.event_id]["author_type"] == "assistant" for c in draft.citations
@@ -102,6 +111,28 @@ def _reported_words_supported(text: str, user_quotes: list[str], replies: list[s
     return True
 
 
+def _authored_excerpt(text: str, quote: str) -> bool:
+    """Without offsets, every occurrence must be attributable to the sender."""
+    start = text.find(quote)
+    if start < 0 or not quote:
+        return False
+    for span in classify_history_document_spans(text):
+        if span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE or span.end <= start:
+            continue
+        visible = mask_quoted(text[span.start:span.end], fill=" ")
+        while start < span.end:
+            if start < span.start or start + len(quote) > span.end:
+                return False
+            offset = start - span.start
+            outside = visible[offset:offset + len(quote)]
+            if outside != quote and not any(c.isalnum() for c in outside):
+                return False
+            start = text.find(quote, start + 1)
+            if start < 0:
+                return True
+    return False
+
+
 def has_grounded_authorship(draft: ReflectionDraft, by_id: Mapping[str, dict]) -> bool:
     """Apply the same source and authorship checks on publication, read and replay."""
     try:
@@ -110,11 +141,16 @@ def has_grounded_authorship(draft: ReflectionDraft, by_id: Mapping[str, dict]) -
         return False
     if not grounded_feedback(draft, by_id):
         return False
-    authors = {by_id[c.event_id]["author_type"] for c in draft.citations}
-    if draft.kind != "self_review" and not authors.intersection({"user", "external", "source"}):
+    user_quotes = []
+    for citation in draft.citations:
+        event = by_id[citation.event_id]
+        if event["author_type"] == "user":
+            if not _authored_excerpt(event["content"], citation.quote):
+                return False
+            user_quotes.append(citation.quote.casefold())
+    if draft.kind != "self_review" and not user_quotes:
         return False
-    user_quotes = [c.quote.casefold() for c in draft.citations if by_id[c.event_id]["author_type"] == "user"]
-    replies = [event["content"][:1800].casefold() for event in by_id.values() if event["author_type"] == "assistant"]
+    replies = [event["content"].casefold() for event in by_id.values() if event["author_type"] == "assistant"]
     return all(_reported_words_supported(text, user_quotes, replies)
                for text in (draft.topic, draft.content, draft.applicability))
 

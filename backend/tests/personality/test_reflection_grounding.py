@@ -87,3 +87,45 @@ def test_ambiguous_unbound_or_out_of_order_responses_never_supply_a_pair():
         assert [r["event_id"] for r in dialogue_window([user, invalid])] == ["u"]
     second = dict(user, event_id="another", session_id="other", timestamp=8)
     assert [r["session"] for r in dialogue_window([second, reply, user])] == [1, 1, 2]
+
+
+@pytest.mark.parametrize(("text", "excerpt"), [
+    ("> I live in Paris", "I live in Paris"),
+    ("~~~\nI live in Paris\n~~~", "I live in Paris"),
+    ("See `I live in Paris`.", "I live in Paris"),
+    ("user: I live in Paris\nassistant: Nice!", "I live in Paris"),
+    ("<blockquote>I live in Paris</blockquote>", "I live in Paris"),
+    ("I live in Paris\n\n> I live in Paris", "I live in Paris"),
+    ("My example\n\n> I live in Paris", "example\n\n> I live in Paris"),
+    ("她说：“我叫安安”。", "我叫安安"),
+    ("她说：“我叫安安”。", "“我叫安安”。"),
+    ('Translate "I live in Paris" to Korean.', "I live in Paris"),
+])
+def test_user_citation_needs_author_prose_in_the_original_message(events, text, excerpt):
+    events["user"]["content"] = text
+    assert not has_grounded_authorship(_draft("A detail", ("user", excerpt)), events)
+    review = _draft("I assumed too much", ("reply", "他肯定回你一句"), ("user", excerpt), kind="self_review")
+    assert not has_grounded_authorship(review, events)
+
+
+@pytest.mark.parametrize(("text", "excerpt"), [
+    ("I live in Paris\n\n> Nice!", "I live in Paris"),
+    ("I live in Paris\n\nI live in Paris.", "I live in Paris"),
+    ("她说：“我叫安安”。", "她说：“我叫安安”"),
+    ("我喜欢《七号》。", "我喜欢《七号》"),
+    ("Please call me ‘Bob’.", "Please call me ‘Bob’"),
+    ("👍", "👍"),
+])
+def test_user_evidence_can_include_attributed_speech_and_exclude_unrelated_material(events, text, excerpt):
+    events["user"]["content"] = text
+    assert has_grounded_authorship(_draft("A detail", ("user", excerpt)), events)
+
+
+@pytest.mark.parametrize("changes", [
+    {"source": "import"}, {"author_type": "external"}, {"author_type": "source"},
+    {"content": "fact" + "x" * 1797}, {"content": "x" * 1797 + "fact"},
+])
+def test_replayed_thoughts_require_eligible_unclipped_native_chat(events, changes):
+    events["user"].update(content="fact")
+    events["user"].update(changes)
+    assert not has_grounded_authorship(_draft("A detail", ("user", "fact")), events)

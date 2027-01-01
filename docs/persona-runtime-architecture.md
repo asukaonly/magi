@@ -860,8 +860,13 @@ counting the 24 prompt inputs. A very old conversation can stay out of this
 window. A missing source or a message longer than 1,800 characters cannot
 supply a shortened or reconstructed quote. Assistant messages alone cannot
 start a run. Memory owns source reads, correction and
-forget barriers. Each excerpt must occur in the supplied window. The host rejects
-assistant-only testimony about other people and checks attributed quotations.
+forget barriers. Each excerpt must occur in the supplied window. At publication
+and on every read, a user excerpt must fall entirely inside the same authored
+prose boundaries used by L2. A citation has no offsets, so every occurrence
+must qualify. Code, pasted exchanges, block quotes and words clipped solely
+from a quoted literal cannot establish user testimony. The sender may still
+report speech with its attribution. The host rejects assistant-only testimony
+about other people and checks attributed quotations.
 The generator sees messages in occurrence order with request-local session
 and turn numbers. A missing or ambiguous user turn cannot be paired with a
 nearby reply. A later message is evidence of what the user actually said,

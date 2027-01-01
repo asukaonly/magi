@@ -321,6 +321,21 @@ async def test_assistant_only_claim_removed_before_review_without_losing_valid_s
     assert [thought.topic for thought in (await h.service.page("u1", "p1")).items] == ["Maintenance costs"]
 
 
+async def test_only_authored_material_reaches_independent_review_and_publication(harness):
+    h = harness
+    h.events[0]["content"] += "\n\n> I care only about speed."
+    pasted = {
+        **h.draft, "topic": "Quoted preference",
+        "citations": [{"event_id": "e1", "quote": "I care only about speed."}, h.draft["citations"][1]],
+    }
+    h.generate.return_value = json.dumps({"thoughts": [pasted, h.draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    reviewed = json.loads(h.service._verify.await_args.args[0])
+    assert [item["topic"] for item in reviewed["thoughts"]] == ["Maintenance costs"]
+    assert "I care only about speed" not in h.service._verify.await_args.args[0]
+    assert [thought.topic for thought in (await h.service.page("u1", "p1")).items] == ["Maintenance costs"]
+
+
 async def _make_descendant(h):
     """Generate a second thought with no shared direct sources."""
     h.events[0].update(turn_id="early", session_id="first")
