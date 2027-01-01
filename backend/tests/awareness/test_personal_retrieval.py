@@ -291,7 +291,7 @@ async def test_current_reply_discovers_then_reads_thread_within_source_budget(tm
 
 @pytest.mark.asyncio
 async def test_existing_structured_local_count_needs_no_live_source(tmp_path):
-    payload = RetrievalPayload(structured_results=[{"domain": "photo", "status": "found", "summary": {"photo_count": 0, "session_count": 0},
+    payload = RetrievalPayload(structured_results=[{"domain": "photo", "status": "found", "summary": {"metric_label": "photos", "metric_total": 0},
         "coverage": {"kind": "exhaustive", "can_claim_total": True, "total_count": 0}}],
         trace={"recall_shape": {"domain_hint": "photo", "operation": "count"}})
     service, registry, connections = setup_service(tmp_path, payload)

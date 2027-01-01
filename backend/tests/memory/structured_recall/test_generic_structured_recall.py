@@ -121,7 +121,7 @@ async def test_browser_structured_recall_uses_declared_domain_for_visit_count(tm
     assert result is not None
     assert result["domain"] == "browser"
     assert result["coverage"]["can_claim_total"] is True
-    assert result["summary"]["event_count"] == 2
+    assert result["coverage"]["total_count"] == 2
     assert result["summary"]["metric_total"] == 5
     assert {item["event_id"] for item in result["items"]} == {"evt-browser-1", "evt-browser-2"}
 
@@ -189,7 +189,7 @@ async def test_music_structured_recall_uses_declared_artist_for_play_count(tmp_p
     assert result is not None
     assert result["domain"] == "music"
     assert result["coverage"]["can_claim_total"] is True
-    assert result["summary"]["event_count"] == 2
+    assert result["coverage"]["total_count"] == 2
     assert result["summary"]["metric_total"] == 2
     assert result["summary"]["duration_total_sec"] == 420
     assert {item["event_id"] for item in result["items"]} == {"evt-music-1", "evt-music-2"}
@@ -405,6 +405,6 @@ async def test_updates_and_truncated_windows_do_not_prove_totals(limited):
     assert result["coverage"]["reason"] == ("facet_window_limit" if limited else "missing_metric")
     if not limited:
         assert result["summary"]["metric_total"] is None
-    rendered = _render_structured_results([result], max_items=3)
+    rendered = _render_structured_results([result], max_items=3, can_claim_total=True)
     assert "Partial evidence" in rendered
     assert "Total plays" not in rendered

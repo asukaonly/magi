@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import unicodedata
-from collections import Counter
-from datetime import datetime
 from typing import Any
 
 from magi_plugin_sdk.storage_models.source_facets import SourceFacet, declared_source_facets, normalize_facet_text
@@ -75,7 +73,6 @@ async def expand_structured_recall(
         archives=archives, trace=payload.trace, event_id_blocklist=event_id_blocklist,
     )
     field, label = _METRICS[domain]
-    metric = "photo_count" if domain == "photo" else "metric_value"
     items: list[dict[str, Any]] = []
     for event in events:
         facets = declared_source_facets(event)
@@ -85,7 +82,7 @@ async def expand_structured_recall(
         item: dict[str, Any] = {
             "event_id": event["event_id"], "timestamp": event["timestamp"], "source": event["source"],
             "content": str(event.get("content") or ""),
-            metric: int(value) if value is not None and value.is_integer() else None,
+            "metric_value": int(value) if value is not None and value.is_integer() else None,
         }
         if event.get("archived"):
             item["archived"] = True
@@ -97,22 +94,15 @@ async def expand_structured_recall(
 
     returned = items[:max(request.limit, 20)]
     coverage = facet_coverage(
-        items, returned=len(returned), incomplete=incomplete, metric=metric,
+        items, returned=len(returned), incomplete=incomplete,
         scope={"facet_names": list(names), "by": target.by, "value": target.value},
     )
-    total_key = "photo_count" if domain == "photo" else "metric_total"
-    summary: dict[str, Any] = {"scope_label": f"{target.by}: {target.value}", "metric_label": label, total_key: None}
-    if not incomplete:
-        years = Counter(datetime.fromtimestamp(i["timestamp"]).year for i in items if i["timestamp"] > 0)
-        summary["session_count" if domain == "photo" else "event_count"] = len(items)
-        summary.update(
-            first_timestamp=items[0]["timestamp"], last_timestamp=items[-1]["timestamp"],
-            by_year=dict(sorted(years.items())),
-        )
-        if coverage["can_claim_total"]:
-            summary[total_key] = sum(i[metric] for i in items)
-        if domain == "music" and all(i["duration_sec"] is not None for i in items):
-            summary["duration_total_sec"] = sum(i["duration_sec"] for i in items)
+    summary: dict[str, Any] = {
+        "scope_label": f"{target.by}: {target.value}", "metric_label": label,
+        "metric_total": sum(i["metric_value"] for i in items) if coverage["can_claim_total"] else None,
+    }
+    if coverage["can_claim_total"] and domain == "music" and all(i["duration_sec"] is not None for i in items):
+        summary["duration_total_sec"] = sum(i["duration_sec"] for i in items)
     return {
         "domain": domain, "operation": recall_shape.operation, "title": f"{domain.title()} structured recall",
         "coverage": coverage, "summary": summary, "items": returned,

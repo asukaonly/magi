@@ -182,7 +182,7 @@ class TestPayloadExtractionFromToolResults:
                         "structured_results": [
                             {
                                 "domain": "browser",
-                                "summary": {"event_count": 12, "metric_total": 18},
+                                "summary": {"metric_label": "visits", "metric_total": 18},
                             }
                         ],
                     }
@@ -198,6 +198,16 @@ class TestPayloadExtractionFromToolResults:
             "total_count": 12,
             "domain": "browser",
         }
+
+    def test_metric_cannot_fill_missing_record_count(self):
+        coverage = {"kind": "exhaustive", "can_claim_total": True}
+        recall = {
+            "coverage": coverage,
+            "structured_results": [{"domain": "browser", "summary": {"metric_label": "visits", "metric_total": 19}}],
+        }
+        assert _Mixin()._compact_recalled_memory_summary(recall) == {}
+        coverage["total_count"] = 0
+        assert _Mixin()._compact_recalled_memory_summary(recall)["total_count"] == 0
 
     def test_no_recalled_memories_when_findings_empty(self):
         mixin = _Mixin()

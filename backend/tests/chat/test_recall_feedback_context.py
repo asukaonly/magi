@@ -140,6 +140,9 @@ async def test_answer_feedback_keeps_the_exact_displayed_evidence_snapshot(
         "can_claim_total": True,
         "total_count": 2,
     }
+    prompt = build_recall_feedback_prompt(context)
+    assert "total_count" not in prompt
+    assert "can_claim_total" not in prompt
 
 
 @pytest.mark.asyncio

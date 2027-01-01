@@ -229,7 +229,7 @@ def _projection_summary(
     status: str,
 ) -> str:
     if structured_results:
-        return _build_structured_summary(structured_results[0])
+        return "Structured memory result found."
     return _build_summary(
         findings=findings,
         query=query,
@@ -278,7 +278,10 @@ def _build_coverage(
     if structured_results:
         coverage = dict(structured_results[0].get("coverage") or {})
         coverage.setdefault("kind", "unknown")
-        coverage.setdefault("can_claim_total", False)
+        summary = structured_results[0].get("summary") or {}
+        if (coverage.get("can_claim_total") is not True or coverage["kind"] != "exhaustive"
+                or not summary.get("metric_label") or summary.get("metric_total") is None):
+            coverage.update(kind="partial", can_claim_total=False)
         return coverage
     return {
         "kind": "sample" if status == "found" else "unknown",
@@ -286,17 +289,3 @@ def _build_coverage(
         "returned_count": finding_count,
         "source": "generic_recall",
     }
-
-
-def _build_structured_summary(result: dict[str, Any]) -> str:
-    coverage = result.get("coverage")
-    if isinstance(coverage, dict) and coverage.get("can_claim_total") is False:
-        return "Structured evidence is incomplete. No exact total is available."
-    summary = result.get("summary")
-    if not isinstance(summary, dict):
-        return "Structured memory result found."
-    domain = str(result.get("domain") or "memory")
-    scope = f" ({summary['scope_label']})" if summary.get("scope_label") else ""
-    if domain == "photo":
-        return f"Structured photo recall{scope} found {summary['session_count']} sessions and {summary['photo_count']} photos."
-    return f"Structured {domain} memory result{scope} found."

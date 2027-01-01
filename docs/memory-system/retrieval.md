@@ -566,6 +566,13 @@ selected field and value, preserving punctuation and separating albums,
 artists and tracks even when their names coincide. Only source-declared
 location and track aliases participate. The result states its exact scope.
 Missing, conflicting, negative or fractional counts cannot establish totals.
+The coverage count and chat badge count source records. A correction uses
+the available evidence snapshot, without the badge count. The observation
+quantity is separate: each item has a value in the declared unit and only
+the scoped summary carries the total in that unit. The answer receives this
+total only if both retrieval and delivery permit it. An absent value is not
+zero. Session counts or counts of records grouped by date never substitute
+for the number of photos, visits or plays.
 
 **Structured observation windows.** The optional `event_search_v1` port
 pages active matches by facet name, normalized value, source and event ID

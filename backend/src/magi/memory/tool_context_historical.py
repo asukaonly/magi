@@ -121,7 +121,9 @@ def _render_historical_recall(
 
     structured_results = historical_recall.get("structured_results") or []
     if structured_results:
-        rendered = _render_structured_results(structured_results, max_items=max_items)
+        rendered = _render_structured_results(
+            structured_results, max_items=max_items, can_claim_total=coverage.get("can_claim_total") is True,
+        )
         if rendered:
             sections.append(rendered)
 
@@ -161,10 +163,10 @@ def _render_historical_recall(
         sections.append("Partial evidence only. State the missing checks. Do not infer complete coverage or missing facts.")
     elif status == "not_found" or insufficient:
         sections.append("No confirmed evidence found. Do not infer absence or guess.")
-    elif bool(coverage.get("can_claim_total")):
+    elif coverage.get("can_claim_total") is True:
         sections.append(
-            "Structured coverage is exhaustive only for the stated source and time scope. "
-            "Total-count and overall claims are allowed only inside that scope."
+            "A total covers only the named measure, filter, sources and time range. "
+            "If the question asks for anything else, state what is missing."
         )
     else:
         sections.append(
@@ -432,6 +434,7 @@ def _render_structured_results(
     structured_results: list[dict[str, Any]],
     *,
     max_items: int,
+    can_claim_total: bool,
 ) -> str:
     parts: list[str] = []
     for result in structured_results:
@@ -441,33 +444,15 @@ def _render_structured_results(
         lines = [f"## Structured {domain.title()} Result"]
         if scope := summary.get("scope_label"):
             lines.append(f"- Counted scope: {scope}")
-        coverage = result.get("coverage")
-        partial = isinstance(coverage, dict) and coverage.get("can_claim_total") is False
-        if partial:
+        coverage = result.get("coverage") or {}
+        label = summary.get("metric_label")
+        total = summary.get("metric_total")
+        if can_claim_total and coverage.get("can_claim_total") is True and label and total is not None:
+            lines.append(f"- Total {label}: {total}")
+            if (duration := summary.get("duration_total_sec")) is not None:
+                lines.append(f"- Total duration: {_format_structured_number(duration)} sec")
+        else:
             lines.append("- Partial evidence only. Do not infer an exact total from these records.")
-        elif domain == "photo":
-            if summary:
-                lines.append(f"- Sessions: {int(summary.get('session_count') or 0)}")
-                lines.append(f"- Total photos: {int(summary.get('photo_count') or 0)}")
-                by_year = summary.get("by_year")
-                if isinstance(by_year, dict) and by_year:
-                    years = ", ".join(f"{year}:{count}" for year, count in by_year.items())
-                    lines.append(f"- By year: {years}")
-        elif summary:
-            event_count = summary.get("event_count")
-            metric_label = str(summary.get("metric_label") or "items")
-            metric_total = summary.get("metric_total")
-            if event_count is not None:
-                lines.append(f"- Events: {int(event_count)}")
-            if metric_total is not None:
-                lines.append(f"- Total {metric_label}: {_format_structured_number(metric_total)}")
-            duration_total = summary.get("duration_total_sec")
-            if duration_total:
-                lines.append(f"- Total duration: {_format_structured_number(duration_total)} sec")
-            by_year = summary.get("by_year")
-            if isinstance(by_year, dict) and by_year:
-                years = ", ".join(f"{year}:{count}" for year, count in by_year.items())
-                lines.append(f"- By year: {years}")
         raw_items = result.get("items")
         items = raw_items if isinstance(raw_items, list) else []
         if len(items) > max_items:
@@ -477,16 +462,9 @@ def _render_structured_results(
                 continue
             timestamp = format_timestamp(item.get("timestamp"))
             content = truncate_statement(str(item.get("content") or ""), max_chars=160)[0]
-            photo_count = item.get("photo_count")
-            metric_value = item.get("metric_value")
-            meta = []
-            if timestamp:
-                meta.append(timestamp)
-            if photo_count is not None:
-                meta.append(f"{int(photo_count)} photos")
-            if domain != "photo" and metric_value is not None:
-                metric_label = str(summary.get("metric_label") or "items")
-                meta.append(f"{_format_structured_number(metric_value)} {metric_label}")
+            meta = [timestamp] if timestamp else []
+            if label and (value := item.get("metric_value")) is not None:
+                meta.append(f"{value} {label}")
             suffix = f" ({', '.join(meta)})" if meta else ""
             lines.append(f"- {content}{suffix}")
         parts.append("\n".join(lines))

@@ -89,11 +89,10 @@ def facet_coverage(
     *,
     returned: int,
     incomplete: str | None,
-    metric: str,
     scope: dict[str, Any],
 ) -> dict[str, Any]:
     """Missing numeric evidence cannot be replaced by a count of source updates."""
-    missing = any(item.get(metric) is None for item in items)
+    missing = any(item.get("metric_value") is None for item in items)
     reason = incomplete or ("missing_metric" if missing else None)
     return {
         "kind": "partial" if reason else "exhaustive",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +14,7 @@ from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayloa
 from magi.memory.hybrid_retrieval.recall_shape import parse_recall_shape
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.retrieval_projection import project_historical_recall
-from magi.memory.tool_context_historical import _render_structured_results
+from magi.memory.tool_context_historical import compact_historical_recall
 
 from memory.structured_recall.test_generic_structured_recall import _event
 
@@ -79,8 +80,12 @@ async def test_totals_are_independent_of_top_hits_and_recheck_original_facets(me
             result, = payload.structured_results
             assert result["coverage"]["can_claim_total"]
             assert {item["event_id"] for item in result["items"]} == ids
-            assert result["summary"]["photo_count" if domain == "photo" else "metric_total"] == total
-            assert f"{by}: {text}" in _render_structured_results([result], max_items=2)
+            assert result["summary"]["metric_total"] == total
+            recall = project_historical_recall(payload=payload, request=request)
+            rendered = compact_historical_recall(asdict(recall), max_items=2, max_text_chars=500)
+            assert f"{by}: {text}" in rendered
+            unit = {"photo": "photos", "browser": "visits", "music": "plays"}[domain]
+            assert f"Total {unit}: {total}" in rendered
 
 
 @pytest.mark.asyncio

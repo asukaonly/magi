@@ -278,33 +278,21 @@ class FunctionCallingResponseMixin:
         historical_recall: dict[str, Any],
     ) -> dict[str, Any]:
         coverage = historical_recall.get("coverage")
-        if not isinstance(coverage, dict):
+        if not isinstance(coverage, dict) or (
+            coverage.get("can_claim_total") is not True or coverage.get("kind") != "exhaustive"
+        ):
             return {}
-        if not bool(coverage.get("can_claim_total")):
+        count = coverage.get("total_count")
+        if type(count) is not int or count < 0:
             return {}
-
         summary: dict[str, Any] = {
-            "coverage_kind": str(coverage.get("kind") or "unknown"),
-            "can_claim_total": True,
+            "coverage_kind": coverage["kind"], "can_claim_total": True, "total_count": count,
         }
-        total_count = coverage.get("total_count")
-        if isinstance(total_count, (int, float)):
-            summary["total_count"] = int(total_count)
-
-        structured_results = historical_recall.get("structured_results")
-        if isinstance(structured_results, list) and structured_results:
-            first = structured_results[0]
-            if isinstance(first, dict):
-                domain = str(first.get("domain") or "").strip()
-                if domain:
-                    summary["domain"] = domain
-                structured_summary = first.get("summary")
-                if "total_count" not in summary and isinstance(structured_summary, dict):
-                    for key in ("event_count", "session_count"):
-                        count = structured_summary.get(key)
-                        if isinstance(count, (int, float)):
-                            summary["total_count"] = int(count)
-                            break
+        results = historical_recall.get("structured_results")
+        if isinstance(results, list) and results and isinstance(results[0], dict):
+            domain = results[0].get("domain")
+            if isinstance(domain, str) and domain:
+                summary["domain"] = domain
         return summary
 
     def _merge_assistant_message_payload(

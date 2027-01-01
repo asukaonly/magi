@@ -36,10 +36,6 @@ def build_recall_feedback_prompt(context: RecallFeedbackContext | None) -> str:
         "previous_answer_under_correction": context.previous_answer_excerpt,
         "allowed_evidence_snapshot": evidence,
     }
-    if context.recalled_memory_summary:
-        correction_context_payload["allowed_coverage_summary"] = dict(
-            context.recalled_memory_summary
-        )
     correction_context = json.dumps(
         correction_context_payload,
         ensure_ascii=False,

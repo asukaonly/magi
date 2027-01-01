@@ -147,8 +147,8 @@ async def test_photo_structured_recall_requires_source_declared_alias(tmp_path) 
     assert result is not None
     assert result["coverage"]["kind"] == "exhaustive"
     assert result["coverage"]["can_claim_total"] is True
-    assert result["summary"]["session_count"] == 2
-    assert result["summary"]["photo_count"] == 5
+    assert result["coverage"]["total_count"] == 2
+    assert result["summary"]["metric_total"] == 5
     assert {item["event_id"] for item in result["items"]} == {"evt-photo-1", "evt-photo-2"}
 
 
@@ -201,8 +201,8 @@ async def test_photo_structured_recall_uses_query_location_without_seed(tmp_path
 
     assert result is not None
     assert result["coverage"]["can_claim_total"] is True
-    assert result["summary"]["session_count"] == 1
-    assert result["summary"]["photo_count"] == 3
+    assert result["coverage"]["total_count"] == 1
+    assert result["summary"]["metric_total"] == 3
     assert [item["event_id"] for item in result["items"]] == ["evt-photo-tokyo-1"]
 
 
@@ -242,4 +242,4 @@ async def test_service_attaches_photo_structured_recall(tmp_path) -> None:
 
     assert payload.trace["structured_recall"] == "photo"
     assert payload.structured_results[0]["coverage"]["can_claim_total"] is True
-    assert payload.structured_results[0]["summary"]["photo_count"] == 5
+    assert payload.structured_results[0]["summary"]["metric_total"] == 5
