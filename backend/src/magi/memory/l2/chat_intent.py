@@ -72,7 +72,7 @@ def reviewed_chat_instruction(
         return ChatInstruction("suggest", event.event_id, event.timestamp)
     if not isinstance(action, str) or action not in _DIRECTIVES:
         return None
-    if review.get("directive_ref") != claim.evidence_span.ref or "directive_quote" in review:
+    if review.get("directive_ref") != claim.evidence_span.ref:
         return None
     instruction = ChatInstruction(action, event.event_id, event.timestamp)
     if predicate == "DISALLOWED_FORM_OF_ADDRESS":

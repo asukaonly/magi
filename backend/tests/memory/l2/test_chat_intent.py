@@ -27,6 +27,7 @@ from memory.l2.test_llm_service import (
         ("chat", "set", "E2.S1", "stable", False, None),
         ("chat", "set", "E1.S2", "stable", False, None),
         ("chat", "set", "", "stable", False, None),
+        ("chat", "set", "叫我明日香？", "stable", False, None),
         ("chat", "erase", "E1.S1", "stable", False, None),
         ("document", "set", "E1.S1", "stable", False, None),
     ],
