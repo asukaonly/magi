@@ -42,8 +42,8 @@ class IntentDecider:
 
     async def decide(self, inp: IntentDeciderInput) -> IntentDecision:
         """Produce final intent decision: typed semantic intent + host-owned routing."""
-        query_anchor = time.time()
-        query_timezone = local_calendar_timezone_id()
+        query_anchor = time.time() if inp.reference_utc is None else inp.reference_utc
+        query_timezone = local_calendar_timezone_id() if inp.reference_utc is None else "UTC"
         rule_decision = self._rule_engine.evaluate(inp)
         llm_refinement: Optional[LLMRefinement] = None
         llm_latency_ms: Optional[float] = None

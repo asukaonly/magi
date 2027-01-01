@@ -42,6 +42,8 @@ class EvalMemoryHit:
     score: float | None
     content: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    speaker: str | None = None
+    timestamp: float | None = None
 
 
 @dataclass(slots=True)

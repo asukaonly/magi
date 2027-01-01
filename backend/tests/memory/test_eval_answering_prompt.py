@@ -57,7 +57,7 @@ async def test_synthesis_keeps_attributed_evidence_in_the_same_order_for_every_q
             "event_date": "2023-04-01",
         }
     )
-    hits = [{"turn_id": "t1", "session_id": "s1", "author_type": "user", "content": user_text}]
+    hits = [{"turn_id": "t1", "session_id": "s1", "speaker": "user", "content": user_text}]
     payload = build_answer_prompt_payload(
         hits=hits, evidence_bundles=bundles, timeline_summary=timeline
     )
@@ -70,7 +70,8 @@ async def test_synthesis_keeps_attributed_evidence_in_the_same_order_for_every_q
     )
     assert (
         payload.bundle_text
-        == f"[bundle 1] session=s1\n- role=user turn=t1: {user_text}\n- role=assistant turn=t2: {assistant_text}"
+        == f"[bundle 1] session=s1\n- role=user turn=t1 recorded=2023-04-01: {user_text}\n"
+        f"- role=assistant turn=t2 recorded=2023-04-02: {assistant_text}"
     )
     captured = []
 

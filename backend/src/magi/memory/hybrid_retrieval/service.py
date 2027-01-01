@@ -407,6 +407,7 @@ class HybridRetrievalService(
             query_mode_hint=request.query_mode,
             l1_limit=request.limit,
             purpose=intent_purpose(request),
+            reference_utc=request.reference_utc,
         )
 
     @staticmethod

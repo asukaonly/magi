@@ -49,8 +49,8 @@ class TestDedupFocusHints:
     def test_all_deduped_shows_focus_hint(self):
         payload = build_answer_prompt_payload(
             hits=[
-                {"session_id": "s1", "turn_id": "s1:turn-3", "author_type": "user", "content": "I use Spotify."},
-                {"session_id": "s1", "turn_id": "s1:turn-5", "author_type": "user", "content": "My Spotify playlist."},
+                {"session_id": "s1", "turn_id": "s1:turn-3", "speaker": "user", "content": "I use Spotify."},
+                {"session_id": "s1", "turn_id": "s1:turn-5", "speaker": "user", "content": "My Spotify playlist."},
             ],
             evidence_bundles=[
                 {
@@ -71,7 +71,7 @@ class TestDedupFocusHints:
         payload = build_answer_prompt_payload(
             hits=(
                 [
-                    {"session_id": "s1", "turn_id": "s1:turn-3", "author_type": "user", "content": "I like cats."},
+                    {"session_id": "s1", "turn_id": "s1:turn-3", "speaker": "user", "content": "I like cats."},
                     {"session_id": "s2", "turn_id": "s2:turn-1", "content": "I also like dogs."},
                 ]
                 if with_evidence
@@ -101,7 +101,7 @@ class TestDedupFocusHints:
             else "(no additional evidence)"
         )
         assert payload.bundle_text == (
-            "[bundle 1] session=s1\n- role=user turn=s1:turn-3: I like cats."
+            "[bundle 1] session=s1\n- role=user turn=s1:turn-3 recorded=1970-01-01: I like cats."
             if with_evidence
             else "(no grouped evidence bundles)"
         )
@@ -113,7 +113,8 @@ def test_matching_turn_ids_do_not_silence_other_speakers_sessions_or_the_full_so
     user = {"turn_id": "t", "author_type": "user", "content": "Did you say yes?"}
     reply = {"turn_id": "t", "author_type": "assistant", "content": full}
     payload = build_answer_prompt_payload(
-        hits=[dict(reply, session_id="a"), dict(user, session_id="b", content="I changed my mind.")],
+        hits=[dict(reply, session_id="a", speaker="assistant"),
+              dict(user, session_id="b", speaker="user", content="I changed my mind.")],
         evidence_bundles=[{"session_id": "a", "events": [
             user, reply, dict(user), {"content": "first unbound line"}, {"content": "second unbound line"},
         ]}],

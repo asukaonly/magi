@@ -63,6 +63,7 @@ async def test_service_replays_and_reads_real_namespace_scoped_memory(tmp_path):
             result = await service.query_memory(
                 EvalMemoryQuery(namespace=namespace, query="unique memory", mode="l1_only")
             )
+            assert [(hit.speaker, hit.timestamp) for hit in result.hits] == [("user", float(index + 1))]
             assert [(hit.session_id, hit.turn_id, hit.content) for hit in result.hits] == [
                 (f"s{index}", f"t{index}", f"unique memory for {namespace}")
             ]

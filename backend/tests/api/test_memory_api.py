@@ -410,7 +410,7 @@ class _FakeL1Store:
                 metadata_json={"activity_snapshot": {"source_app": "Chrome", "title": "hello"}},
                 embedding_status="ready",
                 embedding_profile_id="profile-a",
-            )
+            ).to_dict()
         ]
 
     async def clear(self):
@@ -1291,6 +1291,7 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
                     "session_id": "sess-1",
                     "turn_id": "turn-1",
                     "content": evidence,
+                    "author_type": "user", "timestamp": 1680722700.0,
                     "score": 0.9,
                 }
             ],
@@ -1348,6 +1349,7 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
     ]
     assert "An approved weekly reflection. [original events: evt-1]" in prompt
     assert "hidden metadata canary" not in prompt
+    assert "speaker=user recorded=2023-04-05" in prompt
     assert "Ungrounded reflection canary." not in prompt
     assert body["answer_trace"]["l3_reflection_count"] == 1
     assert body["answer"] == answer
@@ -1391,7 +1393,8 @@ def test_memory_eval_query_api_uses_evidence_bundles_for_answer_synthesis(monkey
                         "hit_event_ids": ["evt-issue"],
                         "hit_turn_ids": ["sess-car:turn-5"],
                         "neighbor_expansion_applied": True,
-                        "events": [
+                        "events": [{"content": "ineligible original"}],
+                        "answer_events": [
                             {
                                 "event_id": "evt-service",
                                 "turn_id": "sess-car:turn-1",
@@ -1477,7 +1480,8 @@ def test_memory_eval_query_api_uses_timeline_summary_for_answer_synthesis(monkey
                         "hit_event_ids": ["evt-issue"],
                         "hit_turn_ids": ["sess-car:turn-3"],
                         "neighbor_expansion_applied": True,
-                        "events": [
+                        "events": [{"content": "ineligible original"}],
+                        "answer_events": [
                             {
                                 "event_id": "evt-service",
                                 "turn_id": "sess-service:turn-1",
@@ -1503,7 +1507,7 @@ def test_memory_eval_query_api_uses_timeline_summary_for_answer_synthesis(monkey
                         "author_type": "user",
                         "summary": "First service completed for the new car.",
                         "supporting_event_ids": ["evt-service"],
-                        "reason_codes": ["temporal_anchor"],
+                        "reason_codes": ["user_message"],
                     },
                     {
                         "timestamp": 3.0,
@@ -1524,6 +1528,7 @@ def test_memory_eval_query_api_uses_timeline_summary_for_answer_synthesis(monkey
         async def chat(self, messages, max_tokens=None, temperature=0.7, **kwargs):
             _ = (max_tokens, temperature, kwargs)
             prompt = messages[-1]["content"]
+            assert "ineligible original" not in prompt
             assert "Timeline Summary" in prompt
             assert "First service completed for the new car." in prompt
             assert "GPS system stopped working correctly after the first service." in prompt
@@ -1594,6 +1599,8 @@ def test_memory_eval_query_api_supports_l1_only_fast_path(monkeypatch):
     body = response.json()
     assert body["hits"][0]["event_id"] == "evt-1"
     assert body["trace"]["intent_source"] == "eval_l1_only"
+    assert body["hits"][0]["speaker"] == "user"
+    assert body["hits"][0]["timestamp"] == 1.0
 
 
 @pytest.mark.parametrize(

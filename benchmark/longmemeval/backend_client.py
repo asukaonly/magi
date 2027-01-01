@@ -51,6 +51,8 @@ class BackendEvalService:
                 session_id=_normalize_optional_text(item.get("session_id")),
                 turn_id=_normalize_optional_text(item.get("turn_id")),
                 score=_normalize_optional_float(item.get("score")),
+                speaker=_normalize_optional_text(item.get("speaker")),
+                timestamp=_normalize_optional_float(item.get("timestamp")),
                 content=str(item.get("content") or ""),
                 metadata=dict(item.get("metadata") or {}),
             )

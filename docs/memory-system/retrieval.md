@@ -919,7 +919,14 @@ metadata. Resolve the event and its time from the attributed source in context.
 
 Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline for a recency question, fusion keeps the newest entries that fit and displays them in their original order.
 
-Evaluation uses one question-independent evidence format. Only identical rendered
+Replay timestamps provide a UTC reference clock for ordinary temporal planning.
+They never narrow the record set on their own. Evaluation uses the same model
+decision, literal time evidence and host calendar as a live query. With no
+decision, there is no inferred time filter. Diagnostic L1-only reads use lexical
+overlap with record time as a tie-breaker.
+
+Evaluation hits carry the original speaker and timestamp. Only governed neighbors
+enter answer bundles. Evaluation uses one question-independent evidence format. Only identical rendered
 copies from the same attributed record can replace a ranked hit. A shared turn
 ID, another speaker, or a shortened assistant excerpt cannot remove an original.
 Answering distinguishes the user's statements from assistant suggestions and

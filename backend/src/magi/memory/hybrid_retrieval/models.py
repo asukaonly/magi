@@ -55,6 +55,8 @@ class RetrievalQuery:
     for_finding_projection: bool = False
     # Host-only. Browsing may bypass provably redundant active-store expansions.
     interactive_search: bool = field(default=False, repr=False, compare=False)
+    # A supplied reference freezes the calendar in UTC without imposing a filter.
+    reference_utc: float | None = None
     # Host monotonic time. Never part of the query identity or a continuation.
     fallback_deadline: float | None = field(default=None, repr=False, compare=False)
 
@@ -142,6 +144,7 @@ class IntentDeciderInput:
     query_mode_hint: Optional[str] = None  # from RetrievalQuery.query_mode
     l1_limit: int = 10  # per-plan L1 event limit, forwarded from request
     purpose: IntentPurpose = "general"
+    reference_utc: float | None = None
 
     def __post_init__(self) -> None:
         if self.query_mode_hint is not None:

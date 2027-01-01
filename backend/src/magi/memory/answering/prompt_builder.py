@@ -5,11 +5,10 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from ..statements import attribution_label
-from ..recall_rendering import format_date as _shared_format_date
-from ..recall_rendering import format_time_range as _shared_format_time_range
 
 _ASSISTANT_MAX_SENTENCES = 60
 _ASSISTANT_HARD_MAX = 4000
@@ -20,7 +19,7 @@ _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 def _format_date(ts: float | None) -> str:
     if ts is None:
         return ""
-    return _shared_format_date(ts)
+    return datetime.fromtimestamp(ts, tz=timezone.utc).date().isoformat()
 
 
 def _truncate_assistant_content(
@@ -65,11 +64,11 @@ class AnswerPromptPayload:
 _SourceCopy = tuple[str, str, str, str, str]
 
 
-def _source_copy(row: dict[str, Any], session: str, content: str) -> _SourceCopy:
+def _source_copy(row: dict[str, Any], session: str, speaker: str, content: str) -> _SourceCopy:
     """Only identical rendered copies can stand in for each other."""
     return (
         session, str(row.get("turn_id") or ""), str(row.get("event_id") or ""),
-        attribution_label(row) or str(row.get("author_type") or ""), content,
+        speaker, content,
     )
 
 
@@ -99,13 +98,16 @@ def _format_hits(hits: list[dict[str, Any]], copies: dict[_SourceCopy, int]) -> 
         if not content:
             continue
         session_id = str(hit.get("session_id") or "").strip() or "unknown-session"
-        key = _source_copy(hit, session_id, content)
+        speaker = str(hit.get("speaker") or "")
+        key = _source_copy(hit, session_id, speaker, content)
         if key in copies:
             references[copies[key]] += 1
             continue
         turn_id = str(hit.get("turn_id") or "").strip() or "unknown-turn"
-        speaker = attribution_label(hit) or hit.get("author_type")
+        date = _format_date(hit.get("timestamp"))
         label = f" speaker={speaker}" if speaker else ""
+        if date:
+            label += f" recorded={date}"
         blocks.append(f"[{index}] session={session_id} turn={turn_id}{label}\n{content}")
     if blocks:
         return "\n\n".join(blocks)
@@ -127,7 +129,7 @@ def _format_timeline_summary(
         summary = str(item.get("summary") or "").strip()
         if not summary:
             continue
-        date_prefix = f"{_format_date(timestamp)} " if timestamp else ""
+        date_prefix = f"{_format_date(timestamp)} " if timestamp is not None else ""
         timeline_blocks.append(
             f"[{index}] {date_prefix}session={session_id} role={author_type} turn={turn_id}\n{summary}"
         )
@@ -141,7 +143,7 @@ def _format_evidence_bundles(
     copies: dict[_SourceCopy, int] = {}
     for bundle_index, bundle in enumerate(evidence_bundles or [], start=1):
         session_id = str(bundle.get("session_id") or "").strip() or "unknown-session"
-        events = list(bundle.get("events") or [])
+        events = bundle["events"]
         lines: list[str] = [f"[bundle {bundle_index}] session={session_id}"]
         for event in events:
             turn_id = str(event.get("turn_id") or "").strip() or "unknown-turn"
@@ -151,12 +153,15 @@ def _format_evidence_bundles(
                 continue
             if author_type == "assistant":
                 content = _truncate_assistant_content(content)
-            key = _source_copy(event, session_id, content)
+            speaker = attribution_label(event) or author_type
+            key = _source_copy(event, session_id, speaker, content)
             if key in copies:
                 continue
             if event.get("event_id") or event.get("turn_id"):
                 copies[key] = bundle_index
-            lines.append(f"- role={attribution_label(event) or author_type} turn={turn_id}: {content}")
+            date = _format_date(event.get("timestamp"))
+            recorded = f" recorded={date}" if date else ""
+            lines.append(f"- role={speaker} turn={turn_id}{recorded}: {content}")
         if len(lines) > 1:
             bundle_blocks.append("\n".join(lines))
     return "\n\n".join(bundle_blocks) or "(no grouped evidence bundles)", copies
@@ -171,7 +176,8 @@ def _format_episode_summaries(
         summary = str(ep.get("summary") or "").strip()
         if not summary:
             continue
-        time_range = _shared_format_time_range(ep.get("time_start"), ep.get("time_end"))
+        dates = (_format_date(ep.get("time_start")), _format_date(ep.get("time_end")))
+        time_range = " ~ ".join(dict.fromkeys(filter(None, dates)))
         header = f"[{label}]" if label else "[episode]"
         if time_range:
             header += f" ({time_range})"

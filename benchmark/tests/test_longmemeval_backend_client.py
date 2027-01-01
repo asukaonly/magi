@@ -89,7 +89,7 @@ def test_backend_client_restores_query_results_from_eval_endpoint() -> None:
                     "event_id": "evt-1",
                     "session_id": "sess-2",
                     "turn_id": "sess-2:turn-1",
-                    "score": 0.99,
+                    "score": 0.99, "speaker": "user", "timestamp": 117.0,
                     "content": "Actually sushi is my favorite.",
                     "metadata": {"source_dataset": "longmemeval"},
                 }
@@ -144,6 +144,7 @@ def test_backend_client_restores_query_results_from_eval_endpoint() -> None:
     assert result.answer_trace["answer_source"] == "llm"
     assert result.trace["intent_source"] == "rule"
     assert result.evidence_bundles[0]["session_id"] == "sess-2"
+    assert (result.hits[0].speaker, result.hits[0].timestamp) == ("user", 117.0)
     assert result.timeline_summary[0]["summary"] == "Actually sushi is my favorite."
 
 

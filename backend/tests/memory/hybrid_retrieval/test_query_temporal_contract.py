@@ -610,3 +610,26 @@ def test_explicit_caller_boundary_rejects_nonfinite_conflicting_or_reversed_valu
         RuleBasedIntentDecider().evaluate(
             IntentDeciderInput(query="最近7天的记录", raw_time_range=raw_range)
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expression", ["yesterday", "昨天"])
+async def test_replay_uses_the_same_temporal_judgment_with_the_question_clock(expression):
+    from magi.memory.eval_support.contracts import EvalMemoryQuery
+    from magi.memory.eval_support.reader import EvalMemoryReader
+
+    epoch = datetime(2023, 4, 5, 19, 25, tzinfo=ZoneInfo("UTC")).timestamp()
+    service = SimpleNamespace(query=AsyncMock(return_value=RetrievalPayload()))
+    await EvalMemoryReader(service).query_memory(EvalMemoryQuery(
+        namespace="benchmark/test/run/q", query=f"Records {expression}", query_timestamp=epoch,
+    ))
+    inp = HybridRetrievalService._build_intent_input(service.query.await_args.args[0])
+    assert inp.raw_time_range is None
+    decider, _ = _decider({
+        "query_temporal": _calendar(expression, {"kind": "relative_period", "unit": "day", "offset": -1}),
+    })
+    interval = (await decider.decide(inp)).time_range
+    midnight = datetime(2023, 4, 5, tzinfo=ZoneInfo("UTC")).timestamp()
+    assert interval == TimeRange(start=midnight - 86400, end=math.nextafter(midnight, -math.inf))
+    abstain, _ = _decider({"query_temporal": {"kind": "none"}})
+    assert (await abstain.decide(inp)).time_range is None
