@@ -31,7 +31,7 @@ async def test_public_eval_query_keeps_the_ranked_answer_in_an_8k_window(
         await historical_memory.l1.store(
             projected_event(
                 event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=content,
-                user_id='journey-user', session_id=session, turn_id=f'turn-{index}',
+                user_id='benchmark/test/run/journey-user', session_id=session, turn_id=f'turn-{index}',
                 event_id=f'journey-{index}', timestamp=1701000000 + index,
             )
         )
@@ -67,7 +67,7 @@ async def test_public_eval_query_keeps_the_ranked_answer_in_an_8k_window(
             "/api/memory/eval/query",
             json={
                 "query": question,
-                "namespace": "journey-user",
+                "namespace": "benchmark/test/run/journey-user",
                 "mode": "exact_fact",
                 "top_k": 20,
                 "answer_with_llm": True,
@@ -124,7 +124,7 @@ async def test_public_eval_exposes_unrepresentable_anchor_for_queries_and_refuse
     app.include_router(
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
     )
-    params = {"query": "Which?", "namespace": "isolated-test", "mode": "exact_fact"}
+    params = {"query": "Which?", "namespace": "benchmark/test/run/isolated-test", "mode": "exact_fact"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:

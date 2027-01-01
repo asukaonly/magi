@@ -3,7 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
+
+
+class InvalidEvalInput(ValueError):
+    """The request cannot be evaluated in its declared scope or time frame."""
+
+
+def require_eval_timestamp(value: float) -> float:
+    """Require a representable clock before planning or persisting a replay."""
+    try:
+        datetime.fromtimestamp(value, timezone.utc)
+    except (OSError, OverflowError, ValueError) as exc:
+        raise InvalidEvalInput("Expected a valid UTC timestamp") from exc
+    return value
 
 
 @dataclass(slots=True)

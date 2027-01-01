@@ -919,6 +919,11 @@ metadata. Resolve the event and its time from the attributed source in context.
 
 Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline for a recency question, fusion keeps the newest entries that fit and displays them in their original order.
 
+Evaluation reads and cleanup use the same canonical benchmark namespace as
+[replay writes](ingestion.md). Diagnostic reads skip planning but apply the
+recipient's privacy policy before limiting results. A regular user identifier
+cannot select records through a benchmark endpoint.
+
 Replay timestamps provide a UTC reference clock for ordinary temporal planning.
 They never narrow the record set on their own. Evaluation uses the same model
 decision, literal time evidence and host calendar as a live query. With no

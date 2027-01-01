@@ -12,9 +12,9 @@ from magi.config.models import LLMScenario, ThinkingDepth
 from magi.llm import LLMProviderBridge
 from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW, MemoryPromptTooLarge
 from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
-from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord
+from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord, InvalidEvalInput
 from magi.memory.eval_support.reader import EvalMemoryReader
-from magi.memory.eval_support.writer import EvalMemoryWriter, InvalidReplay
+from magi.memory.eval_support.writer import EvalMemoryWriter
 from magi.memory.privacy_filter import is_local_llm_endpoint
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
@@ -43,7 +43,7 @@ async def replay_eval_records(body: EvalReplayRequest):
     records = [EvalMemoryWriteRecord(**record.model_dump()) for record in body.records]
     try:
         results = await writer.write_records(namespace=body.namespace, records=records)
-    except InvalidReplay as exc:
+    except InvalidEvalInput as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     return {
         "namespace": body.namespace,

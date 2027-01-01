@@ -767,8 +767,8 @@ class TestServiceLayerRouting:
         from magi.memory.eval_support.reader import EvalMemoryReader
 
         l1 = _make_l1_store([
-            _summary_original("allowed", "user1"),
-            _summary_original("device", "user1", metadata_json={"exclude_from_llm": True}),
+            _summary_original("allowed", "benchmark/test/run/q"),
+            _summary_original("device", "benchmark/test/run/q", metadata_json={"exclude_from_llm": True}),
             _summary_original("foreign", "someone-else"),
         ])
         l3 = _make_l3_store(tmp_path, [
@@ -784,7 +784,7 @@ class TestServiceLayerRouting:
         )
         reader = EvalMemoryReader(service)
         result = await reader.query_memory(
-            EvalMemoryQuery(namespace="user1", query="summary", mode="summary"), is_local_llm=local,
+            EvalMemoryQuery(namespace="benchmark/test/run/q", query="summary", mode="summary"), is_local_llm=local,
         )
         assert {reflection.summary for reflection in result.l3_reflections} == expected
 

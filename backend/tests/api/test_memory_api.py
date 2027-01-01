@@ -1109,6 +1109,7 @@ def replay_client(monkeypatch):
     {"namespace": "benchmark/test/run/b"},
     {"role": "system"},
     {"timestamp": "NaN"},
+    {"timestamp": -1e25},
     {"session_id": " "},
 ])
 def test_replay_validates_every_record_before_admission(replay_client, invalid):
@@ -1213,6 +1214,25 @@ async def test_eval_replay_persists_namespace_role_and_content(monkeypatch, tmp_
                 assert {row["source"] for row in rows} == {"chat"}
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.parametrize("body", [
+    {"namespace": "local_user"},
+    {"namespace": "", "mode": "l1_only"},
+    {"namespace": "benchmark/missing/component"},
+    {"namespace": "benchmark/test/run/q ", "mode": "l1_only"},
+    {"query_timestamp": "NaN"},
+    {"query_timestamp": 1e25},
+])
+def test_eval_scope_and_clock_are_validated_before_access(replay_client, monkeypatch, body):
+    client, _ = replay_client
+    resolve = Mock(return_value=None)
+    monkeypatch.setattr("magi.api.routers.memory.dependencies._resolve_hybrid_retrieval_service", resolve)
+    response = client.post("/api/memory/eval/query", json={
+        "namespace": "benchmark/test/run/q", "query": "example", "answer_with_llm": True, **body,
+    })
+    assert response.status_code == 422
+    resolve.assert_not_called()
 
 
 def test_memory_eval_query_api_returns_normalized_hits(monkeypatch):
@@ -1326,7 +1346,7 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
     response = TestClient(app).post(
         "/api/memory/eval/query",
         json={
-            "namespace": "benchmark/case-1",
+            "namespace": "benchmark/test/run/case-1",
             "query": question,
             "top_k": 7,
             "mode": mode,
@@ -1336,7 +1356,7 @@ def test_eval_answer_boundary_respects_scope_prompt_visibility_and_log_policy(
     )
     assert response.status_code == 200
     request = retrieve.await_args.args[0]
-    assert request.user_id == "benchmark/case-1"
+    assert request.user_id == "benchmark/test/run/case-1"
     assert request.query == question
     assert request.query_mode == query_mode
     assert request.limit == 7

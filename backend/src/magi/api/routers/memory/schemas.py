@@ -8,6 +8,8 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from magi.memory.eval_support.contracts import require_eval_timestamp
+from magi.memory.eval_support.namespace import require_eval_namespace
 from magi.memory.hybrid_retrieval.mode_registry import VALID_MODES, require_query_mode
 
 
@@ -40,10 +42,14 @@ class ProcedureResponse(BaseModel):
     circuit_breaker_state: str
 
 
+EvalNamespace = Annotated[str, AfterValidator(require_eval_namespace)]
+EvalTimestamp = Annotated[float, AfterValidator(require_eval_timestamp)]
+
+
 class EvalReplayRecordBody(BaseModel):
-    namespace: str = Field(..., description="Benchmark namespace")
+    namespace: EvalNamespace = Field(..., description="Benchmark namespace")
     session_id: str = Field(..., description="Replay session id")
-    timestamp: float = Field(..., description="Replay timestamp")
+    timestamp: EvalTimestamp = Field(..., description="Replay timestamp")
     role: str = Field(..., description="Replay speaker role")
     content: str = Field(..., description="Replay text content")
     turn_id: Optional[str] = Field(default=None, description="Optional replay turn id")
@@ -51,14 +57,14 @@ class EvalReplayRecordBody(BaseModel):
 
 
 class EvalReplayRequest(BaseModel):
-    namespace: str = Field(..., description="Benchmark namespace")
+    namespace: EvalNamespace = Field(..., description="Benchmark namespace")
     records: List[EvalReplayRecordBody] = Field(default_factory=list, description="Replay records")
 
 
 class EvalQueryRequest(BaseModel):
-    namespace: str = Field(..., description="Benchmark namespace")
+    namespace: EvalNamespace = Field(..., description="Benchmark namespace")
     query: str = Field(..., description="Benchmark memory query")
-    query_timestamp: Optional[float] = Field(default=None, description="Optional query timestamp")
+    query_timestamp: EvalTimestamp | None = Field(default=None, description="Optional query timestamp")
     top_k: int = Field(default=10, ge=1, le=200, description="Top-k retrieval limit")
     mode: RetrievalMode | Literal["auto", "l1_only"] = Field(
         default="auto", description="Retrieval mode hint, including l1_only for debug-only L1 reads"
@@ -84,8 +90,8 @@ class EvalJudgeAnswerRequest(BaseModel):
 
 
 class EvalFinalizeReplayRequest(BaseModel):
-    summary_as_of: float | None = Field(
-        default=None, allow_inf_nan=False,
+    summary_as_of: EvalTimestamp | None = Field(
+        default=None,
         description="End of the summary windows in Unix seconds for a historical replay.",
     )
     period_types: List[str] = Field(

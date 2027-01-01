@@ -168,3 +168,27 @@ async def test_chinese_l1_only_rank_prioritizes_lexical_match_before_date():
     ))
     hit, = result.hits
     assert (hit.event_id, hit.speaker, hit.timestamp) == ("original", "user", 10)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["l1_only", "auto"])
+async def test_reader_never_uses_an_application_owner(mode):
+    reader = EvalMemoryReader(None)
+    with pytest.raises(ValueError, match="namespace"):
+        await reader.query_memory(EvalMemoryQuery(namespace="local_user", query="who", mode=mode))
+
+
+@pytest.mark.asyncio
+async def test_diagnostic_read_applies_provider_policy_before_ranking():
+    store = MagicMock()
+    store.query_events = AsyncMock(return_value=[
+        {"event_id": "device", "content": "station", "timestamp": 2, "metadata_json": {"exclude_from_llm": True}},
+        {"event_id": "shareable", "content": "station", "timestamp": 1},
+    ])
+    reader = EvalMemoryReader(None, l1_store=store)
+    query = EvalMemoryQuery(namespace="benchmark/test/run/q", query="station", mode="l1_only", top_k=1)
+    private = await reader.query_memory(query, is_local_llm=True)
+    cloud = await reader.query_memory(query, is_local_llm=False)
+    assert private.retrieved_event_ids == ["device"]
+    assert cloud.retrieved_event_ids == ["shareable"]
+    assert cloud.trace["egress_privacy"]["excluded_local_only_count"] == 1

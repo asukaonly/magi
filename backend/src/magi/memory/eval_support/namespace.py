@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Awaitable, Callable
 
+from .contracts import InvalidEvalInput
+
 Cleaner = Callable[[str], Awaitable[int]]
 
 
@@ -27,12 +29,14 @@ def build_eval_namespace(*, benchmark_name: str, run_id: str, question_id: str) 
     )
 
 
-def is_eval_namespace(namespace: str) -> bool:
+def require_eval_namespace(namespace: str) -> str:
     """Accept exactly the namespace format issued for benchmark replay."""
     parts = namespace.split("/")
-    return len(parts) == 4 and namespace == build_eval_namespace(
+    if len(parts) != 4 or namespace != build_eval_namespace(
         benchmark_name=parts[1], run_id=parts[2], question_id=parts[3],
-    )
+    ):
+        raise InvalidEvalInput("Expected a benchmark question namespace")
+    return namespace
 
 
 class EvalNamespaceManager:
@@ -52,19 +56,14 @@ class EvalNamespaceManager:
         return namespace
 
     def register_namespace(self, namespace: str) -> str:
-        normalized = str(namespace).strip()
-        if not normalized:
-            raise ValueError("namespace must not be empty")
-        self._namespaces.add(normalized)
-        return normalized
+        self._namespaces.add(require_eval_namespace(namespace))
+        return namespace
 
     def is_registered(self, namespace: str) -> bool:
-        return str(namespace).strip() in self._namespaces
+        return namespace in self._namespaces
 
     async def reset_namespace(self, namespace: str) -> int:
-        normalized = str(namespace).strip()
-        removed = 0
-        if self._cleaner is not None:
-            removed = int(await self._cleaner(normalized))
-        self._namespaces.discard(normalized)
+        require_eval_namespace(namespace)
+        removed = await self._cleaner(namespace) if self._cleaner else 0
+        self._namespaces.discard(namespace)
         return removed

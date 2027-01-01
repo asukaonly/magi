@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from ...events.domain_payloads import TaskContext
 from ...events.events import Event, EventTypes
 from ..event_contracts import MemoryEvent, project_memory_event
 from ..reply_feedback import chat_feedback_metadata
-from .contracts import EvalMemoryWriteRecord
-from .namespace import is_eval_namespace
+from .contracts import EvalMemoryWriteRecord, InvalidEvalInput, require_eval_timestamp
+from .namespace import require_eval_namespace
 
 
 EVAL_EXTERNAL_OBSERVATION_EVENT_TYPE = "BenchmarkExternalObservation"
-
-
-class InvalidReplay(ValueError):
-    """A replay must be well formed and belong to a single benchmark question."""
 
 
 class EvalMemoryWriter:
@@ -30,8 +25,7 @@ class EvalMemoryWriter:
         self, *, namespace: str, records: list[EvalMemoryWriteRecord],
     ) -> list[dict[str, Any]]:
         """Admit every record before the first write, then persist in observation order."""
-        if not is_eval_namespace(namespace):
-            raise InvalidReplay("Expected a benchmark question namespace")
+        require_eval_namespace(namespace)
         events = [self._project(namespace, record) for record in records]
         return [
             await self._memory.ingest_event(event)
@@ -40,14 +34,14 @@ class EvalMemoryWriter:
 
     def _project(self, namespace: str, record: EvalMemoryWriteRecord) -> MemoryEvent:
         if record.namespace != namespace:
-            raise InvalidReplay("Replay record belongs to a different namespace")
-        if not record.session_id.strip() or not math.isfinite(record.timestamp):
-            raise InvalidReplay("Replay requires a session and a finite timestamp")
+            raise InvalidEvalInput("Replay record belongs to a different namespace")
+        if not record.session_id.strip():
+            raise InvalidEvalInput("Replay requires a session")
         event_type, author_type = self._resolve_role_mapping(record.role)
         occurrence = Event(
             type=event_type,
             data=record,
-            timestamp=record.timestamp,
+            timestamp=require_eval_timestamp(record.timestamp),
             source="benchmark.eval_support" if author_type == "external" else "chat",
             correlation_id=record.turn_id or f"{record.session_id}:{record.timestamp}",
         )
@@ -69,4 +63,4 @@ class EvalMemoryWriter:
             return EventTypes.AI_RESPONSE, "assistant"
         if normalized == "external":
             return EVAL_EXTERNAL_OBSERVATION_EVENT_TYPE, "external"
-        raise InvalidReplay("Unsupported benchmark replay role")
+        raise InvalidEvalInput("Unsupported benchmark replay role")
