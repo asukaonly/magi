@@ -172,7 +172,10 @@ pronouns and vague placeholders such as “那个”, “他”, generic “app�
 unless they resolve to a concrete named entity or asset. A reference
 belongs to the claim that uses it. The model supplies the claim's typed
 subject and object and, when necessary, its bounded antecedent IDs.
-There is no separate pronoun table or global most-recent entity guess.
+Catalog admission checks the grounded referent kind and specificity.
+Graph shape validation accepts only the predicate and object type. It never
+interprets an endpoint label or internal ID as prose. A named work and an
+unresolved pronoun can have identical spelling.
 
 Preference evidence must support the user's own stance on the specific object.
 The existing Phase 1 self-report review independently checks `LIKES`, `DISLIKES`

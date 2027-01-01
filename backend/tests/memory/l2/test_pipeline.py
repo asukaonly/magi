@@ -3678,13 +3678,14 @@ class TestEntityTypeFiltering:
                 {"referent_kind": "unknown", "surface": "那个", "normalized_name": "that one", "entity_type": "other", "confidence": 0.95},
                 {"referent_kind": "unknown", "surface": "app", "normalized_name": "app", "entity_type": "software", "confidence": 0.95},
                 {"referent_kind": "entity", "surface": "新专", "normalized_name": "新专", "entity_type": "media", "specificity": "underspecified", "confidence": 0.95},
+                {"referent_kind": "entity", "surface": "It", "entity_type": "media", "specificity": "concrete", "confidence": 0.95},
                 {"referent_kind": "entity", "surface": "GitHub", "normalized_name": "GitHub", "entity_type": "software", "confidence": 0.95},
             ],
             "fact_claims": [],
         })
         event = _make_memory_event(
             event_id="evt-vague-entity",
-            content="他和那个 app 是 GitHub 吗",
+            content="他和那个 app 是 GitHub 吗？看了新专，也看了电影《It》。",
         )
 
         resolved = await pipeline.entities.resolve_phase1_entities(
@@ -3695,9 +3696,9 @@ class TestEntityTypeFiltering:
             allowed_entity_types=frozenset({"person", "other", "software", "media"}),
         )
 
-        assert [mention.normalized_surface for mention in resolved] == ["GitHub"]
+        assert {mention.normalized_surface for mention in resolved} == {"GitHub", "It"}
         entities = await pipeline.state.entity_catalog.list_entities(limit=20)
-        assert {entity["canonical_name"] for entity in entities} == {"GitHub"}
+        assert {entity["canonical_name"] for entity in entities} == {"GitHub", "It"}
 
     def test_phase1_projection_rejects_low_value_open_predicate_but_keeps_stable_custom_predicate(self):
         from magi.memory.l2.models import L2Phase1FactClaim, L2Phase1Result

@@ -11,9 +11,7 @@ from ...extraction_profiles import ExtractionProfile
 from ...models import L2Phase1FactClaim, L2Phase1Result
 from ...ontology import (
     PREDICATE_REGISTRY,
-    is_low_value_open_predicate,
-    is_valid_open_predicate,
-    validate_graph_candidate,
+    validate_graph_shape,
 )
 from ...semantic_routing import ProjectionTarget, SemanticRouteDecision
 from ..claim_evidence import ClaimGraphSource
@@ -145,11 +143,7 @@ class ClaimGraphProjector:
         if object_type not in profile.allowed_entity_types:
             return False
         allowed_predicates = profile.allowed_predicates
-        if predicate not in allowed_predicates and not (
-            allowed_predicates >= PREDICATE_REGISTRY and is_valid_open_predicate(predicate)
-        ):
+        if predicate not in allowed_predicates and not allowed_predicates >= PREDICATE_REGISTRY:
             return False
-        if is_low_value_open_predicate(predicate):
-            return False
-        is_valid, _ = validate_graph_candidate({"predicate": predicate, "object_type": object_type})
+        is_valid, _ = validate_graph_shape(predicate=predicate, object_type=object_type)
         return is_valid

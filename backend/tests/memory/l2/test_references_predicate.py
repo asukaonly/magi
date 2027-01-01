@@ -10,7 +10,7 @@ expansion does not pull in unrelated predicates.
 from magi.memory.l2.ontology import (
     is_low_value_open_predicate,
     predicates_for_family,
-    validate_graph_candidate,
+    validate_graph_shape,
 )
 from magi.memory.l2.predicate_catalog import (
     expand_predicates_via_catalog,
@@ -23,32 +23,16 @@ from magi.memory.l2.predicate_catalog import (
 def test_reference_predicate_is_distinct_from_dialogue_reference():
     for predicate, accepted in [("REFERENCES", True), ("REFERENCED", False)]:
         assert is_low_value_open_predicate(predicate) is not accepted
-        valid, reason = validate_graph_candidate(
-            {
-                "predicate": predicate,
-                "object_type": "concept",
-                "object_ref": "concept:event-sourcing",
-            }
-        )
+        valid, reason = validate_graph_shape(predicate=predicate, object_type="concept")
         assert valid is accepted
         if not accepted:
             assert reason == "low_value_predicate"
 
 
 def test_references_validates_for_registry_object_types():
-    # A note -> concept reference (an Obsidian wikilink target) must pass.
-    ok, reason = validate_graph_candidate(
-        {
-            "predicate": "REFERENCES",
-            "object_type": "concept",
-            "object_ref": "concept:event-sourcing",
-        }
-    )
+    ok, reason = validate_graph_shape(predicate="REFERENCES", object_type="concept")
     assert ok, reason
-    # Permissive across registry entity types (a note can reference a person, topic, ...).
-    ok_person, _ = validate_graph_candidate(
-        {"predicate": "REFERENCES", "object_type": "person", "object_ref": "person:alex"}
-    )
+    ok_person, _ = validate_graph_shape(predicate="REFERENCES", object_type="person")
     assert ok_person
 
 

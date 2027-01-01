@@ -11,7 +11,7 @@ from magi.memory.l2.ontology import (
     normalize_entity_type,
     predicates_for_family,
     validate_assertion_candidate,
-    validate_graph_candidate,
+    validate_graph_shape,
 )
 from magi.memory.l2.ontology_aliases import canonicalize_predicate
 
@@ -36,47 +36,30 @@ def test_entity_type_normalization_and_unknown_admission(value, normalized, vali
 
 
 @pytest.mark.parametrize(
-    "predicate,object_type,reference,reason",
+    "predicate,object_type,reason",
     [
-        ("DISLIKES", "food", "tea", None),
-        ("DISLIKES", "health_metric", "weight", None),
-        ("HAS_METRIC", "health_metric", "weight", None),
-        ("HAS_METRIC", "food", "tea", "invalid_object_type"),
-        ("LIVES_IN", "place", "Kyoto", None),
-        ("LIVES_IN", "organization", "OpenAI", "invalid_object_type"),
-        ("VISITED", "virtual_object", "website", None),
-        ("ON_PLATFORM", "food", "tea", "invalid_object_type"),
-        ("adores food", "food", "tea", "invalid_predicate"),
-        ("ALLERGIC_TO", "food", "tea", None),
-        ("learning", "software", "Python", None),
-        ("ASKED_ABOUT", "software", "GitHub", "low_value_predicate"),
-        ("mentioned", "software", "GitHub", "low_value_predicate"),
-        ("MAINTAINS", "software", "GitHub", None),
-        ("MAINTAINS", "software", "那个", "vague_entity_reference"),
-        ("KNOWS", "person", "person:他", "vague_entity_reference"),
-        ("MAINTAINS", "software", "software:app", "vague_entity_reference"),
-        ("KNOWS", "person", "person:德克萨斯", None),
-        ("PREFERENCE_PROFILE", "concept", "子涵", "reserved_assertion_predicate"),
-        ("PREFERRED_FORM_OF_ADDRESS", "concept", "子涵", "profile_signal_predicate"),
-        ("LIKES", "concept", "preference.address.preferred", "reserved_assertion_identifier"),
-        (
-            "LIKES",
-            "concept",
-            "concept:preference-address-preferred",
-            "reserved_assertion_identifier",
-        ),
-        ("LIKES", "concept", "stress.level.current", "reserved_assertion_identifier"),
-        ("LIKES", "concept", "preference_profile", "reserved_assertion_identifier"),
-        ("LIKES", "concept", "concept:mood-board", None),
-        ("LIKES", "concept", "concept:mood-board-blue", None),
+        ("DISLIKES", "food", None),
+        ("DISLIKES", "health_metric", None),
+        ("HAS_METRIC", "health_metric", None),
+        ("HAS_METRIC", "food", "invalid_object_type"),
+        ("LIVES_IN", "place", None),
+        ("LIVES_IN", "organization", "invalid_object_type"),
+        ("VISITED", "virtual_object", None),
+        ("ON_PLATFORM", "food", "invalid_object_type"),
+        ("adores food", "food", "invalid_predicate"),
+        ("ALLERGIC_TO", "food", None),
+        ("learning", "software", None),
+        ("ASKED_ABOUT", "software", "low_value_predicate"),
+        ("mentioned", "software", "low_value_predicate"),
+        ("MAINTAINS", "software", None),
+        ("KNOWS", "person", None),
+        ("PREFERENCE_PROFILE", "concept", "reserved_assertion_predicate"),
+        ("PREFERRED_FORM_OF_ADDRESS", "concept", "profile_signal_predicate"),
+        ("LIKES", "concept", None),
     ],
 )
-def test_graph_admission_enforces_predicate_type_and_reference_boundaries(
-    predicate, object_type, reference, reason
-):
-    assert validate_graph_candidate(
-        {"predicate": predicate, "object_type": object_type, "object_ref": reference}
-    ) == (reason is None, reason)
+def test_graph_shape_enforces_predicate_and_type_boundaries(predicate, object_type, reason):
+    assert validate_graph_shape(predicate=predicate, object_type=object_type) == (reason is None, reason)
 
 
 @pytest.mark.parametrize(

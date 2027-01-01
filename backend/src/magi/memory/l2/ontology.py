@@ -10,15 +10,6 @@ from .assertion_family_policy import ASSERTION_FAMILY_ALLOWLIST
 
 from .entity_types import ENTITY_TYPE_ALIASES, ENTITY_TYPE_REGISTRY
 
-_ASSERTION_FAMILY_ROOTS: frozenset[str] = frozenset(
-    family.split("_", 1)[0] for family in ASSERTION_FAMILY_ALLOWLIST
-)
-_PROFILE_ASSERTION_FAMILY_ROOTS: frozenset[str] = frozenset(
-    family.split("_", 1)[0]
-    for family in ASSERTION_FAMILY_ALLOWLIST
-    if family.endswith("_profile")
-)
-
 PREDICATE_REGISTRY: frozenset[str] = frozenset(
     {
         "LIKES",
@@ -98,52 +89,6 @@ LOW_VALUE_OPEN_PREDICATES: frozenset[str] = frozenset(
     }
 )
 
-VAGUE_ENTITY_REFERENCES: frozenset[str] = frozenset(
-    {
-        "他",
-        "她",
-        "它",
-        "他们",
-        "她们",
-        "它们",
-        "这个",
-        "那个",
-        "这",
-        "那",
-        "这里",
-        "那里",
-        "这个东西",
-        "那个东西",
-        "这个文件",
-        "那个文件",
-        "这个文档",
-        "那个文档",
-        "图片",
-        "图",
-        "截图",
-        "文件",
-        "文档",
-        "app",
-        "application",
-        "pdf",
-        "file",
-        "document",
-        "image",
-        "photo",
-        "screenshot",
-        "it",
-        "he",
-        "she",
-        "they",
-        "this",
-        "that",
-        "this one",
-        "that one",
-        "the one",
-        "one",
-    }
-)
-
 _UPPER_SNAKE_CASE_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$")
 
 
@@ -159,25 +104,6 @@ def is_low_value_open_predicate(predicate: str | None) -> bool:
     return predicate.strip().upper() in LOW_VALUE_OPEN_PREDICATES
 
 
-def is_vague_entity_reference(value: Any) -> bool:
-    """Return whether *value* is a pronoun or generic placeholder, not a stable entity name."""
-    text = str(value or "").strip()
-    if not text:
-        return False
-    candidate = _strip_entity_prefix_for_schema_check(text).strip()
-    normalized = re.sub(r"\s+", " ", candidate.casefold()).strip(
-        " '\"“”‘’「」『』（）()[]{}<>《》：:，,。.!！?？"
-    )
-    if normalized in VAGUE_ENTITY_REFERENCES:
-        return True
-    return bool(
-        re.fullmatch(
-            r"(?:this|that|the)\s+(?:one|file|document|image|photo|screenshot|app|application|pdf)",
-            normalized,
-        )
-    )
-
-
 def is_reserved_assertion_graph_predicate(predicate: str | None) -> bool:
     """Return whether *predicate* is an assertion-family name, not a graph relation."""
     if predicate is None:
@@ -190,44 +116,6 @@ def is_profile_signal_predicate(predicate: str | None) -> bool:
     if predicate is None:
         return False
     return predicate.strip().upper() in PROFILE_SIGNAL_PREDICATES
-
-
-def is_reserved_assertion_graph_identifier(value: Any) -> bool:
-    """Return whether *value* looks like an internal assertion schema identifier.
-
-    Graph edges should point at user-world entities, not trait-family names or
-    trait keys such as ``preference.address.preferred``. This guard is based on
-    assertion-family namespaces instead of a list of individual leaked keys.
-    """
-
-    text = str(value or "").strip()
-    if not text:
-        return False
-    candidate = _strip_entity_prefix_for_schema_check(text)
-    first_path_segment = re.split(r"[^a-z0-9]+", candidate.casefold(), maxsplit=1)[0]
-    if "." in candidate and first_path_segment in _ASSERTION_FAMILY_ROOTS:
-        return True
-    normalized = re.sub(r"[^a-z0-9]+", "_", candidate.casefold()).strip("_")
-    if not normalized:
-        return False
-    if normalized in ASSERTION_FAMILY_ALLOWLIST:
-        return True
-    tokens = [token for token in normalized.split("_") if token]
-    if len(tokens) < 2:
-        return False
-    if "_".join(tokens[:2]) in ASSERTION_FAMILY_ALLOWLIST:
-        return True
-    return len(tokens) >= 3 and tokens[0] in _PROFILE_ASSERTION_FAMILY_ROOTS
-
-
-def _strip_entity_prefix_for_schema_check(value: str) -> str:
-    prefix, separator, suffix = value.partition(":")
-    if not separator:
-        return value
-    normalized_prefix = normalize_entity_type(prefix)
-    if normalized_prefix in ENTITY_TYPE_REGISTRY or prefix.strip().casefold() == "user":
-        return suffix
-    return value
 
 
 _PREDICATE_SYNONYM_GROUPS: dict[str, str] = {
@@ -368,30 +256,24 @@ def is_predicate_compatible(predicate: str, object_type: str) -> bool:
     return canonical_object_type in ENTITY_TYPE_REGISTRY
 
 
-def validate_graph_candidate(candidate: dict[str, Any]) -> tuple[bool, str | None]:
-    """Validate one graph candidate against the ontology registry.
+def validate_graph_shape(*, predicate: str, object_type: str) -> tuple[bool, str | None]:
+    """Validate the relation and endpoint type after separate evidence binding.
 
     Core predicates are validated against the strict compatibility matrix.
     Non-core predicates are accepted if they match UPPER_SNAKE_CASE format;
     callers should apply the confidence penalty themselves.
     """
 
-    predicate = str(candidate.get("predicate", "")).strip().upper()
+    predicate = predicate.strip().upper()
     if is_profile_signal_predicate(predicate):
         return False, "profile_signal_predicate"
     if is_reserved_assertion_graph_predicate(predicate):
         return False, "reserved_assertion_predicate"
     if is_low_value_open_predicate(predicate):
         return False, "low_value_predicate"
-    for key in ("object_ref", "object_id"):
-        if is_reserved_assertion_graph_identifier(candidate.get(key)):
-            return False, "reserved_assertion_identifier"
-        if is_vague_entity_reference(candidate.get(key)):
-            return False, "vague_entity_reference"
     is_core = predicate in PREDICATE_REGISTRY
     if not is_core and not is_valid_open_predicate(predicate):
         return False, "invalid_predicate"
-    object_type = coerce_unknown_entity_type(candidate.get("object_type"))
     if is_core and not is_predicate_compatible(predicate, object_type):
         return False, "invalid_object_type"
     return True, None
@@ -418,7 +300,6 @@ __all__ = [
     "coerce_unknown_entity_type",
     "expand_predicate_group",
     "get_predicate_synonym_group",
-    "is_reserved_assertion_graph_identifier",
     "is_reserved_assertion_graph_predicate",
     "is_profile_signal_predicate",
     "is_predicate_compatible",
@@ -428,5 +309,5 @@ __all__ = [
     "normalize_entity_type",
     "predicates_for_family",
     "validate_assertion_candidate",
-    "validate_graph_candidate",
+    "validate_graph_shape",
 ]

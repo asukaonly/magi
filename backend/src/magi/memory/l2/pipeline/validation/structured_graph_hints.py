@@ -13,7 +13,7 @@ from ....evidence import EvidenceClassification
 from ...entities.identity import entity_hint_id, normalized_entity_name, resolve_subject_ref, user_entity_id
 from ...extraction_profiles import ExtractionProfile
 from ...models import L2BatchEvent, StructuredGraphHint
-from ...ontology import validate_graph_candidate
+from ...ontology import validate_graph_shape
 from .passive_hint_guard import is_admissible_passive_structured_hint, is_passive_external_activity
 from .structured_hint_common import (
     _STRUCTURED_GRAPH_HINT_DIRECT_FACT_KINDS,
@@ -219,7 +219,7 @@ def structured_graph_hint_shape(
         return None
     if profile is not None and predicate not in profile.effective_structured_allowed_predicates:
         return None
-    is_valid, _ = validate_graph_candidate({"predicate": predicate, "object_type": object_type})
+    is_valid, _ = validate_graph_shape(predicate=predicate, object_type=object_type)
     if not is_valid:
         return None
     return _StructuredGraphHintShape(
