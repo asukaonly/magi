@@ -13,7 +13,7 @@ from _shared.capability_tools import invoke_tool
 from magi.core.sqlite import sqlite_connection_async
 from magi.events.events import EventTypes
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
-from magi.memory.hybrid_retrieval.models import L2Conditions, RetrievalPayload, RetrievalQuery
+from magi.memory.hybrid_retrieval.models import L2Conditions, L2SemanticFrame, RetrievalPayload, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
 from magi.memory.tool_context_historical import compact_historical_recall
 from memory.l2.test_claim_text_pipeline import _open_store, _response
@@ -42,7 +42,7 @@ async def _say_literal(store, adapter, event_id, target, *, negative=False):
 
 async def _recall(store, query):
     result = await L2Handler(store.l2, entity_catalog=store.l2_entity_catalog).execute(
-        L2Conditions(content_query=query, subject_hint="self", predicate_family="preference",
+        L2Conditions(content_query=query, semantic_frame=L2SemanticFrame("affinity", "self", "unknown"), predicate_family="preference",
                      include_relationships=False, include_tom_snapshot=False),
         user_id="u1",
     )
@@ -117,8 +117,12 @@ async def test_literal_target_survives_real_memory_query_tool_contract(tmp_path)
         assert result.success
         assert result.data["recall"]["status"] == "found", result.data
         assert "安静的地方" in compact_historical_recall(result.data["recall"], max_items=10, max_text_chars=1000)
-        missing = await invoke_tool(MemoryQueryTool(), {"query": "我喜欢什么音乐", "query_mode": "exact_fact"}, context)
-        assert missing.data["recall"]["status"] == "not_found", missing.data
+        trace = result.data["debug"]["retrieval_trace"]["l2_query_trace"]
+        assert trace["grounding_plan"]["subject_entity_ids"] == []
+        assert trace["assertion_retrieval"]["relevance_gate"] == "exact_answer_value"
+        for query in ("我喜欢什么音乐", "安静", "小王也喜欢安静的地方吗？"):
+            missing = await invoke_tool(MemoryQueryTool(), {"query": query, "query_mode": "exact_fact"}, context)
+            assert missing.data["recall"]["status"] == "not_found", missing.data
     finally:
         await store.shutdown()
 

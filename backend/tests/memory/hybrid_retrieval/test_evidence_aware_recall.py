@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from magi.memory.evidence import EvidenceClass
-from magi.memory.hybrid_retrieval.models import L2Conditions
+from magi.memory.hybrid_retrieval.models import L2Conditions, L2SemanticFrame
 
 
 @pytest.mark.asyncio
@@ -24,12 +24,12 @@ async def test_grounded_preference_query_applies_evidence_restrictions_to_real_r
 
     conditions = L2Conditions(
         content_query="用户名字偏好",
-        subject_hint="self",
+        semantic_frame=L2SemanticFrame("affinity", "self", "unknown"),
         predicate_family="preference",
         allow_soft_edges=False,
         allowed_evidence_classes={EvidenceClass.USER_SELF_REPORT.label} if restricted else None,
     )
-    plan = build_grounding_plan(conditions, resolved_entities=[], user_id="local_user")
+    plan = build_grounding_plan(conditions, user_id="local_user")
     edges = await retrieve_knowledge(plan, seeded_l2_store)
     expected = {"preference:address_form:子涵"}
     if not restricted:

@@ -122,7 +122,7 @@ async def test_handler_uses_resolved_listening_predicate_to_select_persisted_fac
     conditions = L2Conditions(
         content_query="songs I'm listening to",
         relation_intent="listening to / consuming media",
-        subject_hint="self",
+        semantic_frame=L2SemanticFrame("lookup", "self", "unknown"),
         include_assertions=False,
         include_tom_snapshot=False,
         include_episodes=False,

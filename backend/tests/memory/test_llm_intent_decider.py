@@ -94,15 +94,12 @@ class TestLLMParsing:
         assert result is not None
         assert result.semantic_frame is None
         decision = decider.apply(rule_decision=_make_l2_rule_plan("asked"), refinement=result)
-        assert not decision.plans[0].conditions.entities
+        assert decision.plans[0].conditions.semantic_frame is None
 
     @pytest.mark.asyncio
     async def test_l2_semantic_frame_creator(self, decider: LLMIntentDecider, mock_bridge):
         mock_bridge.chat.return_value = json.dumps({
             "content_query": "B站 喜欢的 up 主",
-            "entities": ["B站"],
-            "subject_hint": "self",
-            "predicate_family": "preference",
             "semantic_frame": {
                 "query_family": "affinity",
                 "subject_scope": "self",
@@ -129,8 +126,6 @@ class TestLLMParsing:
     async def test_l2_semantic_frame_place(self, decider: LLMIntentDecider, mock_bridge):
         mock_bridge.chat.return_value = json.dumps({
             "content_query": "杭州 喜欢去的 咖啡馆",
-            "subject_hint": "self",
-            "predicate_family": "preference",
             "semantic_frame": {
                 "query_family": "affinity",
                 "subject_scope": "self",
@@ -167,11 +162,9 @@ class TestLLMParsing:
             "semantic_frame": {
                 "query_family": "affinity",
                 "subject_scope": "multi",
-                "subject_mode": "multi",
                 "relation_shape": "shared_fact",
                 "subject_mentions": ["Nate", "Joanna"],
                 "object_mentions": [],
-                "entity_mentions": ["Nate", "Joanna"],
                 "answer_kind": "topic",
                 "constraints": [],
             },
@@ -186,7 +179,6 @@ class TestLLMParsing:
         frame = result.semantic_frame
         assert isinstance(frame, L2SemanticFrame)
         assert frame.subject_scope == "multi"
-        assert frame.subject_mode == "multi"
         assert frame.relation_shape == "shared_fact"
         assert frame.subject_mentions == ["Nate", "Joanna"]
 
@@ -290,18 +282,16 @@ class TestApplyRefinement:
         assert result.plans[0].conditions.content_query == "refined query"
         assert result.source == "llm"
 
-    def test_derives_l2_flat_fields_from_semantic_frame(self, decider: LLMIntentDecider):
+    def test_uses_one_l2_frame_for_entity_roles_and_predicate_family(self, decider: LLMIntentDecider):
         from dataclasses import asdict
 
         rule_decision = _make_l2_rule_plan(query="What animal do both Nate and Joanna like?")
         frame = L2SemanticFrame(
             query_family="affinity",
             subject_scope="multi",
-            subject_mode="multi",
             relation_shape="shared_fact",
             subject_mentions=["Nate", "Joanna"],
             object_mentions=[],
-            entity_mentions=["Nate", "Joanna"],
             answer_kind="topic",
         )
         expected_frame = asdict(frame)
@@ -317,8 +307,7 @@ class TestApplyRefinement:
 
         l2_conditions = result.plans[0].conditions
         assert isinstance(l2_conditions, L2Conditions)
-        assert l2_conditions.entities == ["Nate", "Joanna"]
-        assert l2_conditions.subject_hint == "explicit"
+        assert l2_conditions.original_query == "What animal do both Nate and Joanna like?"
         assert l2_conditions.predicate_family == "preference"
 
         assert asdict(l2_conditions.semantic_frame) == expected_frame

@@ -77,7 +77,7 @@ def _set_l2_semantics(service, *, query, family="affinity", objects=(), directio
         plans=[LayerQueryPlan(layer="L2", conditions=L2Conditions(
             content_query=query,
             semantic_frame=L2SemanticFrame(
-                query_family=family, subject_scope="self", subject_mode="self",
+                query_family=family, subject_scope="self",
                 answer_kind="unknown", object_mentions=list(objects), relation_direction=direction,
             ),
         ))],
@@ -87,7 +87,8 @@ def _set_l2_semantics(service, *, query, family="affinity", objects=(), directio
 def _make_entity_catalog():
     """Build an entity resolver without inventing optional vector capabilities."""
     catalog = MagicMock()
-    catalog.resolve_query_entities = AsyncMock()
+    catalog.resolve_alias = AsyncMock()
+    catalog.list_entities = AsyncMock()
     catalog.embedding_service = None
     catalog.edge_vector_index = None
     return catalog
@@ -838,6 +839,7 @@ class TestServiceLayerRouting:
         mem = _make_memory(l2=l2)
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
 
+        _set_l2_semantics(svc, query="rainy_weather")
         result = await svc.query(_make_request(query_mode="exact_fact", query="rainy_weather"))
 
         assert [
@@ -891,8 +893,8 @@ class TestServiceLayerRouting:
         assert result.trace["l2_query_trace"]["output_counts"]["relationships"] == 1
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("match_source", ["alias", "vector"])
-    async def test_graph_grounding_distinguishes_alias_identity_from_vector_similarity(
+    @pytest.mark.parametrize("match_source", ["alias", "unnamed"])
+    async def test_graph_grounding_only_binds_named_objects_through_unique_aliases(
         self, tmp_path, monkeypatch, match_source
     ):
         from magi.memory.l2.store import L2CognitionStore
@@ -922,20 +924,10 @@ class TestServiceLayerRouting:
                 source_type="chat",
                 evidence_class="user_self_report",
             )
-        if match_source == "vector":
-            resolver = AsyncMock(
-                return_value=[
-                    {
-                        "entity_id": "place:shanghai",
-                        "entity_type": "place",
-                        "canonical_name": "Shanghai",
-                        "match_source": "vector",
-                    }
-                ]
-            )
-        else:
-            resolver = AsyncMock(wraps=catalog.resolve_query_entities)
-        monkeypatch.setattr(catalog, "resolve_query_entities", resolver)
+        resolver = AsyncMock(wraps=catalog.resolve_alias)
+        monkeypatch.setattr(catalog, "resolve_alias", resolver)
+        fuzzy_search = AsyncMock(wraps=catalog.resolve_query_entities)
+        monkeypatch.setattr(catalog, "resolve_query_entities", fuzzy_search)
         memory = SimpleNamespace(
             l0=None, l1=None, l2=store, l2_entity_catalog=catalog, l3=None, l4=None
         )
@@ -944,9 +936,13 @@ class TestServiceLayerRouting:
         _set_l2_semantics(svc, query=query, objects=("魔都",) if match_source == "alias" else ())
         result = await svc.query(_make_request(query_mode="exact_fact", query=query))
 
-        resolver.assert_awaited_once()
+        fuzzy_search.assert_not_awaited()
+        if match_source == "alias":
+            resolver.assert_awaited_once_with("魔都")
+        else:
+            resolver.assert_not_awaited()
         expected_relationships = {(ids["eligible"], "user:u1", "place:shanghai")}
-        if match_source == "vector":
+        if match_source == "unnamed":
             expected_relationships.add((ids["other-target"], "user:u1", "place:hangzhou"))
         assert {
             (row["triple_id"], row["subject_id"], row["object_id"])
@@ -1017,13 +1013,9 @@ class TestServiceLayerRouting:
         ]
         l2.list_current_relationships.return_value = []
         entity_catalog = _make_entity_catalog()
-        entity_catalog.resolve_query_entities.return_value = [
-            {
-                "entity_id": "weather_state:rainy-hangzhou",
-                "entity_type": "weather_state",
-                "canonical_name": "Rainy Hangzhou Weather",
-                "match_source": "canonical_name",
-            }
+        entity_catalog.resolve_alias.return_value = {"decision": "match", "entity_id": "weather_state:rainy-hangzhou"}
+        entity_catalog.list_entities.return_value = [
+            {"entity_id": "weather_state:rainy-hangzhou", "entity_type": "weather_state"}
         ]
         mem = _make_memory(l2=l2, l2_entity_catalog=entity_catalog)
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
@@ -1072,7 +1064,6 @@ class TestServiceLayerRouting:
                         layer="L2",
                         conditions=L2Conditions(
                             content_query="最近在杭州的时候喜欢去哪些咖啡馆",
-                            subject_hint="self",
                             predicate_family="preference",
                             semantic_frame=semantic_frame,
                         ),
@@ -1155,7 +1146,6 @@ class TestServiceLayerRouting:
                         layer="L2",
                         conditions=L2Conditions(
                             content_query="最近在B站的时候喜欢看哪些up主",
-                            subject_hint="self",
                             predicate_family="preference",
                             semantic_frame=semantic_frame,
                         ),
@@ -1212,8 +1202,8 @@ class TestServiceLayerRouting:
         ]
 
     @pytest.mark.asyncio
-    async def test_exact_fact_mode_self_hint_binds_user_even_without_pronoun(self):
-        """When subject_hint=self is inferred, the subject should be the
+    async def test_exact_fact_mode_self_scope_binds_user_even_without_pronoun(self):
+        """When subject_scope=self is given, the subject should be the
         user entity even when the rewritten content_query omits first-person
         pronouns."""
         l2 = AsyncMock()
@@ -1225,14 +1215,6 @@ class TestServiceLayerRouting:
         ]
         l2.list_current_assertions.return_value = []
         entity_catalog = _make_entity_catalog()
-        entity_catalog.resolve_query_entities.return_value = [
-            {
-                "entity_id": "place:abc123",
-                "entity_type": "place",
-                "canonical_name": "Hangzhou",
-                "match_source": "vector",
-            }
-        ]
         mem = _make_memory(l2=l2, l2_entity_catalog=entity_catalog)
         svc = HybridRetrievalService(mem, config=RetrievalConfig(intent_decider_llm_enabled=False))
         _set_l2_semantics(svc, query="讨厌的天气")
@@ -1908,7 +1890,7 @@ class TestL2TemporalInjection:
 
         l2_plans = [p for p in augmented if p.layer == "L2"]
         assert len(l2_plans) == 1
-        assert l2_plans[0].conditions.subject_hint is None
+        assert l2_plans[0].conditions.semantic_frame is None
         assert l2_plans[0].time_range is parsed_range
         assert payload.trace.get("l2_temporal_injected") is True
 

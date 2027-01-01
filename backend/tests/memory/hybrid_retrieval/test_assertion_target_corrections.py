@@ -12,7 +12,7 @@ from magi.context.renderer import PromptContextRenderer
 from magi.context.user_profile_service import UserProfileService
 from magi.i18n import language_context
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
-from magi.memory.hybrid_retrieval.models import L2Conditions, RetrievalPayload, RetrievalQuery
+from magi.memory.hybrid_retrieval.models import L2Conditions, L2SemanticFrame, RetrievalPayload, RetrievalQuery
 from magi.memory.l2.assertion_display import FactCompleteness, render_assertion_fact
 from magi.memory.l2.corrections.cache_signals import subject_change_signal
 from magi.memory.l2.corrections.models import CorrectionKind, CorrectionTargetKind
@@ -48,7 +48,7 @@ async def _recall(store, *, context_scope=None):
     result = await L2Handler(store.l2).execute(
         L2Conditions(
             content_query=_TARGET,
-            subject_hint="self",
+            semantic_frame=L2SemanticFrame("affinity", "self", "unknown"),
             predicate_family="preference",
             include_relationships=False,
             include_tom_snapshot=False,

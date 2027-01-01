@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from magi.memory.hybrid_retrieval.grounding import build_grounding_plan
+from magi.memory.hybrid_retrieval.grounding import GroundedEntityCandidate, build_grounding_plan
 from magi.memory.hybrid_retrieval.l2_intent import _parse_semantic_frame, enrich_l2_conditions
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
 from magi.memory.hybrid_retrieval.models import L2Conditions
@@ -11,7 +11,7 @@ from magi.memory.hybrid_retrieval.models import L2Conditions
 
 @pytest.mark.parametrize("query", ["谁认识我", "不要查谁认识我", "他引用了 who knows me", "a relationship example"])
 def test_unknown_direction_keeps_both_endpoints(query):
-    plan = build_grounding_plan(L2Conditions(content_query=query), resolved_entities=[], user_id="u1")
+    plan = build_grounding_plan(L2Conditions(content_query=query), user_id="u1")
     assert plan.relation_direction == "both"
 
 
@@ -24,9 +24,9 @@ def test_only_valid_typed_direction_restricts_endpoints(direction):
     conditions = L2Conditions(content_query="不要按关键词猜方向", semantic_frame=frame)
     enrich_l2_conditions(conditions)
     expected = direction if direction in {"outgoing", "incoming", "both"} else "both"
-    assert build_grounding_plan(conditions, resolved_entities=[], user_id="u1").relation_direction == expected
+    assert build_grounding_plan(conditions, user_id="u1").relation_direction == expected
     conditions.relation_direction = "outgoing"
-    assert build_grounding_plan(conditions, resolved_entities=[], user_id="u1").relation_direction == "outgoing"
+    assert build_grounding_plan(conditions, user_id="u1").relation_direction == "outgoing"
 
 
 @pytest.mark.asyncio
@@ -36,14 +36,14 @@ async def test_direct_handler_derives_roles_before_entity_resolution():
         "query_family": "relationship", "subject_scope": "self", "answer_kind": "person",
         "object_mentions": ["Morgan"], "relation_direction": "incoming",
     })
-    catalog = SimpleNamespace(resolve_query_entities=AsyncMock(return_value=[
-        {"entity_id": "person:morgan", "entity_type": "person", "match_source": "alias"},
-    ]))
+    catalog = SimpleNamespace(
+        resolve_alias=AsyncMock(return_value={"decision": "match", "entity_id": "person:morgan"}),
+        list_entities=AsyncMock(return_value=[{"entity_id": "person:morgan", "entity_type": "person"}]),
+    )
     conditions = L2Conditions(content_query="Morgan", semantic_frame=frame)
     plan = await L2Handler(AsyncMock(), catalog)._build_query_plan(conditions, time_range=None, user_id="u1")
-    assert conditions.subject_hint == "self"
-    assert conditions.entities == ["Morgan"]
-    catalog.resolve_query_entities.assert_awaited_once_with("Morgan", limit=5, entity_types=conditions.entity_types)
+    catalog.resolve_alias.assert_awaited_once_with("Morgan")
+    assert plan.object_entity_ids == ["person:morgan"]
     assert plan.subject_entity_ids == ["user:u1"]
     assert plan.relation_direction == "incoming"
     assert plan.predicate_family == "relationship"
@@ -51,10 +51,10 @@ async def test_direct_handler_derives_roles_before_entity_resolution():
 
 @pytest.mark.parametrize("query", ["they both said hi", "别把他们共同当主体", "我引用过她的话"])
 def test_word_fragments_do_not_assign_people_to_subject_roles(query):
-    entities = [
-        {"entity_id": "person:ann", "entity_type": "person", "canonical_name": "Ann"},
-        {"entity_id": "person:joanna", "entity_type": "person", "canonical_name": "Joanna"},
-    ]
+    entities = {
+        name: GroundedEntityCandidate("person:" + name.lower(), "person", name, 1.0, "alias")
+        for name in ("Ann", "Joanna")
+    }
     conditions = L2Conditions(content_query=query, predicate_family="relationship")
     assert build_grounding_plan(conditions, resolved_entities=entities, user_id="u1").subject_entity_ids == []
 
@@ -64,10 +64,10 @@ def test_explicit_subject_must_resolve_its_own_mention():
         "query_family": "relationship", "subject_scope": "explicit", "subject_mentions": ["Ann"],
         "object_mentions": ["Joanna"], "answer_kind": "person",
     }))
-    entities = [{"entity_id": "person:joanna", "entity_type": "person", "canonical_name": "Joanna"}]
+    entities = {"Joanna": GroundedEntityCandidate("person:joanna", "person", "Joanna", 1.0, "alias")}
     plan = build_grounding_plan(conditions, resolved_entities=entities, user_id="u1")
     assert plan.subject_entity_ids == []
-    assert plan.object_entity_ids == ["person:joanna"]
+    assert plan.fact_abstention_reason == "unresolved_subject"
 
 
 @pytest.mark.asyncio
@@ -80,19 +80,18 @@ async def test_unresolved_roles_never_query_all_fact_subjects(scope, mentions, o
     from unittest.mock import MagicMock
     store = AsyncMock()
     catalog = MagicMock()
-    catalog.resolve_query_entities = AsyncMock(return_value=[{
-        "entity_id": "person:ann", "entity_type": "person", "canonical_name": "Ann", "match_source": "exact",
-    }])
-    # Unknown mentions resolve to no entity; a different participant still resolves.
-    async def resolve(query, **kwargs):
-        return [{"entity_id": "person:ann", "entity_type": "person", "canonical_name": "Ann", "match_source": "exact"}] if query == "Ann" else []
-    catalog.resolve_query_entities.side_effect = resolve
+    async def resolve(name):
+        if name == "Ann":
+            return {"decision": "match", "entity_id": "person:ann"}
+        return {"decision": "unresolved"}
+    catalog.resolve_alias = resolve
+    catalog.list_entities = AsyncMock(return_value=[{"entity_id": "person:ann", "entity_type": "person"}])
     frame = _parse_semantic_frame({
         "query_family": "affinity", "subject_scope": scope, "subject_mentions": mentions,
         "object_mentions": objects, "answer_kind": "topic",
     })
     result = await L2Handler(store, entity_catalog=catalog).execute(
-        L2Conditions(content_query="喜欢咖啡", semantic_frame=frame), user_id="u1",
+        L2Conditions(content_query="Do Ann and Unknown like coffee?", semantic_frame=frame), user_id="u1",
     )
     assert result["relationships"] == result["assertions"] == result["entity_cards"] == []
     assert result["trace"]["grounding_plan"]["fact_abstention_reason"].startswith("unresolved_")

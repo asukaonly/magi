@@ -382,13 +382,13 @@ class TestL2Handler:
     def store(self):
         edge = {
             "triple_id": "t1",
-            "subject_id": "alice",
-            "object_id": "bob",
+            "subject_id": "person:alice",
+            "object_id": "person:bob",
             "predicate": "KNOWS",
             "status": "active",
         }
         return _make_l2_store(
-            snapshots=[{"entity_id": "alice", "name": "Alice"}],
+            snapshots=[{"entity_id": "person:alice", "name": "Alice"}],
             rels=[edge],
             # Subject-grounded recall fetches via batch_get_relationships.
             batch_rels={"person:alice": [edge]},
@@ -410,14 +410,18 @@ class TestL2Handler:
             if value is not None
         }
         conditions = L2Conditions(
-            entities=["person:alice"],
+            content_query="Alice",
+            semantic_frame=L2SemanticFrame("relationship", "explicit", "person", subject_mentions=["Alice"]),
             predicates=["KNOWS"],
             **options,
             include_assertions=False,
         )
-        result = await L2Handler(store).execute(conditions)
+        catalog = AsyncMock()
+        catalog.resolve_alias.return_value = {"decision": "match", "entity_id": "person:alice"}
+        catalog.list_entities.return_value = [{"entity_id": "person:alice", "entity_type": "person"}]
+        result = await L2Handler(store, catalog).execute(conditions)
         assert [row["entity_id"] for row in result["entity_cards"]] == (
-            ["alice"] if include_snapshots is not False else []
+            ["person:alice"] if include_snapshots is not False else []
         )
         assert [row["triple_id"] for row in result["relationships"]] == (
             ["t1"] if include_relationships is not False else []
@@ -444,7 +448,6 @@ class TestL2Handler:
     async def test_no_entities_returns_empty_entity_cards(self, store):
         handler = L2Handler(store)
         conds = L2Conditions(
-            entities=None,
             include_tom_snapshot=True,
             include_relationships=True,
         )
@@ -488,7 +491,7 @@ class TestL2Handler:
         async def relationships(end):
             result = await handler.execute(
                 L2Conditions(
-                    content_query="What foods do I like?", subject_hint="self", predicate_family="preference",
+                    content_query="What foods do I like?", semantic_frame=L2SemanticFrame("affinity", "self", "unknown"), predicate_family="preference",
                     include_tom_snapshot=False, include_relationships=True, include_assertions=False,
                 ),
                 time_range=TimeRange(start=500.0, end=end), user_id="u1",
@@ -500,15 +503,10 @@ class TestL2Handler:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "scope,mentions,typed,expected_subject",
-        [
-            ("self", None, False, "user:u1"),
-            ("self", ["天气", "小王"], True, "user:u1"),
-            ("explicit", ["小王"], True, "person:xiaowang"),
-        ],
+        "scope,expected_subject", [("self", "user:u1"), ("explicit", "person:xiaowang")],
     )
     async def test_subject_binding_selects_exact_owner_despite_other_people(
-        self, real_l2, monkeypatch, scope, mentions, typed, expected_subject
+        self, real_l2, monkeypatch, scope, expected_subject
     ):
         store, catalog = real_l2
         await catalog.upsert_entity(
@@ -526,20 +524,14 @@ class TestL2Handler:
             ids[subject] = await _persist_edge(store, subject, "LIKES", target)
         read = AsyncMock(wraps=store.batch_list_current_relationships)
         monkeypatch.setattr(store, "batch_list_current_relationships", read)
-        frame = (
-            L2SemanticFrame(
-                query_family="affinity",
-                subject_scope=scope,
-                answer_kind="unknown",
-                subject_mentions=["小王"] if scope == "explicit" else [],
-            )
-            if typed
-            else None
+        frame = L2SemanticFrame(
+            query_family="affinity",
+            subject_scope=scope,
+            answer_kind="unknown",
+            subject_mentions=["小王"] if scope == "explicit" else [],
         )
         conditions = L2Conditions(
             content_query="小王喜欢什么" if scope == "explicit" else "我喜欢什么天气",
-            entities=mentions,
-            subject_hint=scope,
             predicate_family="preference",
             include_tom_snapshot=False,
             include_relationships=True,
@@ -571,20 +563,9 @@ class TestL2Handler:
             },
             batch_assertions={"user:local_user": []},
         )
-        entity_catalog = AsyncMock()
-        entity_catalog.resolve_query_entities.return_value = [
-            {
-                "entity_id": "activity:drinking-water",
-                "entity_type": "activity",
-                "canonical_name": "Drinking water",
-                "match_source": "vector",
-            }
-        ]
-
-        handler = L2Handler(store, entity_catalog=entity_catalog)
+        handler = L2Handler(store)
         conds = L2Conditions(
             content_query="我最近3天的活动",
-            subject_hint="self",
             predicate_family="activity",
             include_tom_snapshot=False,
             include_relationships=True,
@@ -684,7 +665,6 @@ class TestL2Handler:
         )
         conditions = L2Conditions(
             content_query=f"Which matching targets in {name} do I prefer?",
-            subject_hint="self",
             predicate_family="preference",
             include_tom_snapshot=False,
             include_relationships=True,
@@ -764,7 +744,6 @@ class TestL2Handler:
         handler = L2Handler(store, entity_catalog=AsyncMock())
         conds = L2Conditions(
             content_query="我喜欢什么题材",
-            subject_hint="self",
             predicate_family="preference",
             include_tom_snapshot=False,
             include_relationships=True,
@@ -799,20 +778,11 @@ class TestL2Handler:
             rels=[edge],
         )
         entity_catalog = AsyncMock()
-        entity_catalog.resolve_query_entities.return_value = [
-            {
-                "entity_id": "software:bilibili",
-                "entity_type": "software",
-                "canonical_name": "Bilibili",
-                "match_source": "alias",
-            }
-        ]
-
+        entity_catalog.resolve_alias.return_value = {"decision": "match", "entity_id": "software:bilibili"}
+        entity_catalog.list_entities.return_value = [{"entity_id": "software:bilibili", "entity_type": "software"}]
         handler = L2Handler(store, entity_catalog=entity_catalog)
         conds = L2Conditions(
             content_query="我喜欢B站吗",
-            entities=["B站"],
-            subject_hint="self",
             predicate_family="preference",
             include_tom_snapshot=False,
             include_relationships=True,
@@ -821,7 +791,7 @@ class TestL2Handler:
                 query_family="affinity",
                 subject_scope="self",
                 answer_kind="software",
-                entity_mentions=["B站"],
+                object_mentions=["B站"],
             ),
         )
 
@@ -1048,7 +1018,7 @@ class TestL2HandlerEdgeVectorSupplement:
             rels=[structured_edge],
             batch_rels={"user:u1": [structured_edge]},
             edge_vectors=[
-                {"triple_id": "t2", "predicate": "LIKES", "vector_distance": 0.1, "status": "active"},
+                {"triple_id": "t2", "predicate": "LIKES", "subject_id": "user:u1", "vector_distance": 0.1, "status": "active"},
             ],
         )
 
@@ -1063,17 +1033,17 @@ class TestL2HandlerEdgeVectorSupplement:
             edge_vector_index=edge_index,
         )
         conds = L2Conditions(
-            entities=["user:u1"],
+            semantic_frame=L2SemanticFrame("lookup", "self", "unknown"),
             # RFC #65: structured channel abstains without a predicate.
             predicates=["LIKES"],
             include_relationships=True,
             content_query="what food does user like",
         )
-        results = await handler.execute(conds)
+        results = await handler.execute(conds, user_id="u1")
         by_id = {row["triple_id"]: row for row in results["relationships"]}
         assert set(by_id) == ({"t1", "t2"} if embedding_available else {"t1"})
         assert len(results["relationships"]) == len(by_id)
-        assert by_id["t1"]["_fusion_trace"]["channels"] == ["structured_graph", "topology"]
+        assert by_id["t1"]["_fusion_trace"]["channels"] == ["structured_graph"]
         assert results["trace"]["channel_counts"]["knowledge_edges"] == len(by_id)
         if embedding_available:
             assert by_id["t2"]["_fusion_trace"]["channels"] == ["edge_vector"]
@@ -1087,13 +1057,13 @@ class TestL2HandlerEdgeVectorSupplement:
 
     @pytest.mark.asyncio
     async def test_deduplicates_existing_edges(self):
+        edge = {
+            "triple_id": "existing-1", "predicate": "LIKES", "subject_id": "user:u1",
+            "object_id": "food:noodles", "status": "active",
+        }
         store = _make_l2_store(
-            rels=[
-                {"triple_id": "existing-1", "predicate": "LIKES", "subject_id": "user:u1", "status": "active"}
-            ],
-            edge_vectors=[
-                {"triple_id": "existing-1", "predicate": "LIKES", "vector_distance": 0.05, "status": "active"},
-            ],
+            batch_rels={"user:u1": [edge]},
+            edge_vectors=[dict(edge, vector_distance=0.05)],
         )
 
         embedding_service = AsyncMock()
@@ -1107,20 +1077,22 @@ class TestL2HandlerEdgeVectorSupplement:
             edge_vector_index=edge_index,
         )
         conds = L2Conditions(
-            entities=["user:u1"],
+            semantic_frame=L2SemanticFrame("lookup", "self", "unknown"),
             include_relationships=True,
             content_query="food preference",
+            predicates=["LIKES"],
         )
-        results = await handler.execute(conds)
+        results = await handler.execute(conds, user_id="u1")
         assert len(results["relationships"]) == 1
+        assert results["relationships"][0]["_fusion_trace"]["channels"] == ["structured_graph", "edge_vector"]
 
     @pytest.mark.asyncio
     async def test_predicate_matching_edges_rank_higher(self):
         """Edges whose predicate matches the query's predicate family score higher in fusion."""
         store = _make_l2_store(
             edge_vectors=[
-                {"triple_id": "t-unrelated", "predicate": "CREATED_BY", "vector_distance": 0.10, "status": "active"},
-                {"triple_id": "t-affinity", "predicate": "LIKES", "vector_distance": 0.12, "status": "active"},
+                {"triple_id": "t-unrelated", "predicate": "CREATED_BY", "subject_id": "user:u1", "vector_distance": 0.10, "status": "active"},
+                {"triple_id": "t-affinity", "predicate": "LIKES", "subject_id": "user:u1", "vector_distance": 0.12, "status": "active"},
             ],
         )
 
@@ -1135,12 +1107,12 @@ class TestL2HandlerEdgeVectorSupplement:
             edge_vector_index=edge_index,
         )
         conds = L2Conditions(
-            entities=["user:u1"],
+            semantic_frame=L2SemanticFrame("affinity", "self", "unknown"),
             include_relationships=True,
             content_query="what does user like",
             predicate_family="preference",
         )
-        results = await handler.execute(conds)
+        results = await handler.execute(conds, user_id="u1")
 
         edges = results["relationships"]
         assert len(edges) == 2
@@ -1151,15 +1123,15 @@ class TestL2HandlerEdgeVectorSupplement:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "kind,query,mentions,predicate,target",
+    "kind,query,predicate,target",
     [
-        ("creator", "我喜欢哪些UP主", None, "FOLLOWS", "presence:creator"),
-        ("software", "我平时用什么软件", ["软件"], "USES", "software:vscode"),
-        ("place", "我喜欢去哪些地方", None, "VISITED", "place:cafe"),
+        ("creator", "我喜欢哪些UP主", "FOLLOWS", "presence:creator"),
+        ("software", "我平时用什么软件", "USES", "software:vscode"),
+        ("place", "我喜欢去哪些地方", "VISITED", "place:cafe"),
     ],
 )
 async def test_affinity_without_exact_target_still_excludes_wrong_types(
-    real_l2, kind, query, mentions, predicate, target
+    real_l2, kind, query, predicate, target
 ):
     store, catalog = real_l2
     expected = await _persist_edge(store, "user:u1", predicate, target)
@@ -1171,8 +1143,6 @@ async def test_affinity_without_exact_target_still_excludes_wrong_types(
     await _persist_edge(store, "user:u1", "LIKES", "food:ramen")
     conditions = L2Conditions(
         content_query=query,
-        entities=mentions,
-        subject_hint="self",
         predicate_family="preference",
         include_tom_snapshot=False,
         include_relationships=True,
@@ -1181,7 +1151,6 @@ async def test_affinity_without_exact_target_still_excludes_wrong_types(
             query_family="affinity",
             subject_scope="self",
             answer_kind=kind,
-            entity_mentions=mentions or [],
         ),
     )
     results = await L2Handler(store, entity_catalog=catalog).execute(conditions, user_id="u1")

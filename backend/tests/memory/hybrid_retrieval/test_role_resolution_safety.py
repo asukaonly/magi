@@ -77,7 +77,7 @@ async def test_unresolved_subject_does_not_retrieve_other_subject_facts(role_sto
 
 
 @pytest.mark.asyncio
-async def test_vector_candidate_does_not_impersonate_exact_subject_mention(role_store, monkeypatch):
+async def test_role_lookup_never_consults_fuzzy_or_vector_candidates(role_store, monkeypatch):
     catalog = L2EntityCatalog(db_path=role_store.db_path, vector_enabled=False)
     try:
         await catalog.upsert_entity(
@@ -86,13 +86,8 @@ async def test_vector_candidate_does_not_impersonate_exact_subject_mention(role_
         await catalog.upsert_entity(
             entity_id="person:annette", entity_type="person", canonical_name="Annette",
         )
-        # Exercise the real catalog merge and resolver with a semantic candidate,
-        # without loading an embedding model or making a model request.
-        monkeypatch.setattr(catalog, "search_entities_semantic", AsyncMock(return_value=[{
-            "entity_id": "person:annette",
-            "entity_type": "person",
-            "canonical_name": "Annette",
-        }]))
+        search = AsyncMock(wraps=catalog.resolve_query_entities)
+        monkeypatch.setattr(catalog, "resolve_query_entities", search)
         conditions = L2Conditions(
             content_query="Ann 的偏好",
             semantic_frame=L2SemanticFrame(
@@ -107,7 +102,67 @@ async def test_vector_candidate_does_not_impersonate_exact_subject_mention(role_
             conditions, time_range=None, user_id="u1",
         )
 
+        search.assert_not_awaited()
         assert plan.subject_entity_ids == ["person:ann"]
         assert plan.fact_abstention_reason is None
+    finally:
+        await catalog.close()
+
+
+@pytest.mark.asyncio
+async def test_literal_roles_bind_unique_names_in_the_original_question(role_store):
+    catalog = L2EntityCatalog(db_path=role_store.db_path, vector_enabled=False)
+    handler = L2Handler(role_store, catalog)
+    try:
+        for name in ("Ann", "Joanna", "Jo-Ann"):
+            await catalog.upsert_entity(entity_id=f"person:{name}", entity_type="person", canonical_name=name)
+        for name in ("Ann", "Joanna"):
+            await catalog.add_alias(entity_id=f"person:{name}", alias_text="Captain")
+        await catalog.add_alias(entity_id="person:Joanna", alias_text="乔")
+        for scope, question, names, expected in [
+            ("explicit", "Who knows Joanna?", ["Joanna"], ["person:Joanna"]),
+            ("explicit", "Who knows Annette?", ["Annette"], []),
+            ("explicit", "Who knows Annette?", ["Ann"], []),
+            ("explicit", "Who knows Joann?", ["Joann"], []),
+            ("explicit", "Who knows Jo-Ann?", ["Jo-Ann"], ["person:Jo-Ann"]),
+            ("explicit", "Who knows Captain?", ["Captain"], []),
+            ("explicit", "Who knows Joanna?", ["person:Ann"], []),
+            ("explicit", "Who knows person:Ann?", ["person:Ann"], []),
+            ("explicit", "Who knows her?", [], []),
+            ("explicit", "Who knows her?", ["Ann"], []),
+            ("multi", "Who knows both?", [], []),
+            ("multi", "Who knows Ann and Annette?", ["Ann", "Annette"], []),
+            ("multi", "谁认识乔和 Joanna?", ["乔", "Joanna"], []),
+            ("multi", "谁认识乔和 Ann?", ["乔", "Ann"], ["person:Joanna", "person:Ann"]),
+            ("none", "Who knows them?", [], []),
+            ("self", "Who knows Ann?", ["Ann"], []),
+        ]:
+            plan = await handler._build_query_plan(
+                L2Conditions(
+                    content_query="Ann",
+                    original_query=question,
+                    semantic_frame=L2SemanticFrame("relationship", scope, "person", subject_mentions=names),
+                ),
+                time_range=None, user_id="u1",
+            )
+            assert plan.subject_entity_ids == expected, (question, names)
+            assert plan.fact_abstention_reason == (None if expected else "unresolved_subject")
+            assert plan.literal_owner_id is None
+    finally:
+        await catalog.close()
+
+
+@pytest.mark.asyncio
+async def test_rewrite_cannot_supply_an_unmentioned_target(role_store):
+    catalog = L2EntityCatalog(db_path=role_store.db_path, vector_enabled=False)
+    handler = L2Handler(role_store, catalog)
+    try:
+        await catalog.upsert_entity(entity_id="person:ann", entity_type="person", canonical_name="Ann")
+        conditions = L2Conditions(
+            content_query="Ann", original_query="Do I know Annette?",
+            semantic_frame=L2SemanticFrame("relationship", "self", "person", object_mentions=["Ann"]),
+        )
+        result = await handler.execute(conditions, user_id="u1")
+        assert result["trace"]["grounding_plan"]["fact_abstention_reason"] == "unresolved_object"
     finally:
         await catalog.close()

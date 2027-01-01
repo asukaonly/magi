@@ -191,7 +191,6 @@ def test_structural_restrictions_override_unrestricted_slot_judgment(restriction
     )
     plan = build_grounding_plan(
         L2Conditions(content_query="query", semantic_frame=frame),
-        resolved_entities=[],
         user_id="u1",
     )
     assert plan.assertion_query.value_scope == "constrained"

@@ -24,7 +24,7 @@ def named_fact_subject(decision: IntentDecision, mode: str) -> str | None:
         if not isinstance(plan.conditions, L2Conditions):
             continue
         frame = plan.conditions.semantic_frame
-        if frame is None or frame.subject_scope != "explicit" or frame.subject_mode != "single":
+        if frame is None or frame.subject_scope != "explicit":
             continue
         if frame.relation_shape != "single_fact" or len(frame.subject_mentions) != 1:
             continue
@@ -111,6 +111,7 @@ class L2GroundingPlan:
     answer_kind: str = "unknown"
     relation_direction: str = "outgoing"
     subject_scope: str = "none"
+    literal_owner_id: str | None = None
     fact_abstention_reason: str | None = None
     object_constraints: List[GroundedConstraint] = field(default_factory=list)
     temporal_context: TemporalContext = field(default_factory=TemporalContext)
@@ -155,7 +156,7 @@ _FAMILY_TO_QUERY_KIND: dict[str, str] = {
 def build_grounding_plan(
     conditions: L2Conditions,
     *,
-    resolved_entities: list[dict[str, Any]],
+    resolved_entities: dict[str, GroundedEntityCandidate] | None = None,
     resolved_targets: dict[SemanticConstraint, str] | None = None,
     user_id: str | None = None,
     time_range: Any | None = None,
@@ -174,7 +175,6 @@ def build_grounding_plan(
         ):
             plan.assertion_query = replace(plan.assertion_query, value_scope="constrained")
 
-    _ground_subjects(plan, conditions, resolved_entities, user_id)
     _ground_predicates(plan, conditions)
     plan.query_kind = _infer_query_kind(plan, conditions)
     if conditions.semantic_frame and conditions.semantic_frame.answer_kind != "unknown":
@@ -187,8 +187,8 @@ def build_grounding_plan(
     plan.relation_direction = (
         declared_direction if declared_direction in {"outgoing", "incoming", "both"} else "both"
     )
-    _ground_object_constraints(plan, conditions, resolved_entities, resolved_targets or {})
-    plan.fact_abstention_reason = _unresolved_role_reason(plan, conditions, resolved_entities, user_id)
+    _ground_object_constraints(plan, conditions, resolved_targets or {})
+    plan.fact_abstention_reason = _bind_roles(plan, conditions, resolved_entities or {}, user_id)
     plan.temporal_context = _build_temporal_context(conditions, time_range)
     plan.context_scope = dict(conditions.context_scope or {})
     plan.confidence = _compute_plan_confidence(plan)
@@ -201,214 +201,56 @@ def build_grounding_plan(
     return plan
 
 
-def _unresolved_role_reason(
+def _bind_roles(
     plan: L2GroundingPlan,
     conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
+    resolved: dict[str, GroundedEntityCandidate],
     user_id: str | None,
 ) -> str | None:
-    """A missing requested endpoint cannot widen a fact query to every entity."""
+    """An unavailable role must never widen the query or silently select the owner."""
     frame = conditions.semantic_frame
-    requested_subject = conditions.subject_hint in {"self", "explicit"} or (
-        frame is not None and frame.subject_scope in {"self", "explicit", "multi"}
-    )
-    if not plan.subject_candidates and (user_id or requested_subject):
-        return "unresolved_subject"
     if frame is None:
+        if not user_id or not (plan.original_query or plan.content_query).strip():
+            return "unresolved_subject"
+        # Access to the owner's exact stored values confers no subject role.
+        plan.literal_owner_id = f"user:{user_id}"
         return None
+    if frame.subject_scope == "none":
+        return "unresolved_subject"
+    plan.subject_scope = frame.subject_scope
+    if frame.subject_scope == "self":
+        if not user_id or frame.subject_mentions:
+            return "unresolved_subject"
+        plan.subject_candidates = [
+            GroundedEntityCandidate(f"user:{user_id}", "person", "self", 1.0, "rule")
+        ]
+    else:
+        subjects = _resolve_mentions(frame.subject_mentions, resolved)
+        if frame.subject_scope == "explicit" and len(subjects) != 1:
+            return "unresolved_subject"
+        if frame.subject_scope == "multi" and len(subjects) < 2:
+            return "unresolved_subject"
+        plan.subject_candidates = subjects
+    if frame.object_mentions:
+        objects = _resolve_mentions(frame.object_mentions, resolved)
+        if not objects or set(plan.subject_entity_ids).intersection(obj.entity_id for obj in objects):
+            return "unresolved_object"
+        plan.object_candidates = objects
     if any(item.value is None for item in plan.object_constraints):
         return "unresolved_target"
-    for mentions, selected, reason in (
-        (frame.subject_mentions if frame.subject_scope != "self" else [], plan.subject_entity_ids, "unresolved_subject"),
-        (frame.object_mentions, plan.object_entity_ids, "unresolved_object"),
-    ):
-        for mention in mentions:
-            matched = {str(entity["entity_id"]) for entity in resolved_entities if _entity_matches_surface(entity, mention)}
-            if len(matched) != 1 or not matched.issubset(selected):
-                return reason
     return None
 
 
-def _ground_subjects(
-    plan: L2GroundingPlan,
-    conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
-    user_id: str | None,
-) -> None:
-    if _should_bind_self_subject(conditions, resolved_entities, user_id):
-        plan.subject_scope = "self"
-        plan.subject_candidates.append(GroundedEntityCandidate(
-            entity_id=f"user:{user_id}",
-            entity_type="person",
-            surface="self",
-            score=1.0,
-            source="rule",
-        ))
-    elif _wants_multi_subject(conditions, resolved_entities):
-        subjects = _pick_multi_subject_entities(conditions, resolved_entities)
-        if subjects:
-            plan.subject_scope = "multi"
-            plan.subject_candidates.extend(_entity_candidate(subject) for subject in subjects)
-    elif _wants_explicit_subject(conditions):
-        subject = _pick_explicit_subject_entity(conditions, resolved_entities)
-        if subject is not None:
-            plan.subject_scope = "explicit"
-            plan.subject_candidates.append(_entity_candidate(subject))
-    elif conditions.subject_hint:
-        plan.subject_scope = "explicit"
-        for entity in resolved_entities:
-            eid = entity.get("entity_id", "")
-            if conditions.subject_hint.lower() in str(eid).lower():
-                plan.subject_candidates.append(_entity_candidate(entity))
-
-    if (
-        not plan.subject_candidates
-        and user_id
-        and not conditions.entities
-        and not resolved_entities
-    ):
-        plan.subject_scope = "self"
-        plan.subject_candidates.append(GroundedEntityCandidate(
-            entity_id=f"user:{user_id}",
-            entity_type="person",
-            surface="self",
-            score=0.6,
-            source="rule",
-        ))
-
-
-def _should_bind_self_subject(
-    conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
-    user_id: str | None,
-) -> bool:
-    del resolved_entities
-    if not user_id:
-        return False
-    frame = conditions.semantic_frame
-    if frame is not None and frame.subject_scope != "none":
-        return frame.subject_scope == "self" or frame.subject_mode == "self"
-    return conditions.subject_hint == "self"
-
-
-def _wants_explicit_subject(conditions: L2Conditions) -> bool:
-    semantic_frame = conditions.semantic_frame
-    return (
-        conditions.subject_hint == "explicit"
-        or (
-            bool(conditions.entities)
-            and conditions.subject_hint in (None, "explicit")
-        )
-        or (
-            semantic_frame is not None
-            and semantic_frame.subject_scope == "explicit"
-        )
-    )
-
-
-def _wants_multi_subject(
-    conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
-) -> bool:
-    del resolved_entities
-    semantic_frame = conditions.semantic_frame
-    if semantic_frame is None:
-        return False
-    return (
-        semantic_frame.subject_scope == "multi"
-        or semantic_frame.subject_mode == "multi"
-        or semantic_frame.relation_shape == "shared_fact"
-    )
-
-
-def _person_entities(resolved_entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    people: list[dict[str, Any]] = []
-    for entity in resolved_entities:
-        entity_type = str(entity.get("entity_type") or "").lower()
-        entity_id = str(entity.get("entity_id") or "").lower()
-        if entity_type in {"person", "user"} or entity_id.startswith(("person:", "user:")):
-            people.append(entity)
-    return people
-
-
-def _pick_explicit_subject_entity(
-    conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    if not resolved_entities:
-        return None
-
-    semantic_frame = conditions.semantic_frame
-    mentions = list(semantic_frame.subject_mentions if semantic_frame else [])
-    matches = {
-        str(entity["entity_id"]): entity for mention in mentions
-        for entity in resolved_entities if _entity_matches_surface(entity, mention)
-    }
-    if semantic_frame is not None:
-        return next(iter(matches.values())) if len(matches) == 1 else None
-    eligible = [entity for entity in resolved_entities if entity.get("match_source") != "vector"]
-    return eligible[0] if len(eligible) == 1 else None
-
-
-def _pick_multi_subject_entities(
-    conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    semantic_frame = conditions.semantic_frame
-    people = _person_entities(resolved_entities)
-    if semantic_frame is None or not semantic_frame.subject_mentions:
-        return []
-
-    ordered: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for mention in semantic_frame.subject_mentions:
-        matched = [entity for entity in people if _entity_matches_surface(entity, mention)]
-        if len({str(entity["entity_id"]) for entity in matched}) != 1:
+def _resolve_mentions(
+    mentions: list[str], resolved: dict[str, GroundedEntityCandidate],
+) -> list[GroundedEntityCandidate]:
+    selected: dict[str, GroundedEntityCandidate] = {}
+    for name in mentions:
+        candidate = resolved.get(name)
+        if candidate is None:
             return []
-        entity = matched[0]
-        if entity["entity_id"] not in seen:
-            ordered.append(entity)
-            seen.add(entity["entity_id"])
-    return ordered
-
-
-def _entity_matches_surface(entity: dict[str, Any], surface: str) -> bool:
-    if entity.get("match_source") == "vector":
-        return False
-    wanted = _normalize_surface(surface)
-    if not wanted:
-        return False
-
-    entity_id = str(entity.get("entity_id") or "")
-    _, _, entity_slug = entity_id.partition(":")
-    candidates = [
-        entity_id,
-        entity_slug,
-        str(entity.get("canonical_name") or ""),
-        str(entity.get("name") or ""),
-        str(entity.get("surface") or ""),
-    ]
-    normalized_candidates = [_normalize_surface(candidate) for candidate in candidates]
-    return any(
-        candidate
-        and candidate == wanted
-        for candidate in normalized_candidates
-    )
-
-
-def _normalize_surface(value: str) -> str:
-    return "".join(ch for ch in str(value).lower() if ch.isalnum())
-
-
-def _entity_candidate(entity: dict[str, Any]) -> GroundedEntityCandidate:
-    entity_id = str(entity.get("entity_id") or "")
-    return GroundedEntityCandidate(
-        entity_id=entity_id,
-        entity_type=str(entity.get("entity_type") or "other"),
-        surface=str(entity.get("canonical_name") or entity.get("name") or entity_id),
-        score=float(entity.get("confidence", 0.8)),
-        source=_map_match_source(entity.get("match_source")),
-    )
+        selected[candidate.entity_id] = candidate
+    return list(selected.values())
 
 
 def _ground_predicates(
@@ -475,7 +317,6 @@ def _infer_query_kind(plan: L2GroundingPlan, conditions: L2Conditions) -> str:
 def _ground_object_constraints(
     plan: L2GroundingPlan,
     conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
     resolved_targets: dict[SemanticConstraint, str],
 ) -> None:
     semantic_frame = conditions.semantic_frame
@@ -507,39 +348,6 @@ def _ground_object_constraints(
                 value=et,
                 confidence=0.8,
             ))
-
-    explicit_objects = _pick_object_mention_entities(conditions, resolved_entities)
-    if explicit_objects:
-        for entity in explicit_objects:
-            if entity.get("entity_id") not in plan.subject_entity_ids:
-                plan.object_candidates.append(_entity_candidate(entity))
-        return
-
-    # Catalog membership proves identity, not the mention's role in this query.
-    # Category/topic mentions must not become an exact target-id constraint.
-    # Only the semantic frame's explicit object role grants that authority.
-
-
-def _pick_object_mention_entities(
-    conditions: L2Conditions,
-    resolved_entities: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    semantic_frame = conditions.semantic_frame
-    if semantic_frame is None or not semantic_frame.object_mentions:
-        return []
-
-    ordered: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for mention in semantic_frame.object_mentions:
-        for entity in resolved_entities:
-            entity_id = str(entity.get("entity_id") or "")
-            if entity_id in seen:
-                continue
-            if _entity_matches_surface(entity, mention):
-                ordered.append(entity)
-                seen.add(entity_id)
-                break
-    return ordered
 
 
 def _build_temporal_context(
@@ -593,16 +401,6 @@ def _compute_plan_confidence(plan: L2GroundingPlan) -> float:
     if not scores:
         return 0.3
     return sum(scores) / len(scores)
-
-
-def _map_match_source(source: str | None) -> Literal["exact", "alias", "vector", "llm", "rule"]:
-    if source == "exact":
-        return "exact"
-    if source == "alias":
-        return "alias"
-    if source == "vector":
-        return "vector"
-    return "rule"
 
 
 __all__ = [

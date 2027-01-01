@@ -159,6 +159,7 @@ class L2Handler:
             effective_range=temporal_bounds.effective_range,
             include_relationship_history=temporal_bounds.include_history,
         )
+        bound_subject = bool(plan.subject_candidates) and plan.fact_abstention_reason is None
         knowledge_task = (
             retrieve_knowledge(
                 plan,
@@ -169,7 +170,7 @@ class L2Handler:
                 user_id=user_id,
                 limit=conditions.limit,
             )
-            if conditions.include_relationships and plan.fact_abstention_reason is None
+            if conditions.include_relationships and bound_subject
             else _empty_list()
         )
 
@@ -184,7 +185,7 @@ class L2Handler:
                 # A scoped search verifies full lineage after local ranking.
                 llm_provider_bridge=None if current_retained_scope() else self._llm_provider_bridge,
             )
-            if conditions.include_assertions and plan.fact_abstention_reason is None
+            if conditions.include_assertions and (bound_subject or plan.literal_owner_id)
             else _empty_list()
         )
 
@@ -193,7 +194,7 @@ class L2Handler:
                 plan,
                 self._store,
             )
-            if conditions.include_tom_snapshot and plan.fact_abstention_reason is None
+            if conditions.include_tom_snapshot and bound_subject
             else _empty_list()
         )
 

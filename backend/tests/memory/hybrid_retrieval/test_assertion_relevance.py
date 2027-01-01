@@ -15,7 +15,7 @@ from magi.memory.hybrid_retrieval.governed_l2_recall import GovernedL2RecallView
 from magi.memory.hybrid_retrieval.grounding import GroundedEntityCandidate, L2GroundingPlan
 from magi.memory.hybrid_retrieval.l2_handler import L2Handler
 from magi.memory.hybrid_retrieval.l2_subdomain_retrievers import retrieve_assertions
-from magi.memory.hybrid_retrieval.models import L2Conditions, RetrievalConfig
+from magi.memory.hybrid_retrieval.models import L2Conditions, L2SemanticFrame, RetrievalConfig
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l2.store import L2CognitionStore
 from magi.memory.retrieval_projection_findings import build_findings
@@ -95,7 +95,7 @@ async def test_local_semantic_ranking_sees_old_fact_and_only_governed_rows(
     monkeypatch.setattr(cross_encoder, "_get_or_create_scorer", AsyncMock(return_value=Scorer()))
     handler = L2Handler(assertion_store, config=RetrievalConfig(cross_encoder_enabled=True))
     result = await handler.execute(L2Conditions(
-        content_query=query, subject_hint="self", predicate_family="preference",
+        content_query=query, semantic_frame=L2SemanticFrame("affinity", "self", "unknown"), predicate_family="preference",
         include_tom_snapshot=False, include_relationships=False, limit=3,
     ), user_id="local_user")
     rows = result["assertions"]
@@ -194,7 +194,7 @@ async def test_next_public_query_uses_refreshed_semantic_ranking_configuration(
                     layer="L2",
                     conditions=L2Conditions(
                         content_query="音乐",
-                        subject_hint="self",
+                        semantic_frame=L2SemanticFrame("affinity", "self", "unknown"),
                         predicate_family="preference",
                         include_relationships=False,
                         include_tom_snapshot=False,
@@ -251,7 +251,7 @@ async def test_zero_relevance_produces_not_found_in_answer_contract(assertion_st
         await _seed(assertion_store, f"food{index}", f"用户喜欢火锅餐厅{index}")
     handler = L2Handler(assertion_store)
     result = await handler.execute(L2Conditions(
-        content_query="我偏爱什么运动", subject_hint="self", predicate_family="preference",
+        content_query="我偏爱什么运动", semantic_frame=L2SemanticFrame("affinity", "self", "unknown"), predicate_family="preference",
         include_relationships=False, include_tom_snapshot=False,
     ), user_id="local_user")
     assert result["assertions"] == []
@@ -291,3 +291,21 @@ async def test_lexical_degradation_abstains_instead_of_inventing_semantics(query
     assert trace["ranking"] == "lexical"
     assert trace["fallback_reason"] == "local_model_disabled"
     assert trace["abstained"] is True
+
+
+@pytest.mark.asyncio
+async def test_untyped_lookup_uses_only_the_original_value_in_the_owner_scope(assertion_store):
+    owner_id = await _seed(assertion_store, "Shanghai", "My home is Shanghai")
+    await _seed(assertion_store, "Shanghai", "Another home", user_id="other")
+    handler = L2Handler(assertion_store)
+    for original, rewrite, expected in [
+        ("Shanghai", "city", [owner_id]),
+        ("Where does Ann live?", "Shanghai", []),
+        ("My home is Shanghai", "Shanghai", []),
+        ("Shang", "Shanghai", []),
+    ]:
+        result = await handler.execute(
+            L2Conditions(content_query=rewrite, original_query=original), user_id="local_user",
+        )
+        assert [row["assertion_id"] for row in result["assertions"]] == expected
+        assert result["entity_cards"] == result["relationships"] == []

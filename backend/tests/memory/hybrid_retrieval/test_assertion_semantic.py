@@ -186,7 +186,6 @@ def _conditions():
     return L2Conditions(
         content_query="我喜欢什么音乐",
         original_query="我喜欢什么音乐？不要推荐新音乐。",
-        subject_hint="self",
         include_tom_snapshot=False,
         include_relationships=False,
         semantic_frame=L2SemanticFrame(

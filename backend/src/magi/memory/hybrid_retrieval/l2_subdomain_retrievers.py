@@ -56,7 +56,7 @@ async def retrieve_assertions(
     trait_families = _infer_assertion_trait_families(plan)
     validation_states = _infer_assertion_states(tc)
 
-    entity_ids = plan.subject_entity_ids
+    entity_ids = [plan.literal_owner_id] if plan.literal_owner_id else plan.subject_entity_ids
     trace = trace if trace is not None else {}
     target_entity_id = plan.object_entity_ids[0] if plan.object_entity_ids else None
     retrieval_config = config or RetrievalConfig()
@@ -69,7 +69,7 @@ async def retrieve_assertions(
         and plan.assertion_query is not None
         else None
     )
-    if plan.content_query.strip() or plan.assertion_query is not None:
+    if plan.literal_owner_id or plan.content_query.strip() or plan.assertion_query is not None:
         assertions = []
         trace.update({"coverage": "all_governed_slots", "page_size": ASSERTION_PAGE_SIZE,
                       "candidate_count": 0, "page_count": 0, "slot_candidate_count": 0})
@@ -82,7 +82,8 @@ async def retrieve_assertions(
             ranked = await rank_assertions(
                 page,
                 query=(plan.original_query or plan.content_query)
-                if plan.assertion_query is not None else plan.content_query,
+                if plan.literal_owner_id or plan.assertion_query is not None else plan.content_query,
+                literal_only=plan.literal_owner_id is not None,
                 limit=max(limit, MAX_CANDIDATES) if semantic else limit,
                 config=retrieval_config, trace=page_trace,
                 allow_trait_match=plan.predicate_family == "profile_fact",

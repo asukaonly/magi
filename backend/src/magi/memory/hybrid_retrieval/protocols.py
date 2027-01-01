@@ -223,12 +223,9 @@ class EntityCatalogProtocol(Protocol):
         self, alias_text: str, *, entity_type: str | None = None,
     ) -> dict[str, Any]: ...
 
-    async def resolve_query_entities(
-        self,
-        query: str,
-        limit: int = ...,
-        entity_types: Optional[List[str]] = ...,
-    ) -> List[Dict[str, Any]]: ...
+    async def list_entities(
+        self, *, entity_ids: list[str], limit: int | None,
+    ) -> list[dict[str, Any]]: ...
 
 
 # ---------------------------------------------------------------------------

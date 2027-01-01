@@ -313,7 +313,7 @@ class TestSemanticFrameEnrichment:
         conditions = decision.plans[0].conditions
         assert isinstance(conditions, L2Conditions)
         assert conditions.semantic_frame is None
-        assert conditions.subject_hint is None
+        assert conditions.content_query == query
         assert conditions.predicate_family is None
 
 

@@ -14,6 +14,7 @@ from magi.memory.hybrid_retrieval.llm_intent import (
     LLMRefinement,
 )
 from magi.memory.hybrid_retrieval.models import (
+    L2SemanticFrame,
     IntentDecision,
     L2Conditions,
     LayerQueryPlan,
@@ -32,11 +33,11 @@ def _make_l2_plan(conditions: L2Conditions) -> IntentDecision:
 def test_llm_evidence_focus_directly_sets_allowed_evidence_classes():
     """When LLM produced evidence_focus='observed', the apply step must set
     allowed_evidence_classes to {EXTERNAL_OBSERVATION} regardless of what
-    predicate_family/subject_hint say."""
+    the predicate family and subject scope say."""
     decider = LLMIntentDecider(provider_bridge=None)
     conditions = L2Conditions(
         content_query="我浏览过哪些公司",
-        subject_hint="self",
+        semantic_frame=L2SemanticFrame("affinity", "self", "unknown"),
         predicate_family="preference",  # Phase 1 rule would say {USER_SELF_REPORT}
     )
     decision = _make_l2_plan(conditions)

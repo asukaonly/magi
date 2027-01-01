@@ -23,6 +23,7 @@ from magi.memory.hybrid_retrieval.governed_l2_recall import (
 )
 from magi.memory.hybrid_retrieval.mode_registry import MODE_REGISTRY
 from magi.memory.hybrid_retrieval.models import (
+    L2SemanticFrame,
     L2Conditions,
     RetrievalConfig,
     RetrievalPayload,
@@ -97,7 +98,7 @@ def _assertion_conditions(*, context_scope: dict | None = None) -> L2Conditions:
     # unconfigured lexical backend understands live -> location.home.
     return L2Conditions(
         content_query="",
-        subject_hint="self",
+        semantic_frame=L2SemanticFrame("lookup", "self", "unknown"),
         context_scope=dict(context_scope or {}),
         include_tom_snapshot=False,
         include_relationships=False,
@@ -142,7 +143,7 @@ def test_governed_temporal_bounds_cover_current_past_range_and_future() -> None:
 def _relationship_conditions(*, context_scope: dict | None = None) -> L2Conditions:
     return L2Conditions(
         content_query="Where do I live?",
-        subject_hint="self",
+        semantic_frame=L2SemanticFrame("profile", "self", "unknown"),
         predicates=["CURRENT_LIVES_IN"],
         predicate_family="profile_fact",
         context_scope=dict(context_scope or {}),

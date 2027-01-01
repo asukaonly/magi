@@ -30,8 +30,8 @@ async def stored_preferences(tmp_path):
 async def test_catalog_category_does_not_filter_specific_preference_before_ranking(stored_preferences):
     handler, jazz = stored_preferences
     result = await handler.execute(L2Conditions(
-        content_query="我喜欢什么音乐", subject_hint="self", predicate_family="preference",
-        semantic_frame=L2SemanticFrame(query_family="affinity", answer_kind="topic", subject_scope="self", entity_mentions=["音乐"]),
+        content_query="我喜欢什么音乐", predicate_family="preference",
+        semantic_frame=L2SemanticFrame(query_family="affinity", answer_kind="topic", subject_scope="self"),
         include_relationships=False, include_tom_snapshot=False,
     ), user_id="local_user")
     assert result["trace"]["grounding_plan"]["object_entity_ids"] == []
@@ -45,7 +45,7 @@ async def test_catalog_category_does_not_filter_specific_preference_before_ranki
 async def test_explicit_object_role_uses_catalog_name_for_opaque_id(stored_preferences):
     handler, jazz = stored_preferences
     result = await handler.execute(L2Conditions(
-        content_query="我喜欢爵士乐吗", subject_hint="self", predicate_family="preference",
+        content_query="我喜欢爵士乐吗", predicate_family="preference",
         semantic_frame=L2SemanticFrame(query_family="affinity", answer_kind="topic", subject_scope="self", object_mentions=["爵士乐"]),
         include_relationships=False, include_tom_snapshot=False,
     ), user_id="local_user")

@@ -16,11 +16,10 @@ def test_unknown_semantics_does_not_invent_owner_family_or_evidence_filter(query
     assert isinstance(conditions, L2Conditions)
     assert conditions.allowed_evidence_classes is None
     assert conditions.semantic_frame is None
-    assert conditions.subject_hint is None
     assert conditions.predicate_family is None
 
 
 def test_temporal_augmentation_does_not_invent_self_attribution():
     plan = _temporal_l2_plan(RetrievalQuery(query="Yesterday Alice liked jazz"), time_range=TimeRange(start=1, end=2))
-    assert plan.conditions.subject_hint is None
+    assert plan.conditions.semantic_frame is None
     assert plan.conditions.allowed_evidence_classes is None

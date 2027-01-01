@@ -357,16 +357,27 @@ after resolving a conversational reference.
 
 - `query_family` — affinity, relationship, profile, activity, lookup
 - `subject_scope` — self, explicit, multi, none
-- `subject_mode` — self, single, multi, none
 - `relation_shape` — single_fact, shared_fact, between_people, comparison, two_hop, unknown
 - `relation_direction` — outgoing, incoming, both, unknown; unknown permits both directions
-- `subject_mentions` / `object_mentions` — role-specific query mentions, used before generic entity order
+- `subject_mentions` / `object_mentions` — literal names for the two roles
 - `answer_kind` — creator, place, topic, person, software, media, unknown
-- `entity_mentions` — raw entity names or mentions extracted from the query for resolution
 - `constraints` — controlled constraints on a target or an interaction
 - `assertion_query` — registered fact slots and their requested value scope
 
-The semantic frame is the authoritative L2 role contract. Only explicit `object_mentions` authorize exact object-id constraints. Free-text catalog matches and category mentions are identity candidates, not proof that the query asks about that exact object. Top-level `entities`, `subject_hint`, and `predicate_family` are derived from it for older execution helpers rather than treated as a separate LLM contract. Explicit-subject grounding must bind the resolved subject entity before graph retrieval. If the semantic frame says the query is about a single explicit entity, the first matching `subject_mentions` entry is the graph subject and matching `object_mentions` entries remain object candidates. Collective multi-person queries that ask for shared, common, or mutual facts use `subject_mode=multi` / `relation_shape=shared_fact` and seed retrieval from every matching subject rather than forcing one person. L2 relationship results must also be scoped back through their `L1` evidence event IDs to the current memory owner; an edge that cannot be verified against the caller's L1 scope must not answer a fact-like query.
+The semantic frame is the only source of query roles. Self binds the authenticated
+owner and has no named subjects. An explicit subject requires one unique catalog
+identity. Multi-subject requests require at least two distinct identities.
+The host verifies every name against the original question and binds each
+through a unique catalog alias or canonical name. The catalog supplies the
+entity type. A rewritten phrase, ID, substring, vector match or answer type
+cannot supply a role. Only `object_mentions` authorize exact object identities.
+Relationship evidence must be verifiable through the caller's L1 event scope.
+
+Without a semantic frame, personal lookup is limited to a complete original
+value or target name on the current owner's governed assertions. It does not
+bind a subject, read a graph or profile, match summaries, or use a rewritten
+phrase. This lookup is unavailable on an unresolved role. The original events
+remain independently searchable under their source permissions.
 
 An explicit affinity semantic-frame answer kind constrains relationship object types;
 multiple admitted types are alternatives (for example, creator results may be

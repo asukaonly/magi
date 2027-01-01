@@ -195,8 +195,6 @@ class L2Conditions:
 
     content_query: str = ""
     original_query: str = ""
-    entities: Optional[List[str]] = None
-    subject_hint: Optional[str] = None
     predicate_family: Optional[str] = None
     relation_intent: Optional[str] = None
     predicate_source: Optional[str] = None
@@ -253,7 +251,6 @@ class L2SemanticFrame:
     query_family: Literal["affinity", "relationship", "profile", "activity", "lookup"]
     subject_scope: Literal["self", "explicit", "multi", "none"]
     answer_kind: Literal["creator", "place", "topic", "person", "software", "media", "unknown"]
-    subject_mode: Literal["self", "single", "multi", "none"] = "none"
     relation_shape: Literal[
         "single_fact",
         "shared_fact",
@@ -265,7 +262,6 @@ class L2SemanticFrame:
     relation_direction: Literal["outgoing", "incoming", "both", "unknown"] = "unknown"
     subject_mentions: List[str] = field(default_factory=list)
     object_mentions: List[str] = field(default_factory=list)
-    entity_mentions: List[str] = field(default_factory=list)
     constraints: List[SemanticConstraint] = field(default_factory=list)
     assertion_query: Optional[AssertionQuery] = None
 

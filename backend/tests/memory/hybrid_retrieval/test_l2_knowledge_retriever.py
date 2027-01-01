@@ -21,7 +21,7 @@ from magi.memory.hybrid_retrieval.grounding import (
     L2GroundingPlan,
 )
 from magi.memory.hybrid_retrieval.l2_knowledge_retriever import retrieve_knowledge
-from magi.memory.hybrid_retrieval.models import TemporalContext
+from magi.memory.hybrid_retrieval.models import L2SemanticFrame, TemporalContext
 
 
 def _make_store() -> MagicMock:
@@ -174,14 +174,9 @@ class TestBatchForwarding:
                     object_mentions=["Shanghai"],
                 ),
             ),
-            resolved_entities=[
-                {
-                    "entity_id": "place:shanghai",
-                    "entity_type": "place",
-                    "canonical_name": "Shanghai",
-                    "confidence": 1.0,
-                }
-            ],
+            resolved_entities={
+                "Shanghai": GroundedEntityCandidate("place:shanghai", "place", "Shanghai", 1.0, "alias")
+            },
             user_id="u1",
         )
         merged = await retrieve_knowledge(plan, store)
@@ -351,11 +346,10 @@ async def test_grounded_soft_edge_policy_changes_real_retrieval(seeded_l2_store,
     plan = build_grounding_plan(
         L2Conditions(
             content_query="liked artists",
-            subject_hint="self",
+            semantic_frame=L2SemanticFrame("lookup", "self", "unknown"),
             predicates=["LIKES"],
             allow_soft_edges=allow_soft,
         ),
-        resolved_entities=[],
         user_id="u1",
     )
     merged = await retrieve_knowledge(plan, store)
@@ -403,7 +397,10 @@ async def test_model_relation_and_hop_fields_control_structured_traversal(
             source_type="chat",
             evidence_class=EvidenceClass.USER_SELF_REPORT.label,
         )
-    response = {"content_query": "music catalog", "reasoning": "Find the requested relation"}
+    response = {
+        "content_query": "music catalog",
+        "semantic_frame": {"query_family": "lookup", "subject_scope": "self", "answer_kind": "unknown"},
+    }
     if relation_present:
         response["relation_intent"] = "likes / is fond of"
     if target_type:
@@ -415,7 +412,6 @@ async def test_model_relation_and_hop_fields_control_structured_traversal(
     bridge.chat.assert_awaited_once()
     conditions = L2Conditions(
         content_query="original",
-        subject_hint="self",
         predicates=None if relation_present else ["LIKES"],
         allow_soft_edges=False,
     )
@@ -440,7 +436,7 @@ async def test_model_relation_and_hop_fields_control_structured_traversal(
         assert conditions.relation_intent is None
         assert conditions.predicate_source == "explicit"
     assert conditions.predicates == ["LIKES"]
-    plan = build_grounding_plan(conditions, resolved_entities=[], user_id="u1")
+    plan = build_grounding_plan(conditions, user_id="u1")
     merged = await _structured_graph_channel(plan, store)
     assert {e["object_id"] for e in merged} == (
         {"person:artist", "media:album"} if target_type else {"person:artist"}

@@ -42,6 +42,7 @@ async def rank_assertions(
     config: RetrievalConfig,
     trace: dict[str, Any],
     allow_trait_match: bool = False,
+    literal_only: bool = False,
     assertion_query: AssertionQuery | None = None,
 ) -> list[dict[str, Any]]:
     """Score one governed page and abstain when no candidate is relevant."""
@@ -49,6 +50,14 @@ async def rank_assertions(
     if not assertions:
         trace["ranking"] = "not_needed"
         return assertions[:limit]
+    if literal_only:
+        literal = query.strip().casefold()
+        selected = [
+            dict(row, _query_relevance_score=1.0) for row in assertions
+            if literal and _answer_text(row, allow_trait_match=False).casefold() == literal
+        ]
+        trace.update(ranking="literal", relevance_gate="exact_answer_value")
+        return selected[:limit]
     if assertion_query is not None:
         catalog = {item.predicate: item for item in assertion_predicate_descriptors()}
         if (
