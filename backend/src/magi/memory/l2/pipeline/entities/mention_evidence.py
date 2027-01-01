@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import unicodedata
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from ....event_contracts import MemoryEvent
-from ...models import L2BatchEvent, L2Phase1Entity
+from ...models import L2Phase1Entity
 
 
 @dataclass(slots=True)
@@ -37,24 +34,3 @@ class PendingEntityResolution:
     @property
     def unresolved(self) -> bool:
         return self.resolved_entity_id is None and self.resolved_confidence is None
-
-
-def mention_evidence_event_ids(
-    *,
-    mention_text: str,
-    normalized_surface: str,
-    evidence_events: Sequence[MemoryEvent | L2BatchEvent] | None,
-    fallback_event_ids: list[str],
-) -> list[str]:
-    if evidence_events is None:
-        return list(fallback_event_ids)
-    candidates = {
-        unicodedata.normalize("NFKC", text.strip()).casefold()
-        for text in (mention_text, normalized_surface) if text.strip()
-    }
-    matched = []
-    for event in evidence_events:
-        content = unicodedata.normalize("NFKC", event.content).casefold()
-        if any(candidate in content for candidate in candidates):
-            matched.append(event.event_id)
-    return matched

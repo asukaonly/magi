@@ -78,6 +78,7 @@ class ScriptedTransport:
                 {
                     "referent_kind": "entity",
                     "surface": claim["object_ref"],
+                    "evidence_ref": claim["evidence_ref"],
                     "normalized_name": claim["object_ref"],
                     "entity_type": claim["object_type"],
                     "specificity": "concrete",

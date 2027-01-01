@@ -56,7 +56,7 @@ async def test_live_misattribution_replay_is_reviewed_before_storage(case, self_
         claim["subject_ref"] = self_ref
     adapter = _FakeAdapter(json.dumps(response), review_responses=[json.dumps(reviews)])
     window = L2EventWindow(
-        events=[L2BatchEvent(event_id="evt", content=case["content"], source="chat")]
+        events=[L2BatchEvent(event_id="evt", user_id="local_user", content=case["content"], source="chat")]
     )
     result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
         event_window=window,
@@ -110,7 +110,7 @@ async def test_review_failure_prevents_extraction_success(response):
     with pytest.raises((RuntimeError, ValueError)):
         await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
             event_window=L2EventWindow(
-                events=[L2BatchEvent(event_id="evt", content=case["content"], source="chat")]
+                events=[L2BatchEvent(event_id="evt", user_id="local_user", content=case["content"], source="chat")]
             ),
             focal_subject={"entity_ref": "user:self"},
         )

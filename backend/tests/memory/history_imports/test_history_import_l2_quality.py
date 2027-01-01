@@ -60,7 +60,7 @@ class _QualityAdapter:
             self.sentences = dict(spans)
             assert len(self.sentences) == len(spans)
             payload = json.loads(json.dumps(self._phase1_payload, ensure_ascii=False))
-            for claim in payload["fact_claims"]:
+            for claim in [*payload.get("entities", []), *payload["fact_claims"]]:
                 assert "supporting_event_ids" not in claim and "evidence_text" not in claim
                 if "target_sentence" in claim:
                     # Script a bad reference when a fixture targets omitted or invented text.
@@ -129,6 +129,7 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
             {
                 "referent_kind": "entity",
                 "surface": "DIIV",
+                "target_sentence": "我一直很喜欢 DIIV，最近又把《Oshin》听了几遍。",
                 "normalized_name": "DIIV",
                 "entity_type": "group",
                 "specificity": "concrete",

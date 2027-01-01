@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.entity_mentions import cited_entities
+
 from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 from magi.llm.embeddings import EmbeddingBatch
 from magi.config.memory_models import PrivacyFilterSettings
@@ -139,12 +141,14 @@ async def test_local_extraction_keeps_restricted_mentions_out_of_remote_queries(
         await host.extraction.extract_and_persist(job)
         prepared = host.extraction._maybe_structured_only.await_args.args[0]
         assert [row["entity_id"] for row in prepared.existing_entities] == ["org"]
-        await host.entities._prepare_phase1_entity_resolution_plan(
-            event=public, phase1_result=L2Phase1Result(entities=[
+        window, proposal = cited_entities(
+            [private, public], L2Phase1Result(entities=[
                 L2Phase1Entity(surface="Acme", entity_type="organization"),
-            ]),
-            evidence_event_ids=[private.event_id, public.event_id], evidence_events=[private, public],
-            allowed_entity_types=None, profile_signal_object_refs=None, projection_leases=(),
+            ]), "E1.S1",
+        )
+        await host.entities._prepare_phase1_entity_resolution_plan(
+            source_events={event.event_id: event for event in window.events}, phase1_result=proposal,
+            allowed_entity_types=None, projection_leases=(),
             owned_sources={},
         )
         model.adapter.request_embeddings.assert_awaited_once_with([public.content])

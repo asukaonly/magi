@@ -3,6 +3,8 @@
 import sqlite3
 
 import pytest
+
+from _shared.entity_mentions import cited_entities
 from magi_plugin_sdk.contracts import ExtractionProfileSpec
 
 from _shared.memory_stores import build_l1_store
@@ -92,10 +94,7 @@ async def test_passive_unreferenced_entity_hints_do_not_eagerly_pollute_catalog_
         ]
     )
     await pipeline.entities.resolve_phase1_entities(
-        event,
-        result,
-        evidence_event_ids=[event.event_id],
-        evidence_events=[event],
+        *cited_entities([event], result, "E1.S1"),
         allowed_entity_types=profile.allowed_entity_types,
     )
     assert {

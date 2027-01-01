@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _shared.entity_mentions import cited_entities
 from _shared.memory_events import projected_event
 from types import SimpleNamespace
 
@@ -192,10 +193,7 @@ async def test_phase1_and_structured_entity_writes_receive_batch_lease(
     )
     with pytest.raises(ProjectionAttemptFencedError):
         await pipeline.entities.resolve_phase1_entities(
-            event,
-            phase1,
-            evidence_event_ids=[lease.event_id],
-            evidence_events=[event],
+            *cited_entities([event], phase1, "E1.S1"),
             projection_leases=[stale],
         )
     assert await catalog.find_by_canonical_name("Magi") == []

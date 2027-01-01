@@ -1,5 +1,6 @@
 """Identity decisions must not follow names or stale type prefixes."""
 
+from _shared.entity_mentions import cited_entities
 from _shared.memory_events import projected_event
 from types import SimpleNamespace
 
@@ -25,9 +26,7 @@ async def pipeline(tmp_path):
 
 async def _resolve_apple(pipeline, *entities):
     return await pipeline.entities.resolve_phase1_entities(
-        L2BatchEvent("same-event", "Apple"),
-        L2Phase1Result(entities=list(entities)),
-        evidence_event_ids=["same-event"],
+        *cited_entities([L2BatchEvent("same-event", "Apple")], L2Phase1Result(entities=list(entities)), "E1.S1"),
     )
 
 
@@ -174,10 +173,10 @@ async def test_same_type_homonyms_have_separate_local_resolution_cache_entries(
         )
 
     first = await pipeline.entities.resolve_phase1_entities(
-        event, fresh_result(), evidence_event_ids=["same-event"]
+        *cited_entities([event], fresh_result(), "E1.S1"),
     )
     second = await pipeline.entities.resolve_phase1_entities(
-        event, fresh_result(), evidence_event_ids=["same-event"]
+        *cited_entities([event], fresh_result(), "E1.S1"),
     )
     assert [item.resolved_entity_id for item in first] == [
         "organization:apple-tech",
@@ -210,12 +209,9 @@ async def test_multi_event_batch_passes_mention_event_context_to_llm_resolution(
     late_event = L2BatchEvent("evt-late", "晚饭准备吃点清淡的")
 
     resolved = await pipeline.entities.resolve_phase1_entities(
-        late_event,
-        L2Phase1Result(
+        *cited_entities([early_event, late_event], L2Phase1Result(
             entities=[L2Phase1Entity(surface="金泽", entity_type="place", confidence=0.95)]
-        ),
-        evidence_event_ids=[early_event.event_id, late_event.event_id],
-        evidence_events=[early_event, late_event],
+        ), "E1.S1"),
     )
 
     assert captured_contexts == ["今天去金泽玩了一圈"]
@@ -226,8 +222,7 @@ async def test_multi_event_batch_passes_mention_event_context_to_llm_resolution(
 async def test_unambiguous_new_entity_allocates_without_competing_candidates(pipeline):
     event = L2BatchEvent("evt-kenrokuen", "去了兼六园，挺好看的")
     resolved = await pipeline.entities.resolve_phase1_entities(
-        event,
-        L2Phase1Result(
+        *cited_entities([event], L2Phase1Result(
             entities=[
                 L2Phase1Entity(
                     surface="兼六园",
@@ -236,9 +231,7 @@ async def test_unambiguous_new_entity_allocates_without_competing_candidates(pip
                     confidence=0.95,
                 )
             ]
-        ),
-        evidence_event_ids=[event.event_id],
-        evidence_events=[event],
+        ), "E1.S1"),
     )
     assert len(resolved) == 1
     assert resolved[0].resolved_entity_id is not None
@@ -248,8 +241,8 @@ async def test_unambiguous_new_entity_allocates_without_competing_candidates(pip
 @pytest.mark.asyncio
 async def test_claim_referenced_entity_uses_lower_allocation_floor_than_standalone(pipeline):
     event = L2BatchEvent("evt-hw", "我家里用的是 cx4121，顺便提到了一个随便说说的名词")
-    resolved = await pipeline.entities.resolve_phase1_entities(
-        event,
+    window, proposal = cited_entities(
+        [event],
         L2Phase1Result(
             entities=[
                 L2Phase1Entity(surface="cx4121", entity_type="hardware", confidence=0.72),
@@ -261,14 +254,14 @@ async def test_claim_referenced_entity_uses_lower_allocation_floor_than_standalo
                     predicate="OWNS",
                     object_ref="cx4121",
                     object_type="hardware",
-                    evidence_text="我家里用的是 cx4121",
+                    evidence_text=event.content,
                     supporting_event_ids=[event.event_id],
                 )
             ],
-        ),
-        evidence_event_ids=[event.event_id],
-        evidence_events=[event],
+        ), "E1.S1",
     )
+    proposal.fact_claims[0].evidence_span = proposal.entities[0].evidence_span
+    resolved = await pipeline.entities.resolve_phase1_entities(window, proposal)
     by_surface = {item.mention_text: item.resolved_entity_id for item in resolved}
     assert by_surface["cx4121"] is not None
     assert by_surface["随便说说的名词"] is None

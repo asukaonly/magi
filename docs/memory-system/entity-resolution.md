@@ -150,9 +150,13 @@ before dispatch.
 
 Phase 1 recalls relevant catalog candidates with aliases and bounded original
 source context. A batch sends identical event text once and groups the mentions
-that use it. Each mention keeps its own key, candidates and candidate evidence,
-and binds its disambiguation context and structured hints to the exact batch
-events that contain that mention rather than only the final event of the batch.
+that use it. Each mention supplies one current sentence label. The host binds
+its surface, aliases, structured hints and disambiguation context to the cited
+source. It rechecks the text, authorship, owner and session before resolution.
+Namesakes in other sentences, including another declaration of a nickname,
+cannot supply identity proposals. A profile literal keeps its own span and
+does not exclude the same spelling in independent evidence. Only a Claim
+from the same sentence can lower the allocation threshold for a mention.
 Single and multiple mentions use the same resolution entry point and decision
 checks. Only keys sent to the current recipient may receive a match or a
 new-identity decision. Undisclosed and omitted mentions remain unresolved.

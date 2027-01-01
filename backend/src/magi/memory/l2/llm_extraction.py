@@ -172,7 +172,7 @@ def _normalize_phase1_contract(
     claim_spans: ClaimSpanIndex,
 ) -> list[str]:
     restore_evidence_refs(payload, ref_labels)
-    normalizations = normalize_phase1_entity_contract(payload, event_window)
+    normalizations = normalize_phase1_entity_contract(payload, claim_spans)
     normalizations.extend(
         normalize_phase1_claim_contract(
             payload,

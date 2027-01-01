@@ -99,6 +99,7 @@ def _extraction_payload() -> dict[str, object]:
             {
                 "referent_kind": "entity",
                 "surface": "Obsidian",
+                "target_sentence": _TOOL_QUOTE,
                 "normalized_name": "Obsidian",
                 "entity_type": "software",
                 "specificity": "concrete",

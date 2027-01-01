@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from magi.memory.l2.claim_spans import ClaimSpanIndex
 from magi.memory.l2.models import L2BatchEvent, L2EventWindow
 from magi.memory.l2.pipeline.entity_grounding import (
     evidence_script_names,
@@ -12,8 +13,8 @@ from magi.memory.l2.pipeline.entity_grounding import (
 from magi.memory.l2.pipeline.history_markdown import HISTORY_DOCUMENT_EVENT_TYPE
 
 
-def _window(content: str, *, event_type: str = "", source: str = "") -> L2EventWindow:
-    return L2EventWindow(
+def _spans(content: str, *, event_type: str = "", source: str = "") -> ClaimSpanIndex:
+    window = L2EventWindow(
         events=[
             L2BatchEvent(
                 event_id="evt-1",
@@ -24,6 +25,7 @@ def _window(content: str, *, event_type: str = "", source: str = "") -> L2EventW
             )
         ]
     )
+    return ClaimSpanIndex.build(window, {"evt-1": "E1"})
 
 
 def _entity(
@@ -37,6 +39,7 @@ def _entity(
 ) -> dict[str, object]:
     return {
         "referent_kind": referent_kind,
+        "evidence_ref": "E1.S1",
         "surface": surface,
         "normalized_name": normalized_name,
         "entity_type": entity_type,
@@ -48,7 +51,7 @@ def _entity(
     }
 
 
-def test_repairs_translated_abstract_entities_and_claim_reference() -> None:
+def test_translated_entity_label_cannot_rewrite_an_independent_claim() -> None:
     surface = "晨间散步"
     translated = "morning walk"
     payload: dict[str, object] = {
@@ -67,6 +70,7 @@ def test_repairs_translated_abstract_entities_and_claim_reference() -> None:
                 "subject_ref": "user:self",
                 "subject_type": "user",
                 "predicate": "LIKES",
+                "evidence_ref": "E1.S1",
                 "object_ref": translated,
                 "object_type": "activity",
             }
@@ -76,7 +80,7 @@ def test_repairs_translated_abstract_entities_and_claim_reference() -> None:
 
     normalizations = normalize_phase1_entity_contract(
         payload,
-        _window(f"我喜欢{surface}，散步时经常听 DIIV。"),
+        _spans(f"我喜欢{surface}，散步时经常听 DIIV。"),
     )
 
     entities = payload["entities"]
@@ -86,12 +90,11 @@ def test_repairs_translated_abstract_entities_and_claim_reference() -> None:
     assert entities[1]["normalized_name"] == "DIIV"
     claims = payload["fact_claims"]
     assert isinstance(claims, list)
-    assert claims[0]["object_ref"] == surface
+    assert claims[0]["object_ref"] == translated
     assert payload["diagnostics"] == {
         "entity_status": "found",
         "repaired_entity_name_count": 1,
         "dropped_entity_alias_count": 1,
-        "rewritten_claim_entity_ref_count": 1,
     }
     assert normalizations
 
@@ -110,7 +113,7 @@ def test_keeps_same_script_normalization() -> None:
 
     normalize_phase1_entity_contract(
         payload,
-        _window("我喜欢有方向但不设具体目的地的旅行方式。"),
+        _spans("我喜欢有方向但不设具体目的地的旅行方式。"),
     )
 
     entities = payload["entities"]
@@ -127,6 +130,7 @@ def test_does_not_rewrite_ambiguous_translated_claim_reference() -> None:
         ],
         "fact_claims": [
             {
+                "evidence_ref": "E1.S1",
                 "object_ref": translated,
                 "object_type": "concept",
             }
@@ -135,7 +139,7 @@ def test_does_not_rewrite_ambiguous_translated_claim_reference() -> None:
 
     normalize_phase1_entity_contract(
         payload,
-        _window("我在比较随性旅行方式和自由旅行方式。"),
+        _spans("我在比较随性旅行方式和自由旅行方式。"),
     )
 
     claims = payload["fact_claims"]
@@ -145,7 +149,7 @@ def test_does_not_rewrite_ambiguous_translated_claim_reference() -> None:
 
 def test_chat_person_surfaces_do_not_supply_alternate_claim_references() -> None:
     payload = {"entities": [_entity("陈凯", "周凯", "person", alias_signals=["阿凯"])]}
-    normalize_phase1_entity_contract(payload, _window("陈凯、周凯和阿凯是同学。", source="chat"))
+    normalize_phase1_entity_contract(payload, _spans("陈凯、周凯和阿凯是同学。", source="chat"))
     [person] = payload["entities"]
     assert person["normalized_name"] == "陈凯"
     assert person["alias_signals"] == []
@@ -166,7 +170,7 @@ def test_keeps_only_aliases_observed_in_current_evidence() -> None:
 
     normalize_phase1_entity_contract(
         payload,
-        _window("我在微信（WeChat）上和朋友聊天。"),
+        _spans("我在微信（WeChat）上和朋友聊天。"),
     )
 
     entities = payload["entities"]
@@ -182,7 +186,7 @@ def test_drops_entity_absent_from_current_evidence() -> None:
         "diagnostics": {"entity_status": "found"},
     }
 
-    normalize_phase1_entity_contract(payload, _window("今天只记录了散步。"))
+    normalize_phase1_entity_contract(payload, _spans("今天只记录了散步。"))
 
     assert payload["entities"] == []
     assert payload["diagnostics"] == {
@@ -207,7 +211,7 @@ def test_drops_proposition_candidate_without_dropping_claim() -> None:
         ],
     }
 
-    normalize_phase1_entity_contract(payload, _window(f"我计划{action}。"))
+    normalize_phase1_entity_contract(payload, _spans(f"我计划{action}。"))
 
     assert payload["entities"] == []
     assert payload["fact_claims"] == [
@@ -241,7 +245,7 @@ def test_semantic_referent_kind_separates_propositions_from_entities() -> None:
 
     normalize_phase1_entity_contract(
         payload,
-        _window(f"我喜欢{sentence_like}，也在练习攀岩和陶艺，并参与 Magi 记忆重构。"),
+        _spans(f"我喜欢{sentence_like}，也在练习攀岩和陶艺，并参与 Magi 记忆重构。"),
     )
 
     entities = payload["entities"]
@@ -267,10 +271,12 @@ def test_preserves_verified_existing_entity_identity_even_for_sentence_like_titl
         "fact_claims": [],
     }
 
-    normalize_phase1_entity_contract(payload, _window(f"I listened to {title}."))
+    spans = _spans(f"I listened to {title}.")
+    normalize_phase1_entity_contract(payload, spans)
 
     assert payload["entities"] == [
         {
+            "_evidence_span": spans.by_ref["E1.S1"],
             "referent_kind": "entity",
             "surface": title,
             "normalized_name": title,
@@ -298,7 +304,7 @@ def test_drops_document_entity_found_only_in_blockquote(source, event_type) -> N
 
     normalize_phase1_entity_contract(
         payload,
-        _window(
+        _spans(
             "我自己的记录。\n\n> 引用中的项目",
             event_type=event_type,
             source=source,
@@ -325,3 +331,20 @@ def test_detects_scripts_from_non_assistant_current_evidence() -> None:
     )
 
     assert evidence_script_names(window) == ("Han", "Latin")
+
+
+def test_only_the_named_sentence_authorizes_a_surface_and_its_aliases() -> None:
+    spans = _spans("I use Orion. Its name used to be Atlas.")
+    item = _entity("Orion", "Atlas", "software", alias_signals=["Atlas"])
+    missing = item.copy()
+    del missing["evidence_ref"]
+    payload = {"entities": [
+        missing, {**item, "evidence_ref": "E1.S2"},
+        {**item, "evidence_text": "Orion"}, {**item, "_evidence_span": spans.by_ref["E1.S1"]},
+        {**item, "supporting_event_ids": ["evt-1"]}, item,
+    ]}
+    normalize_phase1_entity_contract(payload, spans)
+    [accepted] = payload["entities"]
+    assert accepted["normalized_name"] == "Orion"
+    assert accepted["alias_signals"] == []
+    assert accepted["_evidence_span"] is spans.by_ref["E1.S1"]

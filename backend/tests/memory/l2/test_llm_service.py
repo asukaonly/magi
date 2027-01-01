@@ -622,6 +622,7 @@ def test_phase1_applies_language_and_entity_grounding_contract(language: str) ->
                 "entities": [
                     {
                         "referent_kind": "proposition",
+                        "evidence_ref": "E1.S1",
                         "surface": surface,
                         "normalized_name": translated,
                         "entity_type": "activity",
@@ -638,7 +639,7 @@ def test_phase1_applies_language_and_entity_grounding_contract(language: str) ->
                         "subject_ref": "user:self",
                         "subject_type": "user",
                         "predicate": "LIKES",
-                        "object_ref": translated,
+                        "object_ref": surface,
                         "object_type": "activity",
                         "fact_kind": "stable_preference",
                         "temporal_cue": "unspecified",
@@ -679,7 +680,7 @@ def test_phase1_applies_language_and_entity_grounding_contract(language: str) ->
     assert result.diagnostics["entity_status"] == "none"
     assert result.diagnostics["rejected_entity_count"] == 1
     assert result.diagnostics["rejected_non_entity_count"] == 1
-    assert result.diagnostics["repaired_entity_name_count"] == 1
+    assert "repaired_entity_name_count" not in result.diagnostics
     messages = adapter.calls[0]["messages"]
     assert isinstance(messages, list)
     assert f"Configured user language: `{language}`" in messages[1]["content"]
@@ -694,6 +695,7 @@ def test_phase1_short_reply_does_not_reuse_prior_user_text_as_current_evidence()
     payload["entities"] = [
         {
             "referent_kind": "entity",
+            "evidence_ref": "E1.S1",
             "surface": "DIIV",
             "normalized_name": "DIIV",
             "entity_type": "group",
@@ -704,6 +706,7 @@ def test_phase1_short_reply_does_not_reuse_prior_user_text_as_current_evidence()
         },
         {
             "referent_kind": "entity",
+            "evidence_ref": "E1.S1",
             "surface": "新专",
             "normalized_name": "新专",
             "entity_type": "media",

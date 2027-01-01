@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from _shared.entity_mentions import cited_entities
+
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.llm_json_client import L2InvalidJsonResponseError
 from magi.memory.l2.models import L2Phase1Result
@@ -43,10 +45,7 @@ async def test_entity_resolution_json_failure_stays_unresolved(tmp_path) -> None
     )
 
     mentions = await resolver.entities.resolve_phase1_entities(
-        event,
-        phase1_result,
-        evidence_event_ids=[event.event_id],
-        evidence_events=[event],
+        *cited_entities([event], phase1_result, "E1.S1"),
     )
 
     assert len(mentions) == 1

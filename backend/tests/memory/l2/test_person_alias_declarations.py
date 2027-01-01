@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+from _shared.entity_mentions import cited_entities
+
 from magi.core.sqlite import sqlite_connection_async
 from magi.events.events import EventTypes
 from magi.memory.l2.claim_spans import ClaimSpanIndex
@@ -35,17 +37,14 @@ def _pipeline(path):
     return L2Pipeline(None, entity_catalog=L2EntityCatalog(db_path=str(path), vector_enabled=False))
 
 
-async def _project(pipeline, events, result):
+async def _project(pipeline, events, result, *refs):
     return await pipeline.entities.resolve_phase1_entities(
-        events[0],
-        result,
-        evidence_event_ids=[event.event_id for event in events],
-        evidence_events=events,
+        *cited_entities(events, result, *refs),
     )
 
 
 def _bound(event, name, alias, name_ref="E1.S1", alias_ref="E1.S1"):
-    index = ClaimSpanIndex.build(L2EventWindow(events=[event]), {event.event_id: "E1"})
+    index = ClaimSpanIndex.build(L2EventWindow(events=[event]), {event.event_id: name_ref.partition(".")[0]})
     [item] = bind_person_aliases(
         [dict(name=name, alias=alias, name_ref=name_ref, alias_ref=alias_ref)], index
     )
@@ -73,7 +72,7 @@ async def test_declared_nickname_uses_new_contact_and_separate_event_evidence(tm
         entities=[_candidate("林川", is_new=False), _candidate("老林", resolved_id=first_id)],
         person_alias_declarations=[_bound(second, "林川", "老林")],
     )
-    second_mentions = await _project(pipeline, [second], second_result)
+    second_mentions = await _project(pipeline, [second], second_result, "E1.S1")
     second_id = second_mentions[0].resolved_entity_id
     assert second_id and second_id != first_id
     assert {(m.mention_text, m.resolved_entity_id) for m in second_mentions} == {
@@ -85,7 +84,7 @@ async def test_declared_nickname_uses_new_contact_and_separate_event_evidence(tm
     # Repeat the source after reopening the catalog, including its rejected model ID.
     reopened = _pipeline(path)
     assert all(
-        m.resolved_entity_id == second_id for m in await _project(reopened, [second], second_result)
+        m.resolved_entity_id == second_id for m in await _project(reopened, [second], second_result, "E1.S1")
     )
     async with sqlite_connection_async(str(path)) as db:
         rows = await db.execute_fetchall(
@@ -124,10 +123,10 @@ async def test_batch_two_declarations_for_one_nickname_and_source_forgetting(
         entities=[_candidate("Red")],
         person_alias_declarations=[
             _bound(first, "Riley", "Red"),
-            _bound(second, "Morgan", "Red"),
+            _bound(second, "Morgan", "Red", "E2.S1", "E2.S1"),
         ],
     )
-    mentions = await _project(pipeline, [first, second], result)
+    mentions = await _project(pipeline, [first, second], result, "E1.S1")
     ids = {m.evidence_event_ids[0]: m.resolved_entity_id for m in mentions}
     assert len(set(ids.values())) == 2
     for event_id, name in (("alpha", "Riley"), ("beta", "Morgan")):
@@ -147,7 +146,7 @@ async def test_batch_two_declarations_for_one_nickname_and_source_forgetting(
         }
     await store.forget_source_events(["beta"], reason="test")
     assert (await pipeline.state.entity_catalog.resolve_alias("Red"))["entity_id"] == ids["alpha"]
-    assert not await _project(pipeline, [second], result)
+    assert not await _project(pipeline, [second], result, "E1.S1")
 
 
 @pytest.mark.asyncio
@@ -171,7 +170,7 @@ async def test_entity_hints_cannot_supply_an_omitted_naming_decision(tmp_path, c
             )
         ],
     )
-    mentions = await _project(pipeline, [event], result)
+    mentions = await _project(pipeline, [event], result, "E1.S1")
     assert not any(m.declared_person for m in mentions)
     assert not await pipeline.state.entity_catalog.person_alias_owners("老林")
 
@@ -209,7 +208,7 @@ async def test_model_id_cannot_introduce_a_nickname(tmp_path):
     await catalog.upsert_entity(entity_id="known", canonical_name="林川", entity_type="person")
     event = _event("missing", "我昨天遇到老林了。")
     result = L2Phase1Result(entities=[_candidate("老林", resolved_id="known")])
-    assert not await _project(pipeline, [event], result)
+    assert not await _project(pipeline, [event], result, "E1.S1")
     assert not await catalog.person_alias_owners("老林")
 
 
@@ -305,7 +304,7 @@ async def test_bare_shared_alias_cannot_attach_evidence_from_a_model_id_or_norma
     result = L2Phase1Result(
         person_alias_declarations=[
             _bound(first, "周凯", "阿凯"),
-            _bound(second, "陈凯", "阿凯"),
+            _bound(second, "陈凯", "阿凯", "E2.S1", "E2.S1"),
         ]
     )
     introductions = await _project(pipeline, [first, second], result)
@@ -316,19 +315,21 @@ async def test_bare_shared_alias_cannot_attach_evidence_from_a_model_id_or_norma
     named = _event("named", "我说的阿凯指的是陈凯，昨天和他吵架了。")
     extracted = L2Phase1Result(
         entities=[
-            _candidate("阿凯", normalized_name="周凯", resolved_id=first_id),
+            _candidate("阿凯", normalized_name="周凯", resolved_id=first_id) for _ in range(4)
         ],
-        person_alias_declarations=[_bound(named, "陈凯", "阿凯")],
+        person_alias_declarations=[_bound(named, "陈凯", "阿凯", "E2.S1", "E2.S1")],
     )
     both = _event("both", "阿凯昨天跟周凯吵了。")
     quoted = _event("quote", "> 我说的阿凯指的是周凯。")
     withheld = _event("withheld", named.content)
-    output = await _project(pipeline, [bare, named, both, quoted, withheld], extracted)
+    output = await _project(
+        pipeline, [bare, named, both, quoted, withheld], extracted, "E1.S1", "E2.S1", "E3.S1", "E5.S1",
+    )
+    assert all(quoted.event_id not in mention.evidence_event_ids for mention in output)
     assert {(m.evidence_event_ids[0], m.resolved_entity_id) for m in output} == {
         ("bare", None),
         ("named", second_id),
         ("both", None),
-        ("quote", None),
         ("withheld", None),
     }
     claim = L2Phase1FactClaim(
@@ -363,3 +364,24 @@ def test_declared_name_offset_uses_the_selected_snapshot_across_sentences():
     assert proposal.locate(_event("evt", content + " Only joking.")) is None
     assert proposal.locate(_event("other", content)) is None
     assert proposal.locate(_event("evt", content, author_type="assistant")) is None
+
+
+@pytest.mark.asyncio
+async def test_declared_person_cannot_borrow_a_namesake_id_from_another_sentence(tmp_path):
+    pipeline = _pipeline(tmp_path / "memory.db")
+    catalog = pipeline.state.entity_catalog
+    await catalog.upsert_entity(entity_id="person:known", canonical_name="林舟", entity_type="person")
+    event = _event("meeting", "新同事林舟，我叫他老林。我弟弟林舟也来了。")
+    result = L2Phase1Result(
+        person_alias_declarations=[_bound(event, "林舟", "老林")],
+        entities=[_candidate("林舟", is_new=False, resolved_id="person:known")],
+    )
+    try:
+        mentions = await _project(pipeline, [event], result, "E1.S2")
+        [declared_id] = await catalog.person_alias_owners("老林")
+        assert declared_id != "person:known"
+        assert {(item.mention_text, item.resolved_entity_id) for item in mentions} == {
+            ("林舟", declared_id), ("老林", declared_id), ("林舟", "person:known"),
+        }
+    finally:
+        await pipeline.shutdown()

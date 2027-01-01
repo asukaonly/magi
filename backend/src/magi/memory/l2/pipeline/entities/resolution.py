@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from magi.memory.l2.pipeline.model_window import projection_model_window
@@ -12,7 +12,7 @@ from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from .....core.logger import get_logger
 from .....events.events import EventTypes
-from ....event_contracts import MemoryEvent
+from ...claim_spans import ClaimSpan
 from ...entities.catalog import L2EntityCatalog
 from ...entities.catalog.query_encoding import entity_query_sources
 from ...entities.identity import entity_hint_id, normalized_entity_name
@@ -22,7 +22,7 @@ from ...llm_json_client import L2LLMBudgetExceededError, L2LLMJsonError
 from ...models import (
     L2BatchEntityResolutionItem,
     L2BatchEvent,
-    L2ClaimEvidenceMode,
+    L2EventWindow,
     L2EntityCandidate,
     L2EntityResolution,
     L2EntityResolutionMention,
@@ -31,10 +31,13 @@ from ...models import (
     L2ProjectionLease,
     ResolvedEntityMention,
 )
+from ...literal_grounding import grounded_literal_surface
+from ...ontology import is_profile_signal_predicate
+from ...ontology_aliases import canonicalize_predicate
 from ...person_aliases import PersonAliasDeclaration
 from ...phase1_models import L2EntityReferentKind
 from .id_resolution import allocate_identity
-from .mention_evidence import PendingEntityResolution, mention_evidence_event_ids
+from .mention_evidence import PendingEntityResolution
 
 logger = get_logger(__name__)
 
@@ -42,19 +45,17 @@ _STANDALONE_ENTITY_ALLOCATION_CONFIDENCE = 0.9
 _CLAIM_REFERENCED_ENTITY_ALLOCATION_CONFIDENCE = 0.5
 
 
-def _claim_referenced_entity_surfaces(phase1_result: L2Phase1Result) -> set[str]:
-    surfaces: set[str] = set()
-    for claim in phase1_result.fact_claims:
-        for raw in (
-            claim.object_ref,
-            claim.object_surface,
-            claim.subject_ref,
-            claim.subject_surface,
-        ):
-            normalized = normalized_entity_name(str(raw or ""))
-            if normalized:
-                surfaces.add(normalized)
-    return surfaces
+def _is_profile_literal(entity: L2Phase1Entity, result: L2Phase1Result) -> bool:
+    """Exclude only literals belonging to a profile claim on this exact sentence."""
+    span = entity.evidence_span
+    for claim in result.fact_claims:
+        if span is None or span != claim.evidence_span:
+            continue
+        if is_profile_signal_predicate(canonicalize_predicate(claim.predicate)):
+            value = grounded_literal_surface(claim.predicate, claim.object_ref, [span.text])
+            if value and entity.surface in value:
+                return True
+    return False
 
 
 @dataclass(eq=False)
@@ -68,13 +69,10 @@ class EntityResolver:
 
     async def resolve_phase1_entities(
         self,
-        event: MemoryEvent | L2BatchEvent,
+        event_window: L2EventWindow,
         phase1_result: L2Phase1Result,
         *,
-        evidence_event_ids: list[str],
-        evidence_events: Sequence[MemoryEvent | L2BatchEvent] | None = None,
         allowed_entity_types: frozenset[str] | None = None,
-        profile_signal_object_refs: set[str] | None = None,
         projection_leases: Iterable[L2ProjectionLease] = (),
     ) -> list[ResolvedEntityMention]:
         """Register Phase 1 entities in the entity catalog and return resolved mentions.
@@ -86,37 +84,34 @@ class EntityResolver:
         """
         lease_items = tuple(projection_leases)
 
-        source_events = {source.event_id: source for source in evidence_events or [event]}
+        source_events = {event.event_id: event for event in event_window.events}
         declared_mentions: list[ResolvedEntityMention] = []
-        owned_sources: dict[str, set[str]] = {}
+        declared_labels: set[tuple[ClaimSpan, str]] = set()
         declarations = phase1_result.person_alias_declarations
         if allowed_entity_types is not None and "person" not in allowed_entity_types:
             declarations = []
         for declaration in declarations:
             source = source_events.get(declaration.event_id)
-            if not isinstance(source, L2BatchEvent) or (offset := declaration.locate(source)) is None:
+            if source is None or (offset := declaration.locate(source)) is None:
                 continue
-            owned_sources.setdefault(declaration.alias.casefold(), set()).add(declaration.event_id)
-            owned_sources.setdefault(declaration.name.casefold(), set()).add(declaration.event_id)
+            declared_labels.update(declaration.labels)
             declared_mentions.extend(await self._resolve_declared_person_alias(
                 declaration, offset, phase1_result, lease_items,
             ))
         (
             pending,
             llm_batch_items,
-            context_only_mentions,
+            shared_mentions,
         ) = await self._prepare_phase1_entity_resolution_plan(
-            event=event,
             phase1_result=phase1_result,
-            evidence_event_ids=evidence_event_ids,
-            evidence_events=evidence_events,
+            source_events=source_events,
             allowed_entity_types=allowed_entity_types,
-            profile_signal_object_refs=profile_signal_object_refs,
             projection_leases=lease_items,
-            owned_sources=owned_sources,
+            declared_labels=declared_labels,
         )
+        sources = {event.source for event in event_window.events}
         llm_results = await self._resolve_phase1_entity_batch(
-            llm_batch_items, source=event.source,
+            llm_batch_items, source=next(iter(sources)) if len(sources) == 1 else None,
         )
         if llm_results is None:
             degraded_stages = phase1_result.diagnostics.get("degraded_stages")
@@ -126,7 +121,7 @@ class EntityResolver:
             if "entity_resolution" not in degraded_stages:
                 degraded_stages.append("entity_resolution")
 
-        resolved_mentions = declared_mentions + context_only_mentions
+        resolved_mentions = declared_mentions + shared_mentions
         for pending_item in pending:
             await self._finalize_phase1_entity_resolution(
                 pending_item,
@@ -134,7 +129,8 @@ class EntityResolver:
                 projection_leases=lease_items,
             )
             resolved = await self._record_phase1_entity_mention(
-                pending_item, projection_leases=lease_items, introduce_alias=event.source != "chat",
+                pending_item, projection_leases=lease_items,
+                introduce_alias=source_events[pending_item.source_event_ids[0]].source != "chat",
             )
             if resolved is not None:
                 resolved_mentions.append(resolved)
@@ -150,7 +146,7 @@ class EntityResolver:
         source_ids = (declaration.event_id,)
         source_mentions = [
             entity for entity in result.entities if entity.entity_type == "person"
-            and entity.surface in {name, alias}
+            and (entity.evidence_span, entity.surface) in declaration.labels
         ]
         proposed_ids = {entity.resolved_id for entity in source_mentions if entity.resolved_id}
         canonical_proposals = {entity.resolved_id for entity in source_mentions if entity.surface == name}
@@ -207,14 +203,11 @@ class EntityResolver:
     async def _prepare_phase1_entity_resolution_plan(
         self,
         *,
-        event: MemoryEvent | L2BatchEvent,
         phase1_result: L2Phase1Result,
-        evidence_event_ids: list[str],
-        evidence_events: Sequence[MemoryEvent | L2BatchEvent] | None,
+        source_events: dict[str, L2BatchEvent],
         allowed_entity_types: frozenset[str] | None,
-        profile_signal_object_refs: set[str] | None,
         projection_leases: tuple[L2ProjectionLease, ...],
-        owned_sources: dict[str, set[str]],
+        declared_labels: set[tuple[ClaimSpan, str]],
     ) -> tuple[
         list[PendingEntityResolution],
         list[L2BatchEntityResolutionItem],
@@ -222,21 +215,21 @@ class EntityResolver:
     ]:
         pending: list[PendingEntityResolution] = []
         llm_batch_items: list[L2BatchEntityResolutionItem] = []
-        context_only_mentions: list[ResolvedEntityMention] = []
-        claim_referenced_surfaces = _claim_referenced_entity_surfaces(phase1_result)
+        shared_mentions: list[ResolvedEntityMention] = []
         for entity_index, entity in enumerate(phase1_result.entities):
+            span = entity.evidence_span
+            if span is None or entity.surface not in span.text:
+                continue
+            event = source_events.get(span.event_id)
+            if event is None or span.locate(event, span.text) is None or _is_profile_literal(entity, phase1_result):
+                continue
             pending_item = self._build_phase1_entity_resolution_candidate(
                 entity=entity,
                 event=event,
                 allowed_entity_types=allowed_entity_types,
-                profile_signal_object_refs=profile_signal_object_refs,
             )
             if pending_item is None:
                 continue
-            pending_item.referenced_by_claim = bool(
-                normalized_entity_name(pending_item.mention_text) in claim_referenced_surfaces
-                or normalized_entity_name(pending_item.normalized_surface) in claim_referenced_surfaces
-            )
             pending_item.local_mention_key = str(entity_index)
             if projection_leases:
                 from ...batch_models import derive_projection_attempt_key
@@ -244,87 +237,55 @@ class EntityResolver:
                 pending_item.allocation_key = (
                     f"{derive_projection_attempt_key(projection_leases)}:{entity_index}"
                 )
-            pending_item.source_event_ids = tuple(
-                mention_evidence_event_ids(
-                    mention_text=pending_item.mention_text,
-                    normalized_surface=pending_item.normalized_surface,
-                    evidence_events=evidence_events,
-                    fallback_event_ids=evidence_event_ids,
-                )
-            )
-            if pending_item.entity_type == "person" and pending_item.source_event_ids:
-                covered = owned_sources.get(pending_item.mention_text.casefold(), set())
-                pending_item.source_event_ids = tuple(
-                    source_id for source_id in pending_item.source_event_ids if source_id not in covered
-                )
-                if not pending_item.source_event_ids:
+            pending_item.source_event_ids = (event.event_id,)
+            if pending_item.entity_type == "person":
+                if (span, pending_item.mention_text) in declared_labels:
                     continue
-                shared = await self._record_shared_person_alias(
-                    pending_item, evidence_events or [event], projection_leases,
-                )
+                shared = await self._record_shared_person_alias(pending_item, event, projection_leases)
                 if shared is not None:
-                    context_only_mentions.extend(shared)
+                    shared_mentions.extend(shared)
                     continue
-            if not pending_item.source_event_ids:
-                context_only_mention = await self._resolve_context_only_existing_entity(
-                    pending_item,
-                    phase1_result=phase1_result,
-                )
-                if context_only_mention is not None:
-                    context_only_mentions.append(context_only_mention)
-                continue
-            sources = [
-                source for source in evidence_events or [event]
-                if source.event_id in pending_item.source_event_ids
-            ]
-            mention_sources = sources or [event]
-            with entity_query_sources(sources, resolution=True):
+            pending_item.referenced_by_claim = any(
+                claim.evidence_span == span
+                and entity.surface in (claim.subject_surface, claim.object_surface, claim.subject_ref, claim.object_ref)
+                for claim in phase1_result.fact_claims
+            )
+            with entity_query_sources([event], resolution=True):
                 await self._resolve_phase1_entity_candidate_locally(
-                    pending_item,
-                    event=event,
-                    mention_sources=mention_sources,
-                    llm_batch_items=llm_batch_items,
+                    pending_item, event=event, llm_batch_items=llm_batch_items,
                 )
             pending.append(pending_item)
-        return pending, llm_batch_items, context_only_mentions
+        return pending, llm_batch_items, shared_mentions
 
     async def _record_shared_person_alias(
         self, pending: PendingEntityResolution,
-        events: Sequence[MemoryEvent | L2BatchEvent],
+        source: L2BatchEvent,
         leases: tuple[L2ProjectionLease, ...],
     ) -> list[ResolvedEntityMention] | None:
         """Require independent current or clarified identity for a shared nickname."""
-        sources = [event for event in events if event.event_id in pending.source_event_ids]
-        if not sources or any(
-            source.source != "chat" or source.event_type != EventTypes.USER_MESSAGE
-            or source.author_type != "user" for source in sources
-        ):
+        if source.source != "chat" or source.event_type != EventTypes.USER_MESSAGE or source.author_type != "user":
             return None
         owners = await self.catalog.person_alias_owners(pending.mention_text)
         if len(owners) < 2:
             return None
-        recorded_mentions = []
-        for source in sources:
-            if pending.mention_text not in source.content:
-                continue
-            owner_ids = self._grounded_person_owners(source, pending.mention_text, owners)
-            entity_id = next(iter(owner_ids)) if len(owner_ids) == 1 else None
-            scoped = replace(
-                pending, normalized_surface=pending.mention_text, source_event_ids=(source.event_id,),
-                resolved_entity_id=entity_id, resolved_confidence=pending.mention_confidence if entity_id else 0.0,
-            )
-            mention = await self._record_phase1_entity_mention(
-                scoped, projection_leases=leases, introduce_alias=False,
-            )
-            if mention is not None:
-                mention.declared_person = True
-                mention.rejected_reference_names = {key: name for key, name in owners.items() if key != entity_id}
-                recorded_mentions.append(mention)
-        return recorded_mentions
+        owner_ids = self._grounded_person_owners(source, pending.mention_text, owners)
+        entity_id = next(iter(owner_ids)) if len(owner_ids) == 1 else None
+        scoped = replace(
+            pending, normalized_surface=pending.mention_text,
+            resolved_entity_id=entity_id, resolved_confidence=pending.mention_confidence if entity_id else 0.0,
+        )
+        mention = await self._record_phase1_entity_mention(
+            scoped, projection_leases=leases, introduce_alias=False,
+        )
+        if mention is None:
+            return []
+        mention.declared_person = True
+        mention.rejected_reference_names = {key: name for key, name in owners.items() if key != entity_id}
+        return [mention]
 
     @staticmethod
     def _grounded_person_owners(
-        source: MemoryEvent | L2BatchEvent, surface: str, owners: dict[str, str],
+        source: L2BatchEvent, surface: str, owners: dict[str, str],
     ) -> set[str]:
         matches: set[str] = set()
         for hint in (source.metadata_json or {}).get("structured_entity_hints", []):
@@ -335,49 +296,12 @@ class EntityResolver:
                     matches.add(entity_id)
         return matches
 
-    async def _resolve_context_only_existing_entity(
-        self,
-        pending_item: PendingEntityResolution,
-        *,
-        phase1_result: L2Phase1Result,
-    ) -> ResolvedEntityMention | None:
-        proposed_entity_id = str(pending_item.entity.resolved_id or "").strip()
-        if not proposed_entity_id:
-            return None
-        entity_refs = {
-            pending_item.mention_text.strip().casefold(),
-            pending_item.normalized_surface.strip().casefold(),
-            proposed_entity_id.casefold(),
-        }
-        has_grounded_contextual_claim = any(
-            claim.evidence_mode is not L2ClaimEvidenceMode.DIRECT
-            and str(claim.object_ref or "").strip().casefold() in entity_refs
-            for claim in phase1_result.fact_claims
-        )
-        if not has_grounded_contextual_claim:
-            return None
-        existing_entities = await self.catalog.find_by_canonical_name(
-            pending_item.normalized_surface
-        )
-        current = next((row for row in existing_entities if row["entity_id"] == proposed_entity_id), None)
-        if current is None:
-            return None
-        return ResolvedEntityMention(
-            mention_text=pending_item.mention_text,
-            normalized_surface=pending_item.normalized_surface,
-            entity_type=current["entity_type"],
-            resolved_entity_id=proposed_entity_id,
-            confidence=min(pending_item.mention_confidence, 0.75),
-            evidence_event_ids=[],
-        )
-
     def _build_phase1_entity_resolution_candidate(
         self,
         *,
         entity: L2Phase1Entity,
-        event: MemoryEvent | L2BatchEvent,
+        event: L2BatchEvent,
         allowed_entity_types: frozenset[str] | None,
-        profile_signal_object_refs: set[str] | None,
     ) -> PendingEntityResolution | None:
         if not entity.surface or entity.referent_kind is not L2EntityReferentKind.ENTITY:
             return None
@@ -402,7 +326,6 @@ class EntityResolver:
             entity_type=entity_type,
             event=event,
             allowed_entity_types=allowed_entity_types,
-            profile_signal_object_refs=profile_signal_object_refs,
         ):
             return None
         return PendingEntityResolution(
@@ -419,24 +342,9 @@ class EntityResolver:
         mention_text: str,
         normalized_surface: str,
         entity_type: str | None,
-        event: MemoryEvent | L2BatchEvent,
+        event: L2BatchEvent,
         allowed_entity_types: frozenset[str] | None,
-        profile_signal_object_refs: set[str] | None,
     ) -> bool:
-        normalized_profile_value = self.values.normalize_profile_signal_value(normalized_surface)
-        normalized_mention_value = self.values.normalize_profile_signal_value(mention_text)
-        if profile_signal_object_refs and (
-            normalized_profile_value in profile_signal_object_refs
-            or normalized_mention_value in profile_signal_object_refs
-        ):
-            logger.debug(
-                "L2 Phase 1 entity filtered as profile signal value",
-                mention_text=mention_text,
-                entity_type=entity_type,
-                event_id=event.event_id,
-            )
-            return False
-
         if allowed_entity_types is not None and entity_type not in allowed_entity_types:
             logger.debug(
                 "L2 Phase 1 entity filtered by profile",
@@ -469,25 +377,22 @@ class EntityResolver:
         self,
         pending_item: PendingEntityResolution,
         *,
-        event: MemoryEvent | L2BatchEvent,
-        mention_sources: Sequence[MemoryEvent | L2BatchEvent] | None = None,
+        event: L2BatchEvent,
         llm_batch_items: list[L2BatchEntityResolutionItem],
     ) -> None:
-        active_sources = list(mention_sources) if mention_sources else [event]
-        for source_event in active_sources:
-            for hint in (source_event.metadata_json or {}).get("structured_entity_hints", []):
-                if (
-                    isinstance(hint, dict)
-                    and hint.get("source_entity_key")
-                    and normalized_entity_name(str(hint.get("mention_text") or ""))
-                    == normalized_entity_name(pending_item.mention_text)
-                    and hint.get("entity_type") == pending_item.entity_type
-                ):
-                    hint_id = entity_hint_id(
-                        hint, source=source_event.source, event_id=source_event.event_id
-                    )
-                    if await self._bind_existing(pending_item, hint_id, pending_item.mention_confidence):
-                        return
+        for hint in (event.metadata_json or {}).get("structured_entity_hints", []):
+            if (
+                isinstance(hint, dict)
+                and hint.get("source_entity_key")
+                and normalized_entity_name(str(hint.get("mention_text") or ""))
+                == normalized_entity_name(pending_item.mention_text)
+                and hint.get("entity_type") == pending_item.entity_type
+            ):
+                hint_id = entity_hint_id(
+                    hint, source=event.source, event_id=event.event_id
+                )
+                if await self._bind_existing(pending_item, hint_id, pending_item.mention_confidence):
+                    return
         if pending_item.entity.resolved_id:
             if await self._bind_existing(pending_item, pending_item.entity.resolved_id, pending_item.mention_confidence):
                 return
@@ -510,7 +415,6 @@ class EntityResolver:
         await self._queue_phase1_entity_llm_resolution(
             pending_item,
             event=event,
-            mention_sources=active_sources,
             llm_batch_items=llm_batch_items,
         )
 
@@ -518,8 +422,7 @@ class EntityResolver:
         self,
         pending_item: PendingEntityResolution,
         *,
-        event: MemoryEvent | L2BatchEvent,
-        mention_sources: Sequence[MemoryEvent | L2BatchEvent] | None = None,
+        event: L2BatchEvent,
         llm_batch_items: list[L2BatchEntityResolutionItem],
     ) -> None:
         if self.state.llm_service is None or not pending_item.entity_type:
@@ -534,14 +437,8 @@ class EntityResolver:
         if not candidate_entities:
             return
 
-        active_sources = list(mention_sources) if mention_sources else [event]
-        current_texts = list(
-            dict.fromkeys(
-                source.content for source in active_sources if str(source.content or "").strip()
-            )
-        ) or [event.content]
         candidate_entities = await self.entity_evidence.enrich_resolution_candidates(
-            candidate_entities, current_texts=current_texts
+            candidate_entities, current_texts=[event.content]
         )
         if not candidate_entities:
             return
@@ -553,8 +450,8 @@ class EntityResolver:
                 mention=L2EntityResolutionMention(
                     mention_text=pending_item.mention_text,
                     entity_type=pending_item.entity_type,
-                    context_text="\n".join(current_texts),
-                    source_metadata=active_sources[0].metadata_json or {},
+                    context_text=event.content,
+                    source_metadata=event.metadata_json or {},
                 ),
                 candidate_entities=[
                     L2EntityCandidate.from_dict(item) for item in candidate_entities

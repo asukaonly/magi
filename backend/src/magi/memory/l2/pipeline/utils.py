@@ -9,15 +9,7 @@ from typing import Any, Optional, cast
 
 from magi.memory.l2.pipeline.state import PipelineState
 
-from ..models import L2Phase1Result
-from ..ontology import PROFILE_SIGNAL_PREDICATES
 from ..ontology_aliases import canonicalize_predicate
-
-_PROFILE_VALUE_STRIP_CHARS = " \t\r\n'\"“”‘’「」『』（）()[]{}<>《》：:，,。.!！?？"
-_PROFILE_SIGNAL_VALUE_SEPARATOR_RE = re.compile(
-    r"\s*(?:或者|还是|或是|以及|和|或|、|/|，|,|；|;|\bor\b|\band\b)\s*",
-    re.IGNORECASE,
-)
 
 
 @dataclass(eq=False)
@@ -87,39 +79,6 @@ class ProjectionValues:
             return None
         slug = self._slugify(surface)
         return f"{entity_type}:{slug}"
-
-    def normalize_profile_signal_value(self, value: Any) -> str | None:
-        text = str(value or "").strip()
-        if not text:
-            return None
-        _, _, suffix = text.partition(":")
-        candidate = suffix or text
-        candidate = candidate.strip(_PROFILE_VALUE_STRIP_CHARS)
-        candidate = re.sub(r"\s+", " ", candidate).strip()
-        return candidate.casefold() or None
-
-    def collect_profile_signal_object_refs(self, phase1_result: L2Phase1Result) -> set[str]:
-        values: set[str] = set()
-        for claim in phase1_result.fact_claims:
-            predicate = self.normalize_predicate(claim.predicate)
-            if predicate not in PROFILE_SIGNAL_PREDICATES:
-                continue
-            values.update(self._expand_profile_signal_values(claim.object_ref))
-        return values
-
-    def _expand_profile_signal_values(self, value: Any) -> set[str]:
-        text = str(value or "").strip()
-        if not text:
-            return set()
-        values: set[str] = set()
-        normalized = self.normalize_profile_signal_value(text)
-        if normalized:
-            values.add(normalized)
-        for part in _PROFILE_SIGNAL_VALUE_SEPARATOR_RE.split(text):
-            normalized_part = self.normalize_profile_signal_value(part)
-            if normalized_part:
-                values.add(normalized_part)
-        return values
 
     def _slugify(self, value: str) -> str:
         normalized = value.strip().casefold()

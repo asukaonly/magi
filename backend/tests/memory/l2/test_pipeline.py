@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _shared.entity_mentions import cited_entities
 from _shared.memory_events import projected_event
 from _shared.db_schema import apply_chain_schema
 from _shared.memory_stores import build_l1_store, build_memory_store
@@ -953,6 +954,7 @@ async def test_extract_worker_records_mentions_and_resolved_graph_edge():
                 "entities": [
                     {
                         "referent_kind": "entity",
+                        "evidence_ref": "E1.S1",
                         "surface": "魔都",
                         "normalized_name": "上海",
                         "entity_type": "place",
@@ -1039,6 +1041,7 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
             "entities": [
                 {
                     "referent_kind": "entity",
+                    "evidence_ref": "E1.S1",
                     "surface": "DIIV",
                     "normalized_name": "DIIV",
                     "entity_type": "group",
@@ -1049,6 +1052,7 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
                 },
                 {
                     "referent_kind": "entity",
+                    "evidence_ref": "E1.S1",
                     "surface": "新专",
                     "normalized_name": "新专",
                     "entity_type": "media",
@@ -1158,6 +1162,7 @@ async def test_graph_projection_needs_no_wording_model_call(
             "entities": [
                 {
                     "referent_kind": "entity",
+                    "evidence_ref": "E1.S1",
                     "surface": "魔都",
                     "normalized_name": "上海",
                     "entity_type": "place",
@@ -1254,6 +1259,7 @@ async def test_goal_materialization_needs_no_wording_model_call():
             "entities": [
                 {
                     "referent_kind": "entity",
+                    "evidence_ref": "E1.S1",
                     "surface": "去海边",
                     "normalized_name": "海边旅行",
                     "entity_type": "activity",
@@ -1357,6 +1363,7 @@ async def test_goal_text_is_materialized_without_creating_an_activity_entity():
             "entities": [
                 {
                     "referent_kind": "entity",
+                    "evidence_ref": "E1.S1",
                     "surface": "海边",
                     "normalized_name": "海边",
                     "entity_type": "place",
@@ -1471,6 +1478,7 @@ async def test_extract_worker_plumbs_place_and_type_hints_into_episode():
                 "entities": [
                     {
                         "referent_kind": "entity",
+                        "evidence_ref": "E1.S1",
                         "surface": "魔都",
                         "normalized_name": "上海",
                         "entity_type": "place",
@@ -1578,12 +1586,9 @@ async def test_resolved_mention_joins_durable_identity_and_source_evidence():
         try:
             event = _make_memory_event(event_id="event:evt-resolve-mention", content="我好喜欢魔都")
             resolved_mentions = await pipeline.entities.resolve_phase1_entities(
-                event,
-                L2Phase1Result(entities=[L2Phase1Entity(
+                *cited_entities([event], L2Phase1Result(entities=[L2Phase1Entity(
                     surface="魔都", normalized_name="上海", entity_type="place", confidence=0.96,
-                )]),
-                evidence_event_ids=[event.event_id],
-                evidence_events=[event],
+                )]), "E1.S1"),
             )
 
             assert len(resolved_mentions) == 1
@@ -2356,6 +2361,7 @@ async def test_unified_extraction_normalizes_food_and_persists_dislikes_edge():
                     "entities": [
                         {
                             "referent_kind": "entity",
+                            "evidence_ref": "E1.S1",
                             "surface": "西湖醋鱼",
                             "normalized_name": "西湖醋鱼",
                             "entity_type": "dish",
@@ -2433,6 +2439,7 @@ async def test_preference_claim_projects_graph_and_assertion_without_special_sup
                     "entities": [
                         {
                             "referent_kind": "entity",
+                            "evidence_ref": "E1.S1",
                             "surface": "西湖醋鱼",
                             "normalized_name": "西湖醋鱼",
                             "entity_type": "food",
@@ -2541,6 +2548,7 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
                 "entities": [
                     {
                         "referent_kind": "entity",
+                        "evidence_ref": "E1.S2",
                         "surface": "Shanghai",
                         "normalized_name": "Shanghai",
                         "entity_type": "place",
@@ -3011,10 +3019,7 @@ async def test_phase1_resolved_id_preserves_same_name_identities():
         )
 
         resolved_mentions = await pipeline.entities.resolve_phase1_entities(
-            event,
-            phase1_result,
-            evidence_event_ids=[event.event_id],
-            evidence_events=[event],
+            *cited_entities([event], phase1_result, "E1.S1"),
             allowed_entity_types=frozenset({"hardware"}),
         )
 
@@ -3134,6 +3139,7 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
                 "entities": [
                     {
                         "referent_kind": "entity",
+                        "evidence_ref": "E1.S2",
                         "surface": "Shanghai",
                         "normalized_name": "Shanghai",
                         "entity_type": "place",
@@ -3557,9 +3563,7 @@ class TestExtractionInstructions:
             }
         )
         resolved = await pipeline.entities.resolve_phase1_entities(
-            event,
-            phase1,
-            evidence_event_ids=[event.event_id],
+            *cited_entities([event], phase1, "E1.S1"),
             allowed_entity_types=profile.allowed_entity_types,
         )
         assert [(item.normalized_surface, item.entity_type) for item in resolved] == [
@@ -3607,61 +3611,14 @@ class TestEntityTypeFiltering:
         )
         event = _make_memory_event(event_id="evt-filter", content="GitHub SQLite")
         resolved = await pipeline.entities.resolve_phase1_entities(
-            event, phase1, evidence_event_ids=[event.event_id], allowed_entity_types=allowed
+            *cited_entities([event], phase1, "E1.S1"),
+            allowed_entity_types=allowed,
         )
         assert {(item.normalized_surface, item.entity_type) for item in resolved} == expected
         entities = await pipeline.state.entity_catalog.list_entities(limit=10)
         assert {(row["canonical_name"], row["entity_type"]) for row in entities} == expected
         assert {item.resolved_entity_id for item in resolved} == {row["entity_id"] for row in entities}
 
-
-    @pytest.mark.asyncio
-    async def test_profile_signal_value_is_not_registered_as_entity(self, tmp_path):
-        from magi.memory.l2.entities.catalog import L2EntityCatalog
-        from magi.memory.l2.models import L2Phase1Result
-        from magi.memory.l2.pipeline import L2Pipeline
-
-        catalog = L2EntityCatalog(db_path=str(tmp_path / "memory.db"), vector_enabled=False)
-        pipeline = L2Pipeline(None, entity_catalog=catalog)
-
-        phase1_payload = {
-            "entities": [
-                {"referent_kind": "entity", "surface": "哈基米", "normalized_name": "哈基米", "entity_type": "concept", "confidence": 0.95},
-                {"referent_kind": "entity", "surface": "子涵", "normalized_name": "子涵", "entity_type": "concept", "confidence": 0.95},
-                {"referent_kind": "entity", "surface": "GitHub", "normalized_name": "GitHub", "entity_type": "software", "confidence": 0.95},
-            ],
-            "fact_claims": [
-                {
-                    "assertion_mode": "asserted",
-                    "subject_ref": "user:self",
-                    "predicate": "PREFERRED_FORM_OF_ADDRESS",
-                    "object_ref": "哈基米或者子涵",
-                    "object_type": "concept",
-                    "fact_kind": "explicit_fact",
-                    "confidence": 0.3,
-                }
-            ],
-        }
-        phase1_result = L2Phase1Result.from_dict(phase1_payload)
-        event = _make_memory_event(
-            event_id="evt-profile-signal",
-            content="叫我哈基米或者子涵都行吧，我还在用 GitHub",
-        )
-
-        resolved = await pipeline.entities.resolve_phase1_entities(
-            event,
-            phase1_result,
-            evidence_event_ids=["evt-profile-signal"],
-            evidence_events=[event],
-            allowed_entity_types=frozenset({"concept", "software"}),
-            profile_signal_object_refs=pipeline.values.collect_profile_signal_object_refs(phase1_result),
-        )
-
-        assert [mention.normalized_surface for mention in resolved] == ["GitHub"]
-        entities = await pipeline.state.entity_catalog.list_entities(limit=20)
-        assert {entity["canonical_name"] for entity in entities} == {"GitHub"}
-        mentions = await catalog.list_mentions()
-        assert [row["evidence_event_ids"] for row in mentions] == [["evt-profile-signal"]]
 
     @pytest.mark.asyncio
     async def test_vague_references_are_not_registered_as_entities(self, tmp_path):
@@ -3689,10 +3646,7 @@ class TestEntityTypeFiltering:
         )
 
         resolved = await pipeline.entities.resolve_phase1_entities(
-            event,
-            phase1_result,
-            evidence_event_ids=["evt-vague-entity"],
-            evidence_events=[event],
+            *cited_entities([event], phase1_result, "E1.S1", "E1.S1", "E1.S1", "E1.S2", "E1.S2", "E1.S1"),
             allowed_entity_types=frozenset({"person", "other", "software", "media"}),
         )
 
@@ -3811,7 +3765,7 @@ class TestSameNameEntityDedup:
             )
             event = _make_memory_event(event_id=event_id, content=surface)
             mentions = await pipeline.entities.resolve_phase1_entities(
-                event, phase1, evidence_event_ids=[event_id]
+                *cited_entities([event], phase1, "E1.S1"),
             )
             assert len(mentions) == 1
             resolved.append(mentions[0])
@@ -3851,7 +3805,9 @@ class TestEntityResolutionCache:
                 }
             )
             event = _make_memory_event(event_id=event_id, content="test Magi")
-            return await pipeline.entities.resolve_phase1_entities(event, phase1, evidence_event_ids=[event_id])
+            return await pipeline.entities.resolve_phase1_entities(
+                *cited_entities([event], phase1, "E1.S1"),
+            )
 
         first = await resolve_fresh("evt-cache-1")
         assert len(first) == 1 and first[0].resolved_entity_id
@@ -3885,7 +3841,7 @@ class TestEntityResolutionCache:
             })
             event1 = _make_memory_event(event_id="evt-ct-1", content="test Magi sw")
             await pipeline.entities.resolve_phase1_entities(
-                event1, phase1_sw, evidence_event_ids=["evt-ct-1"],
+                *cited_entities([event1], phase1_sw, "E1.S1"),
             )
 
             # Create entity "Magi" as person (different type → different cache key)
@@ -3898,7 +3854,7 @@ class TestEntityResolutionCache:
             })
             event2 = _make_memory_event(event_id="evt-ct-2", content="test Magi person")
             resolved2 = await pipeline.entities.resolve_phase1_entities(
-                event2, phase1_person, evidence_event_ids=["evt-ct-2"],
+                *cited_entities([event2], phase1_person, "E1.S1"),
             )
             assert len(resolved2) == 1
 
@@ -3992,10 +3948,7 @@ class TestGraphCatalogNameIndex:
                 "fact_claims": [],
             })
             resolved_mentions = await pipeline.entities.resolve_phase1_entities(
-                event,
-                phase1_result,
-                evidence_event_ids=[event.event_id],
-                evidence_events=[event],
+                *cited_entities([event], phase1_result, "E1.S1"),
             )
             from magi.memory.l2.extraction_profiles import ExtractionProfile
 

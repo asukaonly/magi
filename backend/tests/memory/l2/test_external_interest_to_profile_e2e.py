@@ -20,6 +20,7 @@ def _external_interest_phase1() -> str:
             "entities": [
                 {
                     "referent_kind": "entity",
+                    "evidence_ref": "E1.S1",
                     "surface": "rock climbing",
                     "normalized_name": "rock climbing",
                     "entity_type": "activity",

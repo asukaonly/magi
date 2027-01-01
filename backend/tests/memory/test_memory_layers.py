@@ -57,6 +57,7 @@ _PLACE_PHASE1 = json.dumps({
     "entities": [
         {
             "referent_kind": "entity",
+            "evidence_ref": "E1.S1",
             "surface": "魔都",
             "normalized_name": "上海",
             "entity_type": "place",

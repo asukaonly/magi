@@ -115,13 +115,20 @@ class ClaimSpanIndex:
         labels = {ref.removeprefix("#") for ref in refs if isinstance(ref, str)}
         return tuple(key for label, key in self._chat_messages.items() if label in labels)
 
-    def bind(self, candidate: dict[str, object]) -> bool:
+    def take_reference(self, candidate: dict[str, object]) -> ClaimSpan | None:
         """Resolve a single wire reference. The provider cannot supply host fields."""
         ref = candidate.pop("evidence_ref", None)
         span = self.by_ref.get(ref) if isinstance(ref, str) else None
         if span is None or not candidate.keys().isdisjoint({
             "evidence_text", "supporting_event_ids", "_evidence_span", "evidence_span",
         }):
+            return None
+        return span
+
+    def bind(self, candidate: dict[str, object]) -> bool:
+        """Populate a claim from its cited span."""
+        span = self.take_reference(candidate)
+        if span is None:
             return False
         candidate.update(
             evidence_text=span.text, supporting_event_ids=[span.event_id], _evidence_span=span,

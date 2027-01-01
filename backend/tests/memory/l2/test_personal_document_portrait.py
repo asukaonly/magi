@@ -200,6 +200,7 @@ def _payload():
         dict(
             referent_kind="entity",
             surface=name,
+            target_sentence=quote,
             normalized_name=name,
             entity_type=kind,
             specificity="concrete",
@@ -208,10 +209,10 @@ def _payload():
             alias_signals=[],
             confidence=0.99,
         )
-        for name, kind, ref in [
-            ("DIIV", "group", "group:diiv"),
-            ("咖啡", "food", "food:coffee"),
-            ("Alice", "person", "person:alice"),
+        for name, kind, ref, quote in [
+            ("DIIV", "group", "group:diiv", _LIKES),
+            ("咖啡", "food", "food:coffee", _DISLIKES),
+            ("Alice", "person", "person:alice", "Alice 告诉我，她叫艾琳。"),
         ]
     ]
     return dict(

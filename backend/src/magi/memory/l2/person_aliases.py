@@ -22,6 +22,10 @@ class PersonAliasDeclaration:
     def event_id(self) -> str:
         return self.name_span.event_id
 
+    @property
+    def labels(self) -> tuple[tuple[ClaimSpan, str], tuple[ClaimSpan, str]]:
+        return (self.name_span, self.name), (self.alias_span, self.alias)
+
     def locate(self, event: L2BatchEvent) -> int | None:
         """Recheck the bound snapshot before allocating a source-local identity."""
         if (self.name_span.locate(event, self.name_span.text) is None

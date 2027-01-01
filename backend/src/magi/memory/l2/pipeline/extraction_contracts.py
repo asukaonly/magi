@@ -68,7 +68,6 @@ class _PreparedExtractionBatch:
 class _Phase1ExtractionFlow:
     phase1_result: Any
     resolved_mentions: list[ResolvedEntityMention]
-    profile_signal_object_refs: set[str]
     semantic_routes: dict[str, SemanticRouteDecision]
     claim_outcomes: list["ClaimProjectionOutcomeDraft"]
 

@@ -7,6 +7,7 @@
         {
           "surface": "赵宁",
           "referent_kind": "entity",
+          "evidence_ref": "E1.S1",
           "normalized_name": "赵宁",
           "entity_type": "person",
           "specificity": "concrete",
@@ -18,6 +19,7 @@
         {
           "surface": "DIIV",
           "referent_kind": "entity",
+          "evidence_ref": "E1.S1",
           "normalized_name": "DIIV",
           "entity_type": "group",
           "specificity": "concrete",
@@ -84,6 +86,7 @@
         {
           "surface": "赵宁",
           "referent_kind": "entity",
+          "evidence_ref": "E1.S1",
           "normalized_name": "赵宁",
           "entity_type": "person",
           "specificity": "concrete",
@@ -95,6 +98,7 @@
         {
           "surface": "DIIV",
           "referent_kind": "entity",
+          "evidence_ref": "E1.S1",
           "normalized_name": "DIIV",
           "entity_type": "group",
           "specificity": "concrete",
@@ -161,6 +165,7 @@
         {
           "surface": "Alice",
           "referent_kind": "entity",
+          "evidence_ref": "E1.S1",
           "normalized_name": "Alice",
           "entity_type": "person",
           "specificity": "concrete",
@@ -172,6 +177,7 @@
         {
           "surface": "DIIV",
           "referent_kind": "entity",
+          "evidence_ref": "E1.S1",
           "normalized_name": "DIIV",
           "entity_type": "group",
           "specificity": "concrete",

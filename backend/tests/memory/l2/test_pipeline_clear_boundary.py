@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.entity_mentions import cited_entities
+
 from magi.memory.l2.batch_models import L2BatchJob
 from magi.memory.l2.pipeline import L2Pipeline
 from magi.memory.operation_barrier import AsyncOperationBarrier
@@ -161,9 +163,7 @@ async def test_pipeline_reset_discards_resolution_cache_and_session_state(tmp_pa
     await pipeline.reset_after_clear()
     assert pipeline.state.cached_resolution(key) is None
     mentions = await pipeline.entities.resolve_phase1_entities(
-        event,
-        L2Phase1Result(entities=[L2Phase1Entity(surface="Private", entity_type="person", confidence=0.95)]),
-        evidence_event_ids=[event.event_id],
+        *cited_entities([event], L2Phase1Result(entities=[L2Phase1Entity(surface="Private", entity_type="person", confidence=0.95)]), "E1.S1"),
     )
     assert len(mentions) == 1
     fresh_id = mentions[0].resolved_entity_id

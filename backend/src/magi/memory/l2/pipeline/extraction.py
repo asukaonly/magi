@@ -609,12 +609,7 @@ class BatchExtractor:
                 await apply_address_reply(store, batch, pending, phase1_result.address_reply)
         self._ground_phase1_result(batch, phase1_result)
         await self.claims.persist_grounded_phase1_claims(batch, phase1_result)
-        profile_signal_object_refs = self.values.collect_profile_signal_object_refs(phase1_result)
-        resolved_mentions = await self._resolve_phase1_mentions(
-            batch,
-            phase1_result,
-            profile_signal_object_refs,
-        )
+        resolved_mentions = await self._resolve_phase1_mentions(batch, phase1_result)
         object_refs = await self.claims.persist_grounded_claim_entity_refs(
             batch,
             phase1_result,
@@ -635,7 +630,6 @@ class BatchExtractor:
         return _Phase1ExtractionFlow(
             phase1_result=phase1_result,
             resolved_mentions=resolved_mentions,
-            profile_signal_object_refs=profile_signal_object_refs,
             semantic_routes=semantic_routes,
             claim_outcomes=[],
         )
@@ -661,21 +655,13 @@ class BatchExtractor:
         self,
         batch: _PreparedExtractionBatch,
         phase1_result: Any,
-        profile_signal_object_refs: set[str],
     ) -> list[ResolvedEntityMention]:
         if not batch.policy.allow_entity_extraction or self.entities is None:
             return []
-        primary_evidence = next(
-            event for event in batch.event_window.events
-            if event.event_id == batch.stored_event.event_id
-        )
         return await self.entities.resolve_phase1_entities(
-            primary_evidence,
+            batch.event_window,
             phase1_result,
-            evidence_event_ids=batch.event_window.event_ids,
-            evidence_events=batch.event_window.events,
             allowed_entity_types=batch.extraction_profile.allowed_entity_types,
-            profile_signal_object_refs=profile_signal_object_refs,
             projection_leases=batch.projection_leases,
         )
 

@@ -102,6 +102,7 @@ class L2Phase1Entity:
     """Entity extracted and resolved during Phase 1."""
 
     surface: str = ""
+    evidence_span: ClaimSpan | None = None
     referent_kind: L2EntityReferentKind | str = L2EntityReferentKind.ENTITY
     normalized_name: str = ""
     entity_type: str = ""
@@ -113,8 +114,10 @@ class L2Phase1Entity:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1Entity":
+        span = payload.get("_evidence_span")
         return cls(
             surface=payload.get("surface", ""),
+            evidence_span=span if isinstance(span, ClaimSpan) else None,
             referent_kind=payload.get("referent_kind", L2EntityReferentKind.UNKNOWN.value),
             normalized_name=payload.get("normalized_name", ""),
             entity_type=payload.get("entity_type", ""),
@@ -137,7 +140,9 @@ class L2Phase1Entity:
         self.confidence = float(self.confidence or 0.0)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        row = asdict(self)
+        row.pop("evidence_span")
+        return row
 
 
 @dataclass(frozen=True, slots=True)

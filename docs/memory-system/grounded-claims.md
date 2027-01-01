@@ -255,13 +255,13 @@ candidate evidence. Prompt guidance should express extraction rules structurally
 instead of embedding reusable, user-like entity values, and the host must reject
 any emitted entity or Claim value that is not grounded in eligible current
 evidence.
-Before typed validation or persistence, the host detects the current evidence
-scripts, requires every entity surface to occur in eligible current evidence,
-restores a normalized name to that surface when it drops any source letter script,
-and rewrites the matching claim reference when the mapping is unambiguous. The
-same rule applies to activities, concepts, topics, and other abstract entities,
-not only proper nouns. Same-script spelling, spacing, and punctuation
-normalization remains allowed. Non-Latin entity names therefore keep their
+Each proposed entity cites one current sentence with `evidence_ref`, using the
+same host index as Claims. Its surface and any aliases must occur in that
+sentence. The host accepts only a normalized name contained in the cited
+surface after Unicode, case and spacing normalization. Otherwise the surface
+itself is used. A label on a proposed or rejected entity cannot rewrite the
+subject or object of a Claim. This also applies to concepts and activities.
+Non-Latin entity names therefore keep their
 original script in catalog names; ASCII slugs are storage identifiers only and
 must not replace the source-language name in user-facing evidence.
 
@@ -609,7 +609,7 @@ second ontology. Existing catalog IDs retain their stored type.
 - New catalog names must identify reusable referents. Phase 1 declares
   `referent_kind=entity` for these, `proposition` for a whole statement or plan,
   and `unknown` for unresolved references. Only concrete `entity` candidates
-  proceed. This semantic judgment belongs to the model; the host validates exact
+  proceed. The model decides whether the referent is reusable. The host validates exact
   source surfaces, registered types, nonempty single-line names of at most 200
   characters, and catalog identity. It does not use action-verb patterns, name
   length heuristics, or platform-name lists to decide what the name means.
