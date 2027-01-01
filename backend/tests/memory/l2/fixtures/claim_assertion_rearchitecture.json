@@ -22,10 +22,9 @@
           "raw_time_expression": "",
           "polarity": "positive",
           "specificity": "concrete",
-          "evidence_text": "我很喜欢 DIIV。",
           "confidence": 0.98,
-          "supporting_event_ids": [],
-          "assertion_mode": "asserted"
+          "assertion_mode": "asserted",
+          "evidence_ref": "E1.S2"
         }
       ],
       "diagnostics": {
@@ -67,12 +66,9 @@
           "raw_time_expression": "今年秋天",
           "polarity": "positive",
           "specificity": "concrete",
-          "evidence_text": "我计划今年秋天去一次海边。",
           "confidence": 0.96,
-          "supporting_event_ids": [
-            "evt-outside-window"
-          ],
-          "assertion_mode": "asserted"
+          "assertion_mode": "asserted",
+          "evidence_ref": "E1.S2"
         }
       ],
       "diagnostics": {
@@ -114,10 +110,9 @@
           "raw_time_expression": "",
           "polarity": "positive",
           "specificity": "concrete",
-          "evidence_text": "Alex visited the Rust language documentation.",
           "confidence": 0.99,
-          "supporting_event_ids": [],
-          "assertion_mode": "asserted"
+          "assertion_mode": "asserted",
+          "evidence_ref": "E1.S1"
         }
       ],
       "diagnostics": {

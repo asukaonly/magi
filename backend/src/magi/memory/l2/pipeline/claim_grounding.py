@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import unicodedata
 
 from ...reply_feedback import feedback_scope
@@ -18,7 +17,9 @@ from ..phase1_models import L2AssertionMode, L2FactKind, L2TemporalCue
 from ..claim_spans import ClaimSpanIndex
 from ..claim_text import claim_object_is_literal
 from ..literal_grounding import MAX_LITERAL_LENGTH, grounded_literal_surface
-from .claim_evidence import locate_claim
+from ..ontology import PROFILE_SIGNAL_PREDICATES
+from ..ontology_aliases import canonicalize_predicate
+from .claim_evidence import selected_claim_evidence
 
 _CONTEXTUAL_CLAIM_CONFIDENCE_CAP = 0.75
 _STYLE = "PREFERRED_COMMUNICATION_STYLE"
@@ -31,8 +32,6 @@ def ground_phase1_fact_claims(
     context_messages: list[dict[str, object]] | None = None,
 ) -> dict[str, int]:
     """Keep only claims grounded in exact current-window evidence."""
-    eligible_events = _eligible_evidence_events(event_window)
-    event_ids = {event.event_id for event, _content in eligible_events}
     feedback_ids = {
         event.event_id for event in event_window.events if feedback_scope(event.metadata_json)
     }
@@ -45,26 +44,24 @@ def ground_phase1_fact_claims(
         phase1_result.person_alias_declarations = [
             item for item in phase1_result.person_alias_declarations if item.event_id not in feedback_ids
         ]
-        if event_ids <= feedback_ids:
+        if all(event.event_id in feedback_ids or event.author_type == "assistant" for event in event_window.events):
             phase1_result.entities.clear()
     context_frame = _normalized_context_frame(context_messages)
     grounded_claims: list[L2Phase1FactClaim] = []
     rejected_count = 0
-    rebound_count = 0
 
     for claim_index, claim in enumerate(phase1_result.fact_claims, start=1):
         if claim.raw_time_expression not in claim.evidence_text:
             claim.raw_time_expression = ""
         if not claim.raw_time_expression:
             claim.calendar_expression = None
-        original_event_ids = _unique_event_ids(claim.supporting_event_ids)
-        valid_original_ids = [event_id for event_id in original_event_ids if event_id in event_ids]
-        grounded_event_ids = _grounded_event_ids(
-            claim=claim,
-            eligible_events=eligible_events,
-        )
-        if feedback_ids.intersection(grounded_event_ids):
-            if not _reviewed_communication_choice(claim, grounded_event_ids, event_window):
+        selected = selected_claim_evidence(claim, event_window)
+        if not selected:
+            rejected_count += 1
+            continue
+        event, _ = selected
+        if event.event_id in feedback_ids:
+            if not _reviewed_communication_choice(claim, event):
                 rejected_count += 1
                 continue
             if claim.predicate.upper() == _STYLE:
@@ -75,17 +72,9 @@ def ground_phase1_fact_claims(
                     continue
                 if claim.fact_kind is L2FactKind.STABLE_PREFERENCE:
                     claim.fact_kind = L2FactKind.EXPLICIT_FACT
-        if not grounded_event_ids or _contextual_claim_rejection_reason(
-            claim,
-            eligible_events=eligible_events,
-            grounded_event_ids=grounded_event_ids,
-            context_frame=context_frame,
-        ) or _literal_claim_rejection_reason(claim, context_frame):
+        if _claim_rejection_reason(claim, event, context_frame):
             rejected_count += 1
             continue
-        if grounded_event_ids != valid_original_ids and original_event_ids:
-            rebound_count += 1
-        claim.supporting_event_ids = grounded_event_ids
         claim.claim_id = f"claim:{claim_index}"
         grounded_claims.append(claim)
 
@@ -93,7 +82,6 @@ def ground_phase1_fact_claims(
     return {
         "kept": len(grounded_claims),
         "rejected": rejected_count,
-        "rebound": rebound_count,
     }
 
 
@@ -106,32 +94,16 @@ def _feedback_style_value(claim: L2Phase1FactClaim) -> str | None:
     return instruction or None
 
 
-def _reviewed_communication_choice(
-    claim: L2Phase1FactClaim, grounded_ids: list[str], window: L2EventWindow,
-) -> bool:
+def _reviewed_communication_choice(claim: L2Phase1FactClaim, event: L2BatchEvent) -> bool:
     """A user scope permits review, never a standing instruction by itself."""
     instruction = claim.chat_instruction
     return bool(
         instruction and instruction.action in {"set", "change", "correct", "stop", "remember"}
-        and grounded_ids == [instruction.event_id]
-        and claim.evidence_span is not None and claim.evidence_span.event_id == instruction.event_id
+        and instruction.event_id == event.event_id and feedback_scope(event.metadata_json) == "user"
         and claim.predicate.upper() in {
             _STYLE, "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
         }
-        and any(
-            event.event_id == instruction.event_id and feedback_scope(event.metadata_json) == "user"
-            for event in window.events
-        )
     )
-
-
-def _grounded_event_ids(
-    *,
-    claim: L2Phase1FactClaim,
-    eligible_events: list[tuple[L2BatchEvent, str]],
-) -> list[str]:
-    """Check the chosen occurrence. The reviewer decides what the statement supports."""
-    return [event.event_id for event, _ in eligible_events if locate_claim(claim, event) is not None]
 
 
 def normalize_phase1_claim_contract(
@@ -147,7 +119,6 @@ def normalize_phase1_claim_contract(
     if not isinstance(raw_claims, list):
         return normalizations
 
-    eligible_events = _eligible_evidence_events(event_window)
     context_frame = _normalized_context_frame(context_messages)
     kept_claims: list[dict[str, object]] = []
     rejected_count = 0
@@ -171,8 +142,6 @@ def normalize_phase1_claim_contract(
             .strip()
             .casefold()
         )
-        if not isinstance(candidate.get("supporting_event_ids"), list):
-            candidate["supporting_event_ids"] = []
         if not isinstance(candidate.get("antecedent_event_ids"), list):
             candidate["antecedent_event_ids"] = []
         try:
@@ -188,25 +157,15 @@ def normalize_phase1_claim_contract(
                 f"fact_claims[{index}]: dropped candidate " f"(missing {missing_semantic_field})"
             )
             continue
-        grounded_event_ids = _grounded_event_ids(
-            claim=typed_claim,
-            eligible_events=eligible_events,
+        selected = selected_claim_evidence(typed_claim, event_window)
+        rejection_reason = (
+            _claim_rejection_reason(typed_claim, selected[0], context_frame)
+            if selected else "missing exact current evidence"
         )
-        rejection_reason = None if grounded_event_ids else "missing exact current evidence"
-        rejection_reason = rejection_reason or _contextual_claim_rejection_reason(
-            typed_claim,
-            eligible_events=eligible_events,
-            grounded_event_ids=grounded_event_ids,
-            context_frame=context_frame,
-        )
-        rejection_reason = rejection_reason or _literal_claim_rejection_reason(typed_claim, context_frame)
         if (
-            not rejection_reason
+            not rejection_reason and selected
             and typed_claim.predicate.upper() == _STYLE
-            and any(
-                event.event_id in grounded_event_ids and feedback_scope(event.metadata_json) == "user"
-                for event, _ in eligible_events
-            )
+            and feedback_scope(selected[0].metadata_json) == "user"
         ):
             # Check the original extraction first. Never repair an invented
             # value or expand a candidate after the reviewer has approved it.
@@ -279,39 +238,30 @@ def normalize_phase1_claim_raw_time_expressions(
     return normalizations
 
 
-def _contextual_claim_rejection_reason(
-    claim: L2Phase1FactClaim,
-    *,
-    eligible_events: list[tuple[L2BatchEvent, str]],
-    grounded_event_ids: list[str],
-    context_frame: list[dict[str, object]],
+def _claim_rejection_reason(
+    claim: L2Phase1FactClaim, event: L2BatchEvent, context_frame: list[dict[str, object]],
 ) -> str | None:
     assertion_mode = L2AssertionMode(claim.assertion_mode)
     if assertion_mode is not L2AssertionMode.ASSERTED:
         return f"non_asserted_proposition:{assertion_mode.value}"
-    for event, _ in eligible_events:
-        if event.event_id not in grounded_event_ids:
-            continue
-        if claim.subject_type.casefold() == "user" and event.author_type.strip().casefold() != "user":
-            return "user subject lacks authored evidence"
-        # A transient self reference cannot name a different user. Persistence
-        # requires a concrete owner before resolving this request-local token.
-        if not resolve_subject_ref(claim.subject_ref, claim.subject_type, user_entity_id(event.user_id) or "user:self"):
-            return "invalid subject for evidence owner"
+    by_user = event.author_type.strip().casefold() == "user"
+    if not by_user and (
+        claim.subject_type.casefold() == "user"
+        or canonicalize_predicate(claim.predicate) in PROFILE_SIGNAL_PREDICATES
+    ):
+        return "user subject or profile signal lacks authored evidence"
+    # A transient self reference cannot name a different user. Persistence
+    # requires a concrete owner before resolving this request-local token.
+    if not resolve_subject_ref(claim.subject_ref, claim.subject_type, user_entity_id(event.user_id) or "user:self"):
+        return "invalid subject for evidence owner"
     mode = L2ClaimEvidenceMode.from_value(claim.evidence_mode)
-    antecedent_ids = _unique_event_ids(claim.antecedent_event_ids)
+    antecedent_ids = claim.antecedent_event_ids
     if mode is L2ClaimEvidenceMode.DIRECT:
         if antecedent_ids:
             return "direct claim cites context"
-        claim.antecedent_event_ids = []
-        return None
+        return _literal_claim_rejection_reason(claim, context_frame)
 
-    grounded_by_user = any(
-        event.event_id in grounded_event_ids
-        and str(event.author_type or "").strip().casefold() == "user"
-        for event, _content in eligible_events
-    )
-    if not grounded_by_user:
+    if not by_user:
         return "contextual claim lacks current user authority"
 
     if mode is L2ClaimEvidenceMode.CONFIRMATION:
@@ -322,12 +272,9 @@ def _contextual_claim_rejection_reason(
         required_ids = _required_clarification_antecedent_ids(context_frame)
         if not required_ids or antecedent_ids != required_ids:
             return "clarification does not cite the immediate context frame"
-        if len(_normalize_evidence_text(claim.evidence_text)) > 200:
-            return "clarification is not a short reply"
 
-    claim.antecedent_event_ids = required_ids
     claim.confidence = min(claim.confidence, _CONTEXTUAL_CLAIM_CONFIDENCE_CAP)
-    return None
+    return _literal_claim_rejection_reason(claim, context_frame)
 
 
 def _literal_claim_rejection_reason(
@@ -396,37 +343,6 @@ def _required_clarification_antecedent_ids(
     if prior_user is None:
         return []
     return [str(prior_user["event_id"]), str(last_message["event_id"])]
-
-
-def _eligible_evidence_events(
-    event_window: L2EventWindow,
-) -> list[tuple[L2BatchEvent, str]]:
-    return [
-        (event, event.content)
-        for event in event_window.events
-        if _is_evidence_event(event)
-    ]
-
-
-def _is_evidence_event(event: L2BatchEvent) -> bool:
-    return str(event.author_type or "").strip().casefold() != "assistant"
-
-
-def _normalize_evidence_text(value: object) -> str:
-    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _unique_event_ids(values: list[str]) -> list[str]:
-    unique: list[str] = []
-    seen: set[str] = set()
-    for value in values:
-        event_id = str(value or "").strip()
-        if not event_id or event_id in seen:
-            continue
-        seen.add(event_id)
-        unique.append(event_id)
-    return unique
 
 
 __all__ = [

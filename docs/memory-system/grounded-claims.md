@@ -119,7 +119,7 @@ durable until corrected even when its source sentence has no lexical time cue.
 Same-session dialogue context is a bounded interpretation frame, not free-form
 evidence. The frame contains at most the three closest messages that precede
 the current event by session sequence; future messages are excluded. Direct
-claims remain fully grounded in the current quote. A short reply may use
+claims remain fully grounded in the current quote. A reply may use
 `clarification` only when it cites the nearest user statement and intervening
 assistant question, or `confirmation` only when the current user gives an
 unambiguous confirmation of the immediately preceding assistant proposition.
@@ -127,7 +127,17 @@ The model must label weak acknowledgements as `uncertain`; the host does not
 maintain a whitelist of confirmation words. It validates the bounded antecedent
 identities and current user authorship. Older context cannot authorize a claim. Contextual
 claims keep the current user quote as their evidence, carry antecedent event IDs
-separately, and receive a lower confidence cap.
+separately, and receive a lower confidence cap. Reply length cannot grant or
+revoke that authority.
+
+A Phase 1 Claim cites exactly one current, host-issued sentence reference
+(or an entire scoped feedback instruction). The host carries the selected
+event, immutable text and character offsets through review and verifies
+them again before storage. A missing binding, ambiguous event ID, changed
+source, owner, session or content invalidates that candidate. The writer
+cannot substitute a similar quote, add every event with matching text, or
+replace a missing antecedent with a different message.
+
 Each extracted Claim keeps the subject of its selected evidence. Only
 user-authored sources can support a user subject. A user subject must
 refer to the event owner. A third-party subject cannot resolve to a user

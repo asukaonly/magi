@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import Any
 
 import aiosqlite
 
@@ -17,7 +17,7 @@ from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ....utils.calendar_timezone import calendar_timezone_id_from_metadata
 from ...event_contracts import MemoryEvent
-from ...evidence import EvidenceClassification, classify_event_evidence
+from ...evidence import classify_event_evidence
 from ...evidence.independence import independent_evidence_key
 from ...l1.event_store import L1EventStore
 from ..claim_spans import ClaimSpan
@@ -32,7 +32,7 @@ from ..claims.models import (
 from ..claims.reprojection_write import apply_occurrence_conflict
 from ..entities.identity import resolve_subject_ref
 from ..document_policy import is_personal_document
-from ..models import L2BatchEvent, L2Phase1FactClaim, ResolvedEntityMention
+from ..models import L2BatchEvent, L2ClaimEvidenceMode, L2Phase1FactClaim, ResolvedEntityMention
 from ..ontology_aliases import canonicalize_predicate
 from ..semantic_routing import (
     ROUTE_CONTRACT_VERSION,
@@ -41,7 +41,7 @@ from ..semantic_routing import (
     SemanticRouteInput,
     derive_semantic_route,
 )
-from .claim_evidence import find_claim_evidence_occurrence, grounded_claim_evidence_class
+from .claim_evidence import grounded_claim_evidence_class, selected_claim_evidence
 from .extraction_contracts import ClaimProjectionOutcomeDraft, _PreparedExtractionBatch
 from .source_time_policy import resolve_event_time_semantics
 from .temporal_claims import resolve_claim_temporal_fields
@@ -122,67 +122,49 @@ def _claim_event_links(
     *,
     antecedent_events: dict[str, MemoryEvent],
 ) -> list[ClaimEvidenceInput]:
-    events = {batch_event.event_id: batch_event for batch_event in batch.event_window.events}
-    raw_events = {event.event_id: event for event, _classification, _policy in batch.eligible_events}
-    classifications: dict[str, EvidenceClassification] = {
-        event.event_id: classification for event, classification, _policy in batch.eligible_events
-    }
-    evidence_mode = str(getattr(claim.evidence_mode, "value", claim.evidence_mode))
-    links: list[ClaimEvidenceInput] = []
-    for event_id in claim.supporting_event_ids:
-        batch_event = events.get(event_id)
-        if batch_event is None or batch_event.user_id != batch.stored_event.user_id:
-            return []
-        time_semantics = resolve_event_time_semantics(batch_event)
-        classification = classifications.get(event_id)
-        links.append(
-            ClaimEvidenceInput(
-                event_id=event_id,
-                link_role="supporting",
-                required_for_grounding=False,
-                event_time=batch_event.timestamp,
-                timestamp_confidence=time_semantics.timestamp_confidence,
-                timestamp_quality=time_semantics.timestamp_quality,
-                timestamp_anchor_source=time_semantics.timestamp_anchor_source,
-                evidence_rule_version=EVIDENCE_RULE_VERSION,
-                evidence_mode=evidence_mode,
-                source_type=batch_event.source,
-                source_domain=_event_memory_domain(batch, event_id),
-                author_type=batch_event.author_type,
-                evidence_class=(
-                    grounded_claim_evidence_class(claim, classification)
-                    if classification is not None
-                    else None
-                ),
-                evidence_locator={
-                    **(
-                        _evidence_locator(
-                            batch_event.content,
-                            claim.evidence_text,
-                            selected=_selected_range(batch_event, claim.evidence_span, claim.evidence_text),
-                            event_type=batch_event.event_type,
-                            source=batch_event.source,
-                            author_type=batch_event.author_type,
-                        )
-                        or {}
-                    ),
-                    "content_source": batch_event.content_source,
-                    "content_hash": hashlib.sha256(batch_event.content.encode("utf-8")).hexdigest(),
-                    "independent_evidence_key": independent_evidence_key({
-                        **batch_event.to_dict(), "content": raw_events[event_id].content,
-                    }),
-                    "assertion_mode": claim.assertion_mode.value,
-                    "event_evidence_class": (
-                        classification.evidence_class if classification else None
-                    ),
-                },
-                calendar_timezone_id=calendar_timezone_id_from_metadata(batch_event.metadata_json),
-            )
-        )
+    selected = selected_claim_evidence(claim, batch.event_window)
+    if not selected:
+        return []
+    event, span = selected
+    sources = [item for item in batch.eligible_events if item[0].event_id == event.event_id]
+    if len(sources) != 1 or event.user_id != batch.stored_event.user_id:
+        return []
+    source, classification, _ = sources[0]
+    if (source.user_id, source.session_id, source.author_type, source.source, source.event_type) != (
+        event.user_id, event.session_id, event.author_type, event.source, event.event_type,
+    ):
+        return []
+    time_semantics = resolve_event_time_semantics(event)
+    evidence_mode = L2ClaimEvidenceMode.from_value(claim.evidence_mode).value
+    links = [ClaimEvidenceInput(
+        event_id=event.event_id,
+        link_role="supporting",
+        required_for_grounding=False,
+        event_time=event.timestamp,
+        timestamp_confidence=time_semantics.timestamp_confidence,
+        timestamp_quality=time_semantics.timestamp_quality,
+        timestamp_anchor_source=time_semantics.timestamp_anchor_source,
+        evidence_rule_version=EVIDENCE_RULE_VERSION,
+        evidence_mode=evidence_mode,
+        source_type=event.source,
+        source_domain=source.memory_domain.label,
+        author_type=event.author_type,
+        evidence_class=grounded_claim_evidence_class(claim, classification),
+        evidence_locator={
+            **_evidence_locator(event, span),
+            "independent_evidence_key": independent_evidence_key(source.to_dict()),
+            "assertion_mode": claim.assertion_mode.value,
+            "event_evidence_class": classification.evidence_class,
+        },
+        calendar_timezone_id=calendar_timezone_id_from_metadata(event.metadata_json),
+    )]
     for event_id in claim.antecedent_event_ids:
         antecedent_event = antecedent_events.get(event_id)
-        if antecedent_event is None:
-            continue
+        if (
+            antecedent_event is None or antecedent_event.user_id != event.user_id
+            or antecedent_event.session_id != event.session_id or event_id == event.event_id
+        ):
+            return []
         time_semantics = resolve_event_time_semantics(antecedent_event)
         classification = classify_event_evidence(antecedent_event)
         links.append(
@@ -242,48 +224,19 @@ async def _load_antecedent_events(
     return hydrated
 
 
-def _event_memory_domain(batch: _PreparedExtractionBatch, event_id: str) -> str | None:
-    for event, _classification, _policy in batch.eligible_events:
-        if event.event_id == event_id:
-            return cast(str | None, event.memory_domain.label)
-    return None
-
-
-def _selected_range(
-    event: L2BatchEvent, span: ClaimSpan | None, quote: str,
-) -> tuple[int, int] | None:
-    if span is None:
-        return None
-    occurrence = span.locate(event, quote)
-    if occurrence is None:
-        raise ValueError("Selected claim evidence changed after grounding")
-    return occurrence
-
-
-def _evidence_locator(
-    content: str,
-    evidence_text: str,
-    *,
-    event_type: str = "",
-    source: str = "",
-    author_type: str = "user",
-    selected: tuple[int, int] | None = None,
-) -> dict[str, Any]:
-    quote = str(evidence_text or "")
-    requires_authored_prose = author_type.strip().casefold() == "user" or is_personal_document(
-        source=source, event_type=event_type
-    )
-    occurrence = selected or find_claim_evidence_occurrence(
-        content, quote, event_type=event_type, source=source, author_type=author_type
-    )
-    start, end = occurrence if occurrence is not None else (-1, -1)
-    locator = {
-        "start": start if start >= 0 else None,
-        "end": end if end >= 0 else None,
-        "quote_hash": hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+def _evidence_locator(event: L2BatchEvent, span: ClaimSpan) -> dict[str, Any]:
+    """Serialize the verified source coordinates without searching for a second match."""
+    locator: dict[str, Any] = {
+        "start": span.start,
+        "end": span.end,
+        "quote_hash": hashlib.sha256(span.text.encode("utf-8")).hexdigest(),
+        "content_source": event.content_source,
+        "content_hash": span.content_hash,
     }
-    if requires_authored_prose:
-        locator["attribution"] = "author_prose" if start >= 0 else None
+    if event.author_type.strip().casefold() == "user" or is_personal_document(
+        source=event.source, event_type=event.event_type,
+    ):
+        locator["attribution"] = "author_prose"
     return locator
 
 

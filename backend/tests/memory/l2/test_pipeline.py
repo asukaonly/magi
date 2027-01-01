@@ -3748,49 +3748,31 @@ class TestEntityTypeFiltering:
         assert prepared[0]["object_id"] == "product:magi"
 
     def test_profile_signal_claim_requires_current_user_evidence(self):
-        from magi.memory.l2.models import L2BatchEvent, L2Phase1Result
-        from magi.memory.l2.pipeline import L2Pipeline
+        from magi.memory.l2.claim_spans import ClaimSpanIndex
+        from magi.memory.l2.models import L2BatchEvent, L2EventWindow
+        from magi.memory.l2.pipeline.claim_grounding import normalize_phase1_claim_contract
+        from magi.memory.l2.prompt_evidence_refs import evidence_ref_labels
 
-        pipeline = L2Pipeline(None)
-        phase1_result = L2Phase1Result.from_dict({
-            "entities": [],
-            "fact_claims": [
-                {
-                    "assertion_mode": "asserted",
-                    "subject_ref": "user:self",
-                    "predicate": "REAL_NAME",
-                    "object_ref": "苏眠",
-                    "object_type": "person",
-                    "fact_kind": "explicit_fact",
-                    "evidence_text": "我是苏眠。",
-                    "confidence": 0.8,
-                },
-                {
-                    "assertion_mode": "asserted",
-                    "subject_ref": "user:self",
-                    "predicate": "PREFERRED_FORM_OF_ADDRESS",
-                    "object_ref": "子涵",
-                    "object_type": "concept",
-                    "fact_kind": "explicit_fact",
-                    "evidence_text": "叫我子涵就好。",
-                    "confidence": 0.8,
-                },
-            ],
-        })
-        events = [
-            L2BatchEvent(
-                event_id="evt-profile-evidence",
-                content="你可以叫我子涵就好。",
-                author_type="user",
-            )
-        ]
-
-        rejected_count = pipeline.values.filter_ungrounded_profile_signal_claims(phase1_result, events)
-
-        assert rejected_count == 1
-        assert [claim.predicate for claim in phase1_result.fact_claims] == [
-            "PREFERRED_FORM_OF_ADDRESS"
-        ]
+        window = L2EventWindow(events=[
+            L2BatchEvent("other", "我是苏眠。", author_type="external", source="feed"),
+            L2BatchEvent("owner", "你可以叫我子涵就好。", author_type="user"),
+        ])
+        payload = {"fact_claims": [
+            {
+                "assertion_mode": "asserted", "subject_ref": "person:one", "subject_type": "person",
+                "predicate": "REAL_NAME", "object_ref": "苏眠", "object_type": "person",
+                "evidence_ref": "E1.S1", "temporal_cue": "stable",
+            },
+            {
+                "assertion_mode": "asserted", "subject_ref": "user:self", "predicate": "PREFERRED_FORM_OF_ADDRESS",
+                "object_ref": "子涵", "object_type": "concept", "evidence_ref": "E2.S1", "temporal_cue": "stable",
+            },
+        ]}
+        normalize_phase1_claim_contract(
+            payload, window, claim_spans=ClaimSpanIndex.build(window, evidence_ref_labels(window, None)),
+        )
+        assert payload["diagnostics"]["rejected_fact_claim_count"] == 1
+        assert [claim["predicate"] for claim in payload["fact_claims"]] == ["PREFERRED_FORM_OF_ADDRESS"]
 
 
 class TestSameNameEntityDedup:

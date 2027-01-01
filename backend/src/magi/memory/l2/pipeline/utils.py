@@ -9,10 +9,9 @@ from typing import Any, Optional, cast
 
 from magi.memory.l2.pipeline.state import PipelineState
 
-from ..models import L2BatchEvent, L2Phase1FactClaim, L2Phase1Result
+from ..models import L2Phase1Result
 from ..ontology import PROFILE_SIGNAL_PREDICATES
 from ..ontology_aliases import canonicalize_predicate
-from .claim_evidence import locate_claim
 
 _PROFILE_VALUE_STRIP_CHARS = " \t\r\n'\"“”‘’「」『』（）()[]{}<>《》：:，,。.!！?？"
 _PROFILE_SIGNAL_VALUE_SEPARATOR_RE = re.compile(
@@ -107,46 +106,6 @@ class ProjectionValues:
                 continue
             values.update(self._expand_profile_signal_values(claim.object_ref))
         return values
-
-    def filter_ungrounded_profile_signal_claims(
-        self,
-        phase1_result: L2Phase1Result,
-        events: list[L2BatchEvent],
-    ) -> int:
-        user_events = [
-            event
-            for event in events
-            if str(event.author_type or "").strip().casefold() == "user"
-        ]
-        if not user_events:
-            rejected_count = sum(
-                1
-                for claim in phase1_result.fact_claims
-                if self.normalize_predicate(claim.predicate) in PROFILE_SIGNAL_PREDICATES
-            )
-            phase1_result.fact_claims = [
-                claim
-                for claim in phase1_result.fact_claims
-                if self.normalize_predicate(claim.predicate) not in PROFILE_SIGNAL_PREDICATES
-            ]
-            return rejected_count
-
-        filtered_claims: list[L2Phase1FactClaim] = []
-        rejected_count = 0
-        for claim in phase1_result.fact_claims:
-            predicate = self.normalize_predicate(claim.predicate)
-            if predicate not in PROFILE_SIGNAL_PREDICATES:
-                filtered_claims.append(claim)
-                continue
-            if any(
-                locate_claim(claim, event) is not None
-                for event in user_events
-            ):
-                filtered_claims.append(claim)
-                continue
-            rejected_count += 1
-        phase1_result.fact_claims = filtered_claims
-        return rejected_count
 
     def _expand_profile_signal_values(self, value: Any) -> set[str]:
         text = str(value or "").strip()

@@ -9,8 +9,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi.memory.event_contracts import MemoryEvent
+from magi.memory.l2.claim_spans import ClaimSpanIndex
+from magi.memory.l2.prompt_evidence_refs import evidence_ref_labels
 from magi.memory.l2.models import L2EventWindow, L2Phase1Result
-from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
+from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims, normalize_phase1_claim_contract
 from magi.memory.l2.pipeline.claim_persistence import _evidence_locator
 from magi.memory.l2.pipeline.entity_grounding import evidence_script_names
 from magi.memory.l2.pipeline.extraction import (
@@ -27,21 +29,15 @@ def _event(event_id: str, content: str) -> MemoryEvent:
     )
 
 
-def _result(quote: str) -> L2Phase1Result:
-    return L2Phase1Result.from_dict(
-        {
-            "fact_claims": [
-                {
-                    "assertion_mode": "asserted",
-                    "subject_ref": "user:self",
-                    "predicate": "REAL_NAME",
-                    "object_ref": "小明",
-                    "object_type": "person",
-                    "evidence_text": quote,
-                }
-            ],
-        }
+def _result(window: L2EventWindow, ref: str) -> L2Phase1Result:
+    payload = {"fact_claims": [{
+        "assertion_mode": "asserted", "subject_ref": "user:self", "predicate": "REAL_NAME",
+        "object_ref": "小明", "object_type": "person", "temporal_cue": "unspecified", "evidence_ref": ref,
+    }]}
+    normalize_phase1_claim_contract(
+        payload, window, claim_spans=ClaimSpanIndex.build(window, evidence_ref_labels(window, None)),
     )
+    return L2Phase1Result.from_dict(payload)
 
 
 def test_body_is_bound_by_event_id_and_shared_without_rewriting_raw_events() -> None:
@@ -64,17 +60,10 @@ def test_body_is_bound_by_event_id_and_shared_without_rewriting_raw_events() -> 
     assert "我叫小明。" in prompt
     assert "### [USER] [#E2]" in prompt
     assert evidence_script_names(window) == ("Han", "Latin")
-    result = _result("我叫小明。")
-    assert (
-        L2Pipeline(None).values.filter_ungrounded_profile_signal_claims(
-            result,
-            window.events,
-        )
-        == 0
-    )
+    result = _result(window, "E2.S2")
     assert ground_phase1_fact_claims(result, window)["kept"] == 1
     assert result.fact_claims[0].supporting_event_ids == ["note"]
-    locator = _evidence_locator(window.events[1].content, result.fact_claims[0].evidence_text)
+    locator = _evidence_locator(window.events[1], result.fact_claims[0].evidence_span)
     assert body[locator["start"] : locator["end"]] == "我叫小明。"
 
 
@@ -88,9 +77,9 @@ def test_history_document_owns_its_normalized_body() -> None:
 @pytest.mark.parametrize("author", ["assistant", "external"])
 def test_full_text_does_not_grant_user_authorship(author: str) -> None:
     raw = replace(_event("other", "Summary"), author_type=author)
-    result = _result("我叫小明。")
-    events = resolve_extraction_events([raw], {"other": "我叫小明。"})
-    assert L2Pipeline(None).values.filter_ungrounded_profile_signal_claims(result, events) == 1
+    window = L2EventWindow(events=resolve_extraction_events([raw], {"other": "我叫小明。"}))
+    result = _result(window, "E1.S1")
+    assert result.diagnostics["rejected_fact_claim_count"] == 1
     assert result.fact_claims == []
 
 
@@ -114,9 +103,10 @@ def test_locator_uses_authored_occurrence_after_identical_quoted_text(
     body = prefix + quote
     raw = replace(_event("note", body), event_type=event_type)
     events = resolve_extraction_events([raw], {})
-    result = _result(quote)
-    assert ground_phase1_fact_claims(result, L2EventWindow(events=events))["kept"] == 1
-    locator = _evidence_locator(body, quote, event_type=event_type)
+    window = L2EventWindow(events=events)
+    result = _result(window, "E1.S1")
+    assert ground_phase1_fact_claims(result, window)["kept"] == 1
+    locator = _evidence_locator(events[0], result.fact_claims[0].evidence_span)
     assert (locator["start"], locator["end"]) == (len(prefix), len(body))
 
 
@@ -133,32 +123,19 @@ def test_locator_uses_authored_occurrence_after_identical_quoted_text(
         ("Notes: I visited Cafe\u0301.", "I visited Café.", "I visited Cafe\u0301."),
     ],
 )
-def test_normalized_grounding_and_locator_share_original_character_offsets(
+def test_selected_text_preserves_original_offsets_and_rejects_normalized_replacements(
     event_type: str,
     body: str,
     quote: str,
     source_quote: str,
 ) -> None:
     raw = replace(_event("note", body), event_type=event_type)
-    result = L2Phase1Result.from_dict(
-        {
-            "fact_claims": [
-                {
-                    "assertion_mode": "asserted",
-                    "subject_ref": "user:self",
-                    "predicate": "USES",
-                    "object_ref": "software:obsidian",
-                    "object_type": "software",
-                    "evidence_text": quote,
-                }
-            ]
-        }
-    )
     window = L2EventWindow(events=resolve_extraction_events([raw], {}))
-    assert ground_phase1_fact_claims(result, window)["kept"] == 1
-    locator = _evidence_locator(body, quote, event_type=event_type)
-    assert (locator["start"], locator["end"]) == (
-        body.index(source_quote),
-        body.index(source_quote) + len(source_quote),
-    )
-    assert body[locator["start"] : locator["end"]] == source_quote
+    index = ClaimSpanIndex.build(window, evidence_ref_labels(window, None))
+    span = list(index.by_ref.values())[-1]
+    assert source_quote in span.text
+    assert span.locate(window.events[0], quote) is None
+    locator = _evidence_locator(window.events[0], span)
+    assert body[locator["start"]:locator["end"]] == span.text
+    assert locator["start"] <= body.index(source_quote)
+    assert locator["end"] == body.index(source_quote) + len(source_quote)

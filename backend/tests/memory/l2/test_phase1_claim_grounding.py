@@ -31,21 +31,21 @@ def _window(*events: tuple[str, str]) -> L2EventWindow:
 
 def _normalize(payload, window):
     return normalize_phase1_claim_contract(
-        payload, window, claim_spans=ClaimSpanIndex.build(window, evidence_ref_labels(window, None)),
+        payload, window, claim_spans=_index(window),
     )
 
 
-def _claim(**overrides: object) -> L2Phase1FactClaim:
+def _index(window: L2EventWindow) -> ClaimSpanIndex:
+    return ClaimSpanIndex.build(window, evidence_ref_labels(window, None))
+
+
+def _claim(window: L2EventWindow, ref: str = "E1.S1", **overrides: object) -> L2Phase1FactClaim:
     payload: dict[str, object] = {
-        "assertion_mode": "asserted",
-        "subject_ref": "user:self",
-        "predicate": "LIKES",
-        "object_ref": "DIIV",
-        "object_type": "group",
-        "evidence_text": "我很喜欢 DIIV",
-        "supporting_event_ids": [],
+        "assertion_mode": "asserted", "subject_ref": "user:self", "predicate": "LIKES",
+        "object_ref": "DIIV", "object_type": "group", "evidence_ref": ref,
+        **overrides,
     }
-    payload.update(overrides)
+    assert _index(window).bind(payload)
     return L2Phase1FactClaim.from_dict(payload)
 
 
@@ -69,21 +69,13 @@ def _history_window(
 
 
 def test_grounded_claims_bind_exact_events_and_have_unique_batch_ids():
-    result = L2Phase1Result(
-        fact_claims=[
-            _claim(supporting_event_ids=["evt-wrong", "evt-outside"]),
-            _claim(predicate="ATTENDED", evidence_text="去看了 DIIV 演出"),
-        ]
+    window = _window(
+        ("evt-a", "我很喜欢 DIIV。"),
+        ("evt-b", "昨晚去看了 DIIV 演出。"),
+        ("evt-control", "今天修复了项目里的测试。"),
     )
-    stats = ground_phase1_fact_claims(
-        result,
-        _window(
-            ("evt-a", "我很喜欢 DIIV。"),
-            ("evt-b", "昨晚去看了 DIIV 演出。"),
-            ("evt-control", "今天修复了项目里的测试。"),
-        ),
-    )
-    assert stats == {"kept": 2, "rejected": 0, "rebound": 1}
+    result = L2Phase1Result(fact_claims=[_claim(window), _claim(window, "E2.S1", predicate="ATTENDED")])
+    assert ground_phase1_fact_claims(result, window) == {"kept": 2, "rejected": 0}
     assert [(c.predicate, c.supporting_event_ids) for c in result.fact_claims] == [
         ("LIKES", ["evt-a"]),
         ("ATTENDED", ["evt-b"]),
@@ -91,27 +83,6 @@ def test_grounded_claims_bind_exact_events_and_have_unique_batch_ids():
     ids = [c.claim_id for c in result.fact_claims]
     assert all(ids) and len(set(ids)) == 2
     assert [claim.subject_ref for claim in result.fact_claims] == ["user:self", "user:self"]
-
-
-def test_ground_phase1_claim_uses_frozen_window_text() -> None:
-    result = L2Phase1Result(
-        fact_claims=[
-            _claim(
-                evidence_text="I have been really stressed about work lately.",
-            )
-        ]
-    )
-    window = L2EventWindow(
-        events=[L2BatchEvent(
-            event_id="evt-a", content="I have been really stressed about work lately.",
-            content_source="pinned_payload",
-        )],
-    )
-
-    stats = ground_phase1_fact_claims(result, window)
-
-    assert stats == {"kept": 1, "rejected": 0, "rebound": 0}
-    assert result.fact_claims[0].supporting_event_ids == ["evt-a"]
 
 
 @pytest.mark.parametrize(
@@ -161,17 +132,8 @@ def test_ground_phase1_claim_uses_frozen_window_text() -> None:
 def test_document_rejects_non_author_structures_even_when_model_says_asserted(
     content, source, event_type
 ):
-    result = L2Phase1Result(
-        fact_claims=[_claim(evidence_text="我很喜欢 DIIV。", assertion_mode="asserted")]
-    )
-    assert ground_phase1_fact_claims(
-        result, _history_window(content, source=source, event_type=event_type)
-    ) == {
-        "kept": 0,
-        "rejected": 1,
-        "rebound": 0,
-    }
-    assert result.fact_claims == []
+    window = _history_window(content, source=source, event_type=event_type)
+    assert all("我很喜欢 DIIV。" not in span.text for span in _index(window).by_ref.values())
 
 
 def test_history_document_contract_normalizer_rejects_quoted_evidence() -> None:
@@ -212,20 +174,13 @@ def test_document_allows_normal_occurrence_when_quote_matches_too(source, event_
     evidence = "I really like DIIV."
     normal_occurrence = "I   REALLY like DIIV."
     content = f"> {evidence}\n\n## Recent listening\n{normal_occurrence}\n"
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text=evidence)])
-
-    stats = ground_phase1_fact_claims(
-        result, _history_window(content, source=source, event_type=event_type)
-    )
-    locator = _evidence_locator(
-        content,
-        evidence,
-        event_type=event_type,
-        source=source,
-    )
-
-    assert stats == {"kept": 1, "rejected": 0, "rebound": 0}
-    assert result.fact_claims[0].supporting_event_ids == ["evt-history"]
+    window = _history_window(content, source=source, event_type=event_type)
+    claim = _claim(window, "E1.S2")
+    result = L2Phase1Result(fact_claims=[claim])
+    assert ground_phase1_fact_claims(result, window) == {"kept": 1, "rejected": 0}
+    assert claim.evidence_text == normal_occurrence
+    assert claim.supporting_event_ids == ["evt-history"]
+    locator = _evidence_locator(window.events[0], claim.evidence_span)
     assert locator["start"] == content.index(normal_occurrence)
     assert locator["end"] == content.index(normal_occurrence) + len(normal_occurrence)
     assert locator["attribution"] == "author_prose"
@@ -239,16 +194,10 @@ def test_history_document_uses_normal_prose_after_inline_exclusions() -> None:
         f"<blockquote>{evidence}</blockquote>\n\n"
         f"{normal_occurrence}\n"
     )
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text=evidence)])
-
-    stats = ground_phase1_fact_claims(result, _history_window(content))
-    locator = _evidence_locator(
-        content,
-        evidence,
-        event_type="history_import.document",
-    )
-
-    assert stats == {"kept": 1, "rejected": 0, "rebound": 0}
+    window = _history_window(content)
+    span = list(_index(window).by_ref.values())[-1]
+    assert span.text == normal_occurrence
+    locator = _evidence_locator(window.events[0], span)
     assert locator["start"] == content.index(normal_occurrence)
     assert locator["end"] == content.index(normal_occurrence) + len(normal_occurrence)
     assert locator["attribution"] == "author_prose"
@@ -263,24 +212,13 @@ def test_history_document_keeps_heading_author_prose() -> None:
         "# I prefer concise answers\n"
         "Ordinary author prose follows.\n"
     )
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text="# I prefer concise answers")])
-
-    stats = ground_phase1_fact_claims(result, _history_window(content))
-
-    assert stats == {"kept": 1, "rejected": 0, "rebound": 0}
-    assert result.fact_claims[0].supporting_event_ids == ["evt-history"]
+    window = _history_window(content)
+    assert _index(window).by_ref["E1.S1"].text == "# I prefer concise answers"
 
 
 def test_history_document_keeps_ordinary_list_prose() -> None:
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text="I prefer concise answers.")])
-
-    stats = ground_phase1_fact_claims(
-        result,
-        _history_window("- I prefer concise answers.\n"),
-    )
-
-    assert stats == {"kept": 1, "rejected": 0, "rebound": 0}
-    assert result.fact_claims[0].supporting_event_ids == ["evt-history"]
+    window = _history_window("- I prefer concise answers.\n")
+    assert _index(window).by_ref["E1.S1"].text == "- I prefer concise answers."
 
 
 @pytest.mark.parametrize(
@@ -312,57 +250,23 @@ def test_history_document_keeps_ordinary_list_prose() -> None:
     ],
 )
 def test_history_document_preserves_author_prose_across_markup_and_labels(content, evidence):
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text=evidence)])
-    assert ground_phase1_fact_claims(result, _history_window(content)) == {
-        "kept": 1,
-        "rejected": 0,
-        "rebound": 0,
-    }
-    assert result.fact_claims[0].supporting_event_ids == ["evt-history"]
+    assert any(evidence in span.text for span in _index(_history_window(content)).by_ref.values())
 
 
 def test_non_document_quote_cannot_be_promoted_as_self_report() -> None:
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text="我很喜欢 DIIV。")])
-
-    stats = ground_phase1_fact_claims(
-        result,
-        _history_window(
-            "```text\n我很喜欢 DIIV。\n```\n",
-            event_type="history_import.chat",
-        ),
-    )
-
-    assert stats == {"kept": 0, "rejected": 1, "rebound": 0}
-    assert result.fact_claims == []
+    window = _history_window("```text\n我很喜欢 DIIV。\n```\n", event_type="history_import.chat")
+    assert not _index(window).by_ref
 
 
-@pytest.mark.parametrize(
-    "events,support",
-    [
-        ([("evt-only", "昨晚去看了 DIIV 演出。")], ["evt-only"]),
-        (
-            [("evt-a", "昨晚去看了 DIIV 演出。"), ("evt-b", "今天修复了项目里的测试。")],
-            ["evt-a", "evt-outside"],
-        ),
-    ],
-)
-def test_current_event_ids_cannot_replace_missing_exact_evidence(events, support):
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text="", supporting_event_ids=support)])
-    assert ground_phase1_fact_claims(result, _window(*events)) == {
-        "kept": 0,
-        "rejected": 1,
-        "rebound": 0,
-    }
-    assert result.fact_claims == []
-
-
-def test_ground_phase1_clarification_uses_only_immediate_context() -> None:
+@pytest.mark.parametrize("text", ["是新专", "我指的是新专，" + "包括这段很长的补充说明" * 20])
+def test_ground_phase1_clarification_uses_only_immediate_context(text) -> None:
+    window = _window(("evt-current", text))
     result = L2Phase1Result(
         fact_claims=[
             _claim(
+                window,
                 object_ref="DIIV 新专",
                 object_type="media",
-                evidence_text="是新专",
                 evidence_mode="clarification",
                 antecedent_event_ids=["evt-user-prior", "evt-assistant-prior"],
             )
@@ -371,7 +275,7 @@ def test_ground_phase1_clarification_uses_only_immediate_context() -> None:
 
     stats = ground_phase1_fact_claims(
         result,
-        _window(("evt-current", "是新专")),
+        window,
         context_messages=[
             {
                 "event_id": "evt-user-prior",
@@ -388,7 +292,7 @@ def test_ground_phase1_clarification_uses_only_immediate_context() -> None:
         ],
     )
 
-    assert stats == {"kept": 1, "rejected": 0, "rebound": 0}
+    assert stats == {"kept": 1, "rejected": 0}
     assert result.fact_claims[0].evidence_mode is L2ClaimEvidenceMode.CLARIFICATION
     assert result.fact_claims[0].supporting_event_ids == ["evt-current"]
     assert result.fact_claims[0].antecedent_event_ids == [
@@ -398,10 +302,11 @@ def test_ground_phase1_clarification_uses_only_immediate_context() -> None:
 
 
 def test_ground_phase1_clarification_rejects_non_immediate_history() -> None:
+    window = _window(("evt-current", "是新专"))
     result = L2Phase1Result(
         fact_claims=[
             _claim(
-                evidence_text="是新专",
+                window,
                 evidence_mode="clarification",
                 antecedent_event_ids=["evt-old-user"],
             )
@@ -410,7 +315,7 @@ def test_ground_phase1_clarification_rejects_non_immediate_history() -> None:
 
     stats = ground_phase1_fact_claims(
         result,
-        _window(("evt-current", "是新专")),
+        window,
         context_messages=[
             {
                 "event_id": "evt-old-user",
@@ -433,15 +338,16 @@ def test_ground_phase1_clarification_rejects_non_immediate_history() -> None:
         ],
     )
 
-    assert stats == {"kept": 0, "rejected": 1, "rebound": 0}
+    assert stats == {"kept": 0, "rejected": 1}
     assert result.fact_claims == []
 
 
 def test_only_the_selected_occurrence_can_support_a_reviewed_preference():
     window = _window(("trial", "我替朋友试了陶笛，不代表我喜欢陶笛。"), ("actual", "我喜欢陶笛。"))
-    wire = _claim(object_ref="陶笛", object_type="concept", temporal_cue="stable").to_dict()
-    del wire["evidence_text"], wire["supporting_event_ids"]
-    payload = {"fact_claims": [{**wire, "evidence_ref": "E2.S1"}]}
+    payload = {"fact_claims": [{
+        "assertion_mode": "asserted", "subject_ref": "user:self", "predicate": "LIKES",
+        "object_ref": "陶笛", "object_type": "concept", "temporal_cue": "stable", "evidence_ref": "E2.S1",
+    }]}
     _normalize(payload, window)
     result = L2Phase1Result.from_dict(payload)
     assert ground_phase1_fact_claims(result, window)["kept"] == 1
@@ -479,7 +385,7 @@ def test_grounding_preserves_explicit_temporal_scope_and_fact_kind(scope, text):
     window = _window(("evt-scope", text))
     _normalize(payload, window)
     result = L2Phase1Result.from_dict(payload)
-    assert ground_phase1_fact_claims(result, window) == {"kept": 1, "rejected": 0, "rebound": 0}
+    assert ground_phase1_fact_claims(result, window) == {"kept": 1, "rejected": 0}
     claim = result.fact_claims[0]
     assert (claim.temporal_cue, claim.fact_kind, claim.object_ref, claim.supporting_event_ids) == (
         scope,
@@ -502,12 +408,11 @@ def test_grounding_obeys_typed_assertion_mode_without_guessing_from_prose(mode, 
             )
         ]
     )
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text=text, assertion_mode=mode)])
+    result = L2Phase1Result(fact_claims=[_claim(window, assertion_mode=mode)])
     kept = int(mode == "asserted")
     assert ground_phase1_fact_claims(result, window) == {
         "kept": kept,
         "rejected": 1 - kept,
-        "rebound": 0,
     }
     assert [c.supporting_event_ids for c in result.fact_claims] == ([["evt-mode"]] if kept else [])
 
@@ -524,14 +429,16 @@ def test_missing_assertion_mode_cannot_default_to_a_self_report():
 
 def test_title_with_first_person_word_is_valid_claim_evidence():
     text = "我喜欢《我的世界》"
-    result = L2Phase1Result(fact_claims=[_claim(evidence_text=text, object_ref="我的世界")])
-    assert ground_phase1_fact_claims(result, _window(("evt-title", text)))["kept"] == 1
+    window = _window(("evt-title", text))
+    result = L2Phase1Result(fact_claims=[_claim(window, object_ref="我的世界")])
+    assert ground_phase1_fact_claims(result, window)["kept"] == 1
 
 
 def test_confirmation_semantics_do_not_depend_on_a_fixed_reply_vocabulary():
-    claim = _claim(evidence_text="说的就是我的意思", evidence_mode="confirmation", antecedent_event_ids=["evt-a"])
+    window = _window(("evt-u", "说的就是我的意思"))
+    claim = _claim(window, evidence_mode="confirmation", antecedent_event_ids=["evt-a"])
     result = L2Phase1Result(fact_claims=[claim])
-    stats = ground_phase1_fact_claims(result, _window(("evt-u", claim.evidence_text)), context_messages=[{
+    stats = ground_phase1_fact_claims(result, window, context_messages=[{
         "event_id": "evt-a", "role": "assistant", "content": "你喜欢 DIIV，对吗？",
     }])
     assert stats["kept"] == 1
@@ -553,9 +460,10 @@ def test_confirmation_semantics_do_not_depend_on_a_fixed_reply_vocabulary():
     ("STATED_AGE", "30", "我今年30岁", 1),
 ])
 def test_literal_claim_value_requires_complete_authorized_source(predicate, value, evidence, kept):
-    claim = _claim(predicate=predicate, object_ref=value, object_type="concept", evidence_text=evidence)
+    window = _window(("evt-current", evidence))
+    claim = _claim(window, predicate=predicate, object_ref=value, object_type="concept")
     result = L2Phase1Result(fact_claims=[claim])
-    stats = ground_phase1_fact_claims(result, _window(("evt-current", evidence)))
+    stats = ground_phase1_fact_claims(result, window)
     assert stats["kept"] == kept
 
 
@@ -566,32 +474,29 @@ def test_literal_claim_can_use_validated_immediate_context(mode):
         {"event_id": "evt-assistant", "role": "assistant", "content": "你的真实姓名是王小明，对吗？"},
     ]
     antecedents = ["evt-assistant"] if mode == "confirmation" else ["evt-user", "evt-assistant"]
-    claim = _claim(predicate="REAL_NAME", object_ref="王小明", object_type="concept", evidence_text="对的", evidence_mode=mode, antecedent_event_ids=antecedents)
+    window = _window(("evt-current", "对的"))
+    claim = _claim(window, predicate="REAL_NAME", object_ref="王小明", object_type="concept", evidence_mode=mode, antecedent_event_ids=antecedents)
     result = L2Phase1Result(fact_claims=[claim])
-    stats = ground_phase1_fact_claims(result, _window(("evt-current", "对的")), context_messages=context)
+    stats = ground_phase1_fact_claims(result, window, context_messages=context)
     assert stats["kept"] == 1
     assert claim.confidence <= 0.75
 
 
 def test_literal_claim_cannot_borrow_an_uncited_context_value():
-    claim = _claim(predicate="REAL_NAME", object_ref="王小明", object_type="concept", evidence_text="我喜欢苹果")
+    window = _window(("evt-current", "我喜欢苹果"))
+    claim = _claim(window, predicate="REAL_NAME", object_ref="王小明", object_type="concept")
     result = L2Phase1Result(fact_claims=[claim])
-    stats = ground_phase1_fact_claims(result, _window(("evt-current", "我喜欢苹果")), context_messages=[{"event_id":"evt-old", "role":"user", "content":"我的同事叫王小明"}])
+    stats = ground_phase1_fact_claims(result, window, context_messages=[{"event_id":"evt-old", "role":"user", "content":"我的同事叫王小明"}])
     assert stats["kept"] == 0
 
 
 @pytest.mark.parametrize("case", json.loads((Path(__file__).parent / "fixtures/claim_assertion_rearchitecture.json").read_text()), ids=lambda case: str(case["name"]))
 def test_fresh_input_claims_have_exact_stable_grounding(case: dict[str, Any]) -> None:
     event = L2BatchEvent.from_dict(case["event"])
+    window = L2EventWindow(events=[event])
+    _normalize(case["phase1"], window)
     result = L2Phase1Result.from_dict(case["phase1"])
-
-    stats = ground_phase1_fact_claims(result, L2EventWindow(events=[event]))
-
-    assert stats == {
-        "kept": 1,
-        "rejected": 0,
-        "rebound": int(bool(case["phase1"]["fact_claims"][0]["supporting_event_ids"])),
-    }
+    assert ground_phase1_fact_claims(result, window) == {"kept": 1, "rejected": 0}
     assert len(result.fact_claims) == 1
     claim = result.fact_claims[0]
     expected = case["expected"]
@@ -603,13 +508,7 @@ def test_fresh_input_claims_have_exact_stable_grounding(case: dict[str, Any]) ->
     assert claim.evidence_text == expected["evidence_text"]
     assert claim.supporting_event_ids == expected["supporting_event_ids"]
 
-    locator = _evidence_locator(
-        event.content,
-        claim.evidence_text,
-        event_type=event.event_type,
-        source=event.source,
-        author_type=event.author_type,
-    )
+    locator = _evidence_locator(event, claim.evidence_span)
     start = event.content.index(claim.evidence_text)
     assert locator["start"] == start
     assert locator["end"] == start + len(claim.evidence_text)

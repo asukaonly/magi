@@ -3,9 +3,15 @@
 import pytest
 
 from magi.memory.manual_entries.evidence import project_rich_text_evidence
-from magi.memory.l2.pipeline.claim_evidence import find_claim_evidence_occurrence
+from magi.memory.l2.claim_spans import ClaimSpanIndex
+from magi.memory.l2.batch_models import L2BatchEvent, L2EventWindow
 from magi.memory.manual_entries.l1_projector import _build_memory_event
 from memory.manual_entries.test_l1_projector import _entry
+
+
+def _manual_spans(text: str):
+    event = L2BatchEvent("note", text, source="manual_entry", event_type="manual_entry.note", author_type="user")
+    return ClaimSpanIndex.build(L2EventWindow(events=[event]), {"note": "E1"}).by_ref.values()
 
 
 def _doc(text: str, *, kind: str = "paragraph", marks: list | None = None) -> dict:
@@ -33,14 +39,9 @@ def test_quotes_and_code_cannot_claim_a_later_authored_occurrence(kind, marks):
     assert event.cognition_eligible is True
     evidence = event.pinned_payload
     assert evidence is not None
-    start, end = find_claim_evidence_occurrence(
-        evidence,
-        text,
-        source=event.source,
-        event_type=event.event_type,
-    )
-    assert start == evidence.rindex(text)
-    assert evidence[start:end] == text
+    span, = _manual_spans(evidence)
+    assert span.start == evidence.rindex(text)
+    assert evidence[span.start:span.end] == span.text == text
 
 
 def test_nested_lists_and_text_marks_preserve_authored_prose():
@@ -59,15 +60,7 @@ def test_nested_lists_and_text_marks_preserve_authored_prose():
 def test_literal_backticks_cannot_escape_a_rich_text_quote():
     text = "```\n我叫苏眠。\n````"
     evidence = project_rich_text_evidence(text, _doc(text, kind="blockquote"))
-    assert (
-        find_claim_evidence_occurrence(
-            evidence,
-            "我叫苏眠。",
-            source="manual_entry",
-            event_type="manual_entry.note",
-        )
-        is None
-    )
+    assert not _manual_spans(evidence)
 
 
 @pytest.mark.parametrize(

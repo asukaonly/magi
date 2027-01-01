@@ -7,39 +7,22 @@ from dataclasses import dataclass
 
 from ...event_contracts import MemoryEvent
 from ...evidence import EvidenceClassification, PolicyDecision, allows_candidate_claim_extraction
-from ..batch_models import L2BatchEvent
+from ..batch_models import L2BatchEvent, L2EventWindow
+from ..claim_spans import ClaimSpan
 from ..phase1_models import L2AssertionMode, L2Phase1FactClaim
-from ..document_policy import is_personal_document
-from .history_markdown import find_history_document_author_occurrence
-from .text_matching import find_canonical_occurrence
 
 
-def find_claim_evidence_occurrence(
-    content: str,
-    evidence_text: str,
-    *,
-    event_type: str = "",
-    source: str = "",
-    author_type: str = "user",
-) -> tuple[int, int] | None:
-    """Use the same authored occurrence for validation and persisted locators."""
-    if author_type.strip().casefold() == "assistant":
+def selected_claim_evidence(
+    claim: L2Phase1FactClaim, window: L2EventWindow,
+) -> tuple[L2BatchEvent, ClaimSpan] | None:
+    """Accept only the single source occurrence selected in this request."""
+    span = claim.evidence_span
+    if span is None or claim.supporting_event_ids != [span.event_id]:
         return None
-    if author_type.strip().casefold() == "user" or is_personal_document(
-        source=source, event_type=event_type
-    ):
-        return find_history_document_author_occurrence(content, evidence_text)
-    return find_canonical_occurrence(content, evidence_text)
-
-
-def locate_claim(claim: L2Phase1FactClaim, event: L2BatchEvent) -> tuple[int, int] | None:
-    """Never rebind selected evidence to a matching occurrence elsewhere."""
-    if claim.evidence_span is not None:
-        return claim.evidence_span.locate(event, claim.evidence_text)
-    return find_claim_evidence_occurrence(
-        event.content, claim.evidence_text,
-        event_type=event.event_type, source=event.source, author_type=event.author_type,
-    )
+    matches = [event for event in window.events if event.event_id == span.event_id]
+    if len(matches) != 1 or span.locate(matches[0], claim.evidence_text) is None:
+        return None
+    return matches[0], span
 
 
 def grounded_claim_evidence_class(

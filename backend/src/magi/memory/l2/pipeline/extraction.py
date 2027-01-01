@@ -643,24 +643,14 @@ class BatchExtractor:
     def _ground_phase1_result(
         self, batch: _PreparedExtractionBatch, phase1_result: Any
     ) -> None:
-        rejected_count = self.values.filter_ungrounded_profile_signal_claims(
-            phase1_result,
-            batch.event_window.events,
-        )
-        if rejected_count:
-            logger.info(
-                "L2 Phase 1 profile signal claims filtered by user evidence",
-                event_id=batch.stored_event.event_id,
-                rejected_profile_signal_claim_count=rejected_count,
-            )
         claim_grounding_stats = ground_phase1_fact_claims(
             phase1_result,
             batch.event_window,
             context_messages=batch.context_messages,
         )
         self.state.stats.claims_grounded += claim_grounding_stats["kept"]
-        self.state.stats.claims_rejected += (claim_grounding_stats["rejected"] + rejected_count + int(phase1_result.diagnostics.get("rejected_fact_claim_count", 0)))
-        if claim_grounding_stats["rejected"] or claim_grounding_stats["rebound"]:
+        self.state.stats.claims_rejected += (claim_grounding_stats["rejected"] + int(phase1_result.diagnostics.get("rejected_fact_claim_count", 0)))
+        if claim_grounding_stats["rejected"]:
             logger.info(
                 "L2 Phase 1 claim evidence grounding applied",
                 event_id=batch.stored_event.event_id,

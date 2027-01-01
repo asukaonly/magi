@@ -45,6 +45,13 @@ def _sentences(content: str, start: int, end: int) -> Iterator[tuple[int, int]]:
         yield start, end
 
 
+def _provenance(event: L2BatchEvent) -> tuple[str | None, ...]:
+    return (
+        event.source, event.event_type, event.author_type, event.user_id,
+        event.session_id, event.content_source, feedback_scope(event.metadata_json),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ClaimSpan:
     """Host-only binding in Unicode offsets into one frozen event snapshot."""
@@ -55,13 +62,13 @@ class ClaimSpan:
     end: int
     text: str
     content_hash: str
-    provenance: tuple[str, str, str]
+    provenance: tuple[str | None, ...]
 
     def locate(self, event: L2BatchEvent, quote: str) -> tuple[int, int] | None:
         """Fail closed if the recipient, source text or attribution has changed."""
         if (
             event.event_id != self.event_id
-            or (event.source, event.event_type, event.author_type) != self.provenance
+            or _provenance(event) != self.provenance
             or quote != self.text
             or (feedback_scope(event.metadata_json) == "user" and quote != event.content.strip())
             or event.content[self.start:self.end] != quote
@@ -141,7 +148,7 @@ def _event_parts(event: L2BatchEvent, label: str) -> Iterator[ClaimSpan | str]:
         yield content
         return
     digest = _digest(content)
-    provenance = event.source, event.event_type, event.author_type
+    provenance = _provenance(event)
     sequence = 0
     instruction = feedback_scope(event.metadata_json) == "user"
     for left, right in _ranges(event):

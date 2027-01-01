@@ -1685,8 +1685,7 @@ async def test_real_failed_completion_delete_removes_l1_through_l4(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("clear", [False, True])
 async def test_public_rich_text_only_update_replaces_evidence(real_manual_routes, clear):
-    from memory.manual_entries.test_evidence import _doc
-    from magi.memory.l2.pipeline.claim_evidence import find_claim_evidence_occurrence
+    from memory.manual_entries.test_evidence import _doc, _manual_spans
 
     app = real_manual_routes
     text = "我叫明日香。"
@@ -1717,10 +1716,7 @@ async def test_public_rich_text_only_update_replaces_evidence(real_manual_routes
     assert [row[0] for row in rows if row[2] is None] == [current["l1_event_id"]]
     pinned = await app.memory.l1.get_pinned_payloads([current["l1_event_id"]])
     evidence_body = pinned.get(current["l1_event_id"], text)
-    occurrence = find_claim_evidence_occurrence(
-        evidence_body, text, source="manual_entry", event_type="manual_entry.note"
-    )
-    assert (occurrence is not None) is clear
+    assert [span.text for span in _manual_spans(evidence_body)] == ([text] if clear else [])
 
 
 @pytest.mark.asyncio
