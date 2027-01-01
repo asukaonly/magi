@@ -17,6 +17,10 @@ Phase 1 extraction may use profile-signal predicates such as `REAL_NAME`,
 host routing and Assertion materialization, but
 these predicates are not graph relations and must never be persisted as knowledge
 graph edges.
+A conversational profile update starts with an admitted L1 event and the
+governed Claim pipeline. This includes ordinary tastes and routines. The
+post-turn observer may prioritize processing but cannot write its own
+Assertion, even with a verbatim quote.
 Profile-signal claims must be grounded in current user-authored text before they
 can produce profile assertions; assistant persona text, recalled history, and
 one-off task phrasing are not sufficient evidence for durable identity or

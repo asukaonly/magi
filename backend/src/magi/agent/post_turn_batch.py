@@ -47,7 +47,6 @@ from magi.personality.session_state import SessionStateOutcome
 from .post_turn_attention import PostTurnAttention
 from .post_turn_outcomes import (
     AcceptedConversationOutcome,
-    InteractionRequest,
     finite_positive_timestamp,
 )
 
@@ -391,24 +390,11 @@ class PostTurnBatchProcessor:
                 )
             ):
                 continue
-            request = InteractionRequest(
-                outcome_id=outcome.outcome_id,
-                user_id=outcome.user_id,
-                user_message=outcome.user_message,
-                response_text=outcome.assistant_response,
-                incoming_fact_kind=outcome.incoming_fact_kind,
-                execution_mode=outcome.execution_mode,
-                session_id=outcome.session_id,
-                source_turn_id=outcome.source_turn_id,
-                persona_id=outcome.persona_id,
-                source_message_ids=outcome.source_message_ids,
-                accepted_at=outcome.accepted_at, relationship_feedback=outcome.relationship_feedback,
-            )
             turn_analysis = analysis.turn_analyses[outcome.outcome_id]
             personality_effect = f"personality:{outcome.outcome_id}"
             if not outcome.relationship_feedback and personality_effect not in lease.settled:
                 await self._outbox.ensure_post_turn_lease(lease)
-                await self._process_personality_turn_outcome(request, turn_analysis, milestone_conditions, session_batch)
+                await self._process_personality_turn_outcome(outcome, turn_analysis, milestone_conditions, session_batch)
                 session_batch = ()
                 await self._outbox.settle_post_turn_effect(lease, personality_effect)
             if (
@@ -422,7 +408,7 @@ class PostTurnBatchProcessor:
             ):
                 await self._outbox.ensure_post_turn_lease(lease)
                 await self._apply_memory_observations(
-                    request,
+                    outcome,
                     turn_analysis.memory_observations,
                     lease=lease,
                 )
@@ -527,7 +513,7 @@ class PostTurnBatchProcessor:
 
     async def _process_personality_turn_outcome(
         self,
-        request: InteractionRequest,
+        outcome: AcceptedConversationOutcome,
         analysis: InteractionAnalysis,
         milestone_conditions: dict[str, str] | None,
         session_batch: tuple[SessionStateOutcome, ...],
@@ -536,42 +522,40 @@ class PostTurnBatchProcessor:
             return False
         return bool(
             await self._self_memory.process_turn_outcome(
-                outcome_id=request.outcome_id,
-                persona_id=request.persona_id,
-                user_id=request.user_id,
+                outcome_id=outcome.outcome_id,
+                persona_id=outcome.persona_id,
+                user_id=outcome.user_id,
                 analysis=analysis,
                 milestone_conditions=milestone_conditions,
-                session_id=request.session_id,
-                accepted_at=request.accepted_at,
-                source_turn_id=request.source_turn_id, source_event_ids=request.source_message_ids,
+                session_id=outcome.session_id,
+                accepted_at=outcome.accepted_at,
+                source_turn_id=outcome.source_turn_id, source_event_ids=outcome.source_message_ids,
                 session_batch=session_batch,
             )
         )
 
     async def _apply_memory_observations(
         self,
-        request: InteractionRequest,
+        outcome: AcceptedConversationOutcome,
         observations: list[Any],
         *,
         lease: PostTurnBatchLease,
     ) -> bool:
-        if request.incoming_fact_kind != "user_message":
-            # Worker updates cannot authorize a relationship change or task default.
-            observations = [item for item in observations
-                            if not item.is_shared_norm and item.kind != "task_preference"]
+        if outcome.incoming_fact_kind != "user_message" or outcome.task_id:
+            return False
         return bool(
             await apply_interaction_observations(
-                outcome_id=request.outcome_id,
+                outcome_id=outcome.outcome_id,
                 observations=observations,
-                user_id=request.user_id,
-                user_message=request.user_message,
+                user_id=outcome.user_id,
+                user_message=outcome.user_message,
                 unified_memory=self._unified_memory,
                 self_memory=self._self_memory,
-                persona_id=request.persona_id,
-                session_id=request.session_id,
-                turn_id=request.source_turn_id,
-                source_event_ids=request.source_message_ids, accepted_at=request.accepted_at,
-                relationship_feedback=request.relationship_feedback,
+                persona_id=outcome.persona_id,
+                session_id=outcome.session_id,
+                turn_id=outcome.source_turn_id,
+                source_event_ids=outcome.source_message_ids, accepted_at=outcome.accepted_at,
+                relationship_feedback=outcome.relationship_feedback,
                 before_effect=lambda: self._outbox.ensure_post_turn_lease(lease),
             )
         )

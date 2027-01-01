@@ -28,7 +28,6 @@ from .interaction_analyzer import (
     _ENGAGEMENT_MAP,
     _OUTCOME_MAP,
     _SATISFACTION_MAP,
-    _compact_observation_args,
     _resolve_analysis_bridge,
     _with_memory_observations,
     parse_analysis,
@@ -38,11 +37,6 @@ from .interaction_links import LINK_INSTRUCTIONS, LinkView, build_link_view
 
 logger = get_logger(__name__)
 
-_ALLOWED_OBSERVATION_KINDS = {
-    "profile_signal",
-    "task_preference",
-    "persona_relationship_signal",
-}
 _TURN_INPUT_BUDGET_CHARS = 18_000
 _MAX_USER_MESSAGE_CHARS = 1_600
 _MAX_ASSISTANT_RESPONSE_CHARS = 2_000
@@ -70,11 +64,11 @@ session_state_shift is optional (omit or null for ordinary neutral chat). Emit
 only when a clear conversational momentum shift should linger for the next 1-3 turns
 (e.g. excited banter, comforting vulnerability, friction/boundary-setting, deep focus).
 
-Memory observations are optional explicit durable evidence from the user's own words:
-- profile_signal arguments: trait_family, trait_name, trait_value, evidence_text, confidence.
-  Only preference_profile, routine_profile and state_profile. Omit identity, sensitive
-  facts and communication instructions (including names and reply style).
-- task_preference must say what to do for future runs of a task or explicitly withdraw its default.
+Leave memory_observations empty unless the user is directing your future behavior or
+expressing a change in their relationship with you. Personal facts, tastes, activities
+and routines are handled separately. Do not turn them into instructions.
+- task_preference is an instruction to you about future executions of a named task
+  or an explicit withdrawal of that instruction.
   Return task_scope (the task name), dimension (the named aspect alone, or "" if unnamed or several),
   operation ("set" for a positive or negative default, "withdraw" for explicit removal), evidence_text,
   confidence. Quote just the standing instruction or withdrawal with its conditions and punctuation.
@@ -84,7 +78,8 @@ Memory observations are optional explicit durable evidence from the user's own w
   Copy every phrase verbatim. Never supply an implied dimension, translation or value.
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"),
-  evidence_text, confidence.
+  evidence_text, confidence. A trust change or turning point must describe a change in the
+  user's relationship with you. Quote their complete message verbatim in evidence_text.
   For shared_norm, quote just the user's explicit interaction rule or shared convention verbatim
   in evidence_text, including every condition, exception and punctuation. Give its duration:
   "once" for one response or task, "today", "session" for this chat or recent limits, or "ongoing"
@@ -93,7 +88,7 @@ Memory observations are optional explicit durable evidence from the user's own w
   Omit ambiguous references, persona edits, retracted, mixed, reported or truncated instructions.
   A correction to this response alone does not establish a rule. Never infer consent.
   Reserve one shared_norm per qualifying turn independently of the batch budget. A boundary
-  takes priority. Never also submit it as a global profile or task preference.
+  takes priority. Never also submit it as a task preference.
 Do not infer durable preferences from one-off wording. Emit at most three other observations across the batch.
 
 Attention is not a transcript summary or a task list. It is the minimum state needed to
@@ -310,14 +305,8 @@ def parse_interaction_batch(
                 continue
             kind = str(observation.get("kind") or "").strip()
             arguments = observation.get("arguments")
-            if kind not in _ALLOWED_OBSERVATION_KINDS or not isinstance(arguments, dict):
-                continue
-            observations.append(
-                InteractionObservation(
-                    kind=kind,
-                    arguments=_compact_observation_args(arguments, task_rule=kind == "task_preference"),
-                )
-            )
+            if isinstance(arguments, dict):
+                observations.append(InteractionObservation(kind=kind, arguments=arguments))
         observations = select_turn_observations(
             observations, user_message=user_messages[turn_id], ordinary_budget=ordinary_budget,
             relationship_feedback=turn_id in private,

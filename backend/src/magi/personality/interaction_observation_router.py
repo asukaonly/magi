@@ -4,21 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
 from ..events.reply_feedback import is_local_reply_critique
-from ..memory.l2.profile_protection import requires_profile_confirmation
+from ..memory.authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
 from .relationship_boundaries import norm_duration
-
-_PROFILE_FAMILIES = {
-    "preference_profile",
-    "routine_profile",
-    "state_profile",
-}
 
 
 def select_turn_observations(
@@ -26,27 +19,44 @@ def select_turn_observations(
     relationship_feedback: bool = False,
 ) -> list[InteractionObservation]:
     """Reserve one whole-utterance slot per turn, also when replaying a frozen batch."""
-    if not relationship_feedback and is_local_reply_critique(user_message):
+    message = user_message.strip()
+    if (
+        not 0 < len(message) <= MAX_NORM_CONTENT_CHARS
+        or not any(c.isalnum() for c in message)
+        or _LEARNING_VETO.search(message)
+        or (not relationship_feedback and is_local_reply_critique(message))
+        or any(
+            span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE
+            for span in classify_history_document_spans(user_message)
+        )
+    ):
         return []
     ordinary: list[InteractionObservation] = []
     norm = None
     for item in observations:
         args = item.arguments
-        if not item.is_shared_norm:
-            if not relationship_feedback and len(ordinary) < ordinary_budget:
-                ordinary.append(item)
-            continue
-        category = _text(args.get("category")).casefold()
         confidence = args.get("confidence")
         if (
-            category not in ALLOWED_NORM_CATEGORIES
-            or args.keys() != {"signal_type", "category", "duration", "evidence_text", "confidence"}
+            args.get("evidence_text") != message
             or isinstance(confidence, bool)
             or not isinstance(confidence, (int, float))
             or not 0.65 <= confidence <= 1
-            or not _is_norm_grounded(
-                duration=args.get("duration"), evidence_text=args.get("evidence_text"), user_message=user_message,
-            )
+        ):
+            continue
+        if not item.is_shared_norm:
+            if relationship_feedback or len(ordinary) >= ordinary_budget:
+                continue
+            if item.kind == "task_preference" or (
+                item.kind == "persona_relationship_signal"
+                and args.get("signal_type") in ("trust_delta", "turning_point", "milestone")
+            ):
+                ordinary.append(item)
+            continue
+        category = _text(args.get("category")).casefold()
+        if (
+            category not in ALLOWED_NORM_CATEGORIES
+            or args.keys() != {"signal_type", "category", "duration", "evidence_text", "confidence"}
+            or args.get("duration") != norm_duration(message)
         ):
             continue
         if norm is None or category == "boundary":
@@ -90,13 +100,7 @@ async def apply_interaction_observations(
     for index, observation in enumerate(selected):
         if before_effect is not None:
             await before_effect()
-        if observation.kind == "profile_signal":
-            updated = await _apply_profile_signal(
-                observation=observation, user_id=normalized_user_id,
-                user_message=user_message, unified_memory=unified_memory, turn_id=turn_id,
-                effect_key=json.dumps([outcome_id, index, "profile_signal"]),
-            ) or updated
-        elif observation.kind == "task_preference":
+        if observation.kind == "task_preference":
             updated = await _apply_task_preference(
                 observation=observation, unified_memory=unified_memory,
                 user_message=user_message, user_id=normalized_user_id,
@@ -107,74 +111,11 @@ async def apply_interaction_observations(
         elif observation.kind == "persona_relationship_signal":
             updated = await _apply_persona_relationship_signal(
                 observation=observation, self_memory=self_memory,
-                user_message=user_message, user_id=normalized_user_id,
-                persona_id=persona_id, session_id=session_id, turn_id=turn_id,
+                user_id=normalized_user_id, persona_id=persona_id, session_id=session_id, turn_id=turn_id,
                 source_event_ids=normalized_source_event_ids, accepted_at=accepted_at,
                 outcome_id=outcome_id, effect_id=str(index), relationship_feedback=relationship_feedback,
             ) or updated
     return updated
-
-
-async def _apply_profile_signal(
-    *,
-    observation: InteractionObservation,
-    user_id: str,
-    user_message: str,
-    unified_memory: Any,
-    turn_id: str | None,
-    effect_key: str,
-) -> bool:
-    l2 = getattr(unified_memory, "l2", None) if unified_memory is not None else None
-    if l2 is None or not hasattr(l2, "upsert_assertion_candidate"):
-        return False
-
-    args = observation.arguments or {}
-    trait_family = _text(args.get("trait_family")).casefold()
-    trait_name = _text(args.get("trait_name"))
-    trait_value = _text(args.get("trait_value"))
-    evidence_text = _text(args.get("evidence_text"))
-    confidence = _clamp_float(args.get("confidence"), default=0.0)
-
-    # Identity and communication choices require the L2 Claim's authored
-    # event, semantic review and lifecycle checks. A turn ID cannot grant them.
-    if trait_family not in _PROFILE_FAMILIES or requires_profile_confirmation(trait_name.casefold()):
-        return False
-    if not trait_name or not trait_value or not evidence_text:
-        return False
-    if confidence < 0.65:
-        return False
-    if not _is_grounded_in_user_message(evidence_text, user_message):
-        return False
-
-    now = time.time()
-    evidence_id = _text(turn_id)
-    candidate = {
-        "entity_id": f"user:{user_id}",
-        "entity_type": "user",
-        "trait_family": trait_family,
-        "trait_name": trait_name,
-        "trait_value": trait_value,
-        "confidence_score": confidence,
-        "evidence_events": [evidence_id] if evidence_id else [],
-        "volatility_index": 0.25 if trait_family != "state_profile" else 0.65,
-        "source_domain": "conversation",
-        "inference_depth": "explicit",
-        "validation_state": "tentative",
-        "first_inferred_at": now,
-        "last_validated_at": now,
-        "target_entity_id": "",
-        "target_entity_type": "",
-        "target_scope": "global",
-        "temporal_scope": "momentary" if trait_family == "state_profile" else "stable",
-        "decay_policy": None,
-        "decay_anchor_at": now,
-        "context_ref_id": evidence_id,
-        "expires_at": None,
-        "memory_subdomain": "state" if trait_family == "state_profile" else "semantic",
-        "natural_summary": evidence_text[:500],
-    }
-    await l2.upsert_assertion_candidate(candidate, post_turn_effect_key=effect_key)
-    return True
 
 
 _WITHDRAW_REQUEST = re.compile(
@@ -254,10 +195,6 @@ async def _apply_task_preference(
     if (
         not isinstance(scope, str) or sum(c.isalnum() for c in scope) < 2
         or not isinstance(aspect, str) or scope not in message or aspect not in message
-        or not 0 < len(message) <= MAX_NORM_CONTENT_CHARS or args.get("evidence_text") != message
-        or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
-        or not 0.65 <= confidence <= 1
-        or _LEARNING_VETO.search(message)
     ):
         return False
     # The observer locates the task and aspect, never the new value or its sign.
@@ -284,7 +221,6 @@ async def _apply_persona_relationship_signal(
     *,
     observation: InteractionObservation,
     self_memory: Any,
-    user_message: str,
     user_id: str,
     persona_id: str | None,
     session_id: str | None,
@@ -297,24 +233,20 @@ async def _apply_persona_relationship_signal(
 ) -> bool:
     if self_memory is None or not hasattr(self_memory, "record_observer_relationship_signal"):
         return False
-    args = observation.arguments or {}
-    confidence = _clamp_float(args.get("confidence"), default=0.0)
-    if confidence < 0.65:
-        return False
-    evidence_text = _text(args.get("evidence_text"))
-    if not observation.is_shared_norm and not _is_grounded_in_user_message(evidence_text, user_message):
-        return False
+    args = observation.arguments
     signal_type = _text(args.get("signal_type"))
-
+    delta = args.get("trust_delta", 0.0)
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not -1 <= delta <= 1:
+        return False
     kwargs: dict[str, Any] = {
         "user_id": user_id,
         "persona_id": persona_id,
         "signal_type": signal_type,
         "milestone_key": _text(args.get("milestone_key")),
-        "trust_delta": _clamp_float(args.get("trust_delta"), default=0.0, low=-0.2, high=0.2),
+        "trust_delta": max(-0.2, min(0.2, delta)),
         "category": _text(args.get("category")),
-        "evidence_text": evidence_text,
-        "confidence": confidence,
+        "evidence_text": args["evidence_text"],
+        "confidence": args["confidence"],
         "turn_id": _text(turn_id),
         "session_id": _text(session_id),
         "outcome_id": outcome_id,
@@ -329,55 +261,5 @@ async def _apply_persona_relationship_signal(
     return bool(await self_memory.record_observer_relationship_signal(**kwargs))
 
 
-def _is_grounded_in_user_message(evidence_text: str, user_message: str) -> bool:
-    """Require evidence_text to be a substantive substring of the user's own message."""
-    evidence = _compact_for_match(evidence_text)
-    message = _compact_for_match(user_message)
-    if not evidence or not message:
-        return False
-    if not _has_meaningful_evidence(evidence):
-        return False
-    return evidence in message
-
-
-def _has_meaningful_evidence(compact_evidence: str) -> bool:
-    """Reject trivial one-character or punctuation-only acknowledgements."""
-    cjk_chars = re.findall(r"[\u4e00-\u9fff]", compact_evidence)
-    if len(cjk_chars) >= 2:
-        return True
-    alnum_chars = re.findall(r"[a-z0-9]", compact_evidence)
-    return len(alnum_chars) >= 4
-
-
-def _is_norm_grounded(*, duration: object, evidence_text: object, user_message: str) -> bool:
-    """Bind the nominated rule to one uncut source and an enforceable lifetime."""
-    message = user_message.strip()
-    return (
-        0 < len(message) <= MAX_NORM_CONTENT_CHARS
-        and any(char.isalnum() for char in message)
-        and evidence_text == message
-        and duration == norm_duration(message)
-        and not _LEARNING_VETO.search(message)
-    )
-
-
-def _compact_for_match(value: str) -> str:
-    return "".join(str(value or "").split()).casefold()
-
-
 def _text(value: Any) -> str:
     return str(value or "").strip()
-
-
-def _clamp_float(
-    value: Any,
-    *,
-    default: float,
-    low: float = 0.0,
-    high: float = 1.0,
-) -> float:
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        return default
-    return max(low, min(high, parsed))

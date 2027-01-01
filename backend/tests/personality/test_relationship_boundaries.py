@@ -169,10 +169,11 @@ async def test_global_projection_rejects_mixed_and_conditional_private_details(m
 
 
 @pytest.mark.asyncio
-async def test_worker_update_cannot_authorize_norm(memory):
+@pytest.mark.parametrize("kind,task", [("worker_update", None), ("user_message", "job")])
+async def test_worker_update_cannot_authorize_observations(memory, kind, task):
     from unittest.mock import AsyncMock
     from magi.agent.post_turn_batch import PostTurnBatchProcessor
-    from magi.agent.post_turn_outcomes import InteractionRequest
+    from magi.agent.post_turn_outcomes import AcceptedConversationOutcome
 
     text = "以后可以提我的工作。"
     processor = PostTurnBatchProcessor(
@@ -180,15 +181,18 @@ async def test_worker_update_cannot_authorize_norm(memory):
         session_guard=AsyncMock(), memory_epoch_matches=lambda _: True,
         outcome_is_revoked=lambda _: False, attention=AsyncMock(), verify_exchange=None,
     )
-    request = InteractionRequest(
-        outcome_id="worker", user_id="u", user_message=text, response_text="ok",
-        incoming_fact_kind="worker_update", execution_mode="agent_run", session_id="s",
+    outcome = AcceptedConversationOutcome(
+        outcome_id="worker", user_id="u", user_message=text, assistant_response="ok", epoch=1,
+        incoming_fact_kind=kind, task_id=task, execution_mode="agent_run", session_id="s",
         source_turn_id="turn", persona_id="p", accepted_at=100,
     )
     item = InteractionObservation("persona_relationship_signal", dict(
         signal_type="shared_norm", category="boundary", duration="ongoing", evidence_text=text, confidence=0.9,
     ))
-    assert not await processor._apply_memory_observations(request, [item], lease=AsyncMock())
+    trust = InteractionObservation("persona_relationship_signal", dict(
+        signal_type="trust_delta", trust_delta=0.1, evidence_text=text, confidence=0.9,
+    ))
+    assert not await processor._apply_memory_observations(outcome, [item, trust], lease=AsyncMock())
     assert not await read(memory, 101)
 
 

@@ -327,15 +327,6 @@ class _RecordingL4Store:
         return "task-pref-1"
 
 
-class _RecordingL2Store:
-    def __init__(self) -> None:
-        self.candidates: list[dict[str, object]] = []
-
-    async def upsert_assertion_candidate(self, candidate, *, post_turn_effect_key):  # type: ignore[no-untyped-def]
-        self.candidates.append(dict(candidate))
-        return "assert-observer"
-
-
 def _accepted_attention_turn(
     *,
     user_message: str,
@@ -437,32 +428,12 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
             satisfaction=SatisfactionLevel.HIGH,
             memory_observations=[
                 InteractionObservation(
-                    kind="profile_signal",
-                    arguments={
-                        "trait_family": "communication_profile",
-                        "trait_name": "communication.response_style.preferred",
-                        "trait_value": "先说结论，再说风险",
-                        "evidence_text": "以后这种方案讨论，先说结论，再说风险。",
-                        "confidence": 0.9,
-                    },
-                ),
-                InteractionObservation(
                     kind="persona_relationship_signal",
                     arguments={
-                        "signal_type": "milestone",
-                        "milestone_key": "seven_guard_down",
-                        "evidence_text": "七号这里可以稍微软一点。",
+                        "signal_type": "trust_delta",
+                        "trust_delta": 0.08,
+                        "evidence_text": batch[0].user_message,
                         "confidence": 0.86,
-                    },
-                ),
-                InteractionObservation(
-                    kind="profile_signal",
-                    arguments={
-                        "trait_family": "preference_profile",
-                        "trait_name": "preference.music",
-                        "trait_value": "纯音乐",
-                        "evidence_text": "我喜欢纯音乐。",
-                        "confidence": 0.9,
                     },
                 ),
             ],
@@ -487,7 +458,6 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
     )
     memory = _RecordingPersonalityMemory()
     unified_memory = _FakeUnifiedMemory()
-    unified_memory.l2 = _RecordingL2Store()
     service = PostTurnUnderstandingService(
         unified_memory=unified_memory,
         self_memory=memory,
@@ -496,7 +466,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
     await _admit_and_wait(
         service,
         _accepted_attention_turn(
-            user_message="以后这种方案讨论，先说结论，再说风险。七号这里可以稍微软一点。我喜欢纯音乐。",
+            user_message="现在我愿意相信你了。",
             assistant_response="好，我按这个顺序说。",
             incoming_fact_kind="user_message",
             execution_mode="agent_run",
@@ -505,48 +475,17 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
     )
     await service.shutdown(flush=False)
 
-    assert unified_memory.l2.candidates == [
-        {
-            "entity_id": "user:local_user",
-            "entity_type": "user",
-            "trait_family": "preference_profile",
-            "trait_name": "preference.music",
-            "trait_value": "纯音乐",
-            "confidence_score": 0.9,
-            "evidence_events": ["turn-1"],
-            "volatility_index": 0.25,
-            "source_domain": "conversation",
-            "inference_depth": "explicit",
-            "validation_state": "tentative",
-            "first_inferred_at": pytest.approx(
-                unified_memory.l2.candidates[0]["first_inferred_at"]
-            ),
-            "last_validated_at": pytest.approx(
-                unified_memory.l2.candidates[0]["last_validated_at"]
-            ),
-            "target_entity_id": "",
-            "target_entity_type": "",
-            "target_scope": "global",
-            "temporal_scope": "stable",
-            "decay_policy": None,
-            "decay_anchor_at": pytest.approx(unified_memory.l2.candidates[0]["decay_anchor_at"]),
-            "context_ref_id": "turn-1",
-            "expires_at": None,
-            "memory_subdomain": "semantic",
-            "natural_summary": "我喜欢纯音乐。",
-        }
-    ]
     assert memory.relationship_signal_calls == [
         {
             "outcome_id": "chat-turn:turn-1:accepted",
-            "effect_id": "1",
+            "effect_id": "0",
             "user_id": "local_user",
             "persona_id": "seven",
-            "signal_type": "milestone",
-            "milestone_key": "seven_guard_down",
-            "trust_delta": 0.0,
+            "signal_type": "trust_delta",
+            "milestone_key": "",
+            "trust_delta": 0.08,
             "category": "",
-            "evidence_text": "七号这里可以稍微软一点。",
+            "evidence_text": "现在我愿意相信你了。",
             "confidence": 0.86,
             "turn_id": "turn-1",
             "session_id": "session-1",

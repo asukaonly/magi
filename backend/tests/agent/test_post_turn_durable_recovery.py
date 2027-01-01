@@ -538,21 +538,21 @@ async def test_renewal_failure_cancels_analysis_before_any_effect(runtime, monke
 async def test_partial_observation_receipt_failure_rolls_back_only_uncommitted_target(runtime):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
     await accept_chat_outcome(store, text="From now on, keep answers brief in reports.")
-    await _sql(runtime.paths.memory_db_path, """CREATE TRIGGER reject_profile_receipt
-        BEFORE INSERT ON post_turn_effect_receipts WHEN NEW.effect_key LIKE '%profile_signal%'
-        BEGIN SELECT RAISE(ABORT, 'synthetic profile receipt failure'); END""")
+    await _sql(runtime.paths.memory_db_path, """CREATE TRIGGER reject_task_receipt
+        BEFORE INSERT ON post_turn_effect_receipts WHEN NEW.effect_key LIKE '%task_preference%'
+        BEGIN SELECT RAISE(ABORT, 'synthetic task receipt failure'); END""")
     service = runtime.service(store)
     await _drain(service)
-    assert await _sql(runtime.paths.memory_db_path, "SELECT total_attempts FROM procedural_skills WHERE skill_category='task_preference'") == [(1,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT total_attempts FROM procedural_skills WHERE skill_category='task_preference'") == []
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM tom_trait_assertions") == [(0,)]
     settled = json.loads((await _sql(store.db_path, "SELECT settled_json FROM chat_post_turn_batches"))[0][0])
     assert "l0" in settled and len(settled) == 2
-    await _sql(runtime.paths.memory_db_path, "DROP TRIGGER reject_profile_receipt")
+    await _sql(runtime.paths.memory_db_path, "DROP TRIGGER reject_task_receipt")
     await _sql(store.db_path, "UPDATE chat_post_turn_batches SET next_attempt_at_ms=0")
     await _drain(service)
     assert len(runtime.calls) == 1
     assert await _sql(runtime.paths.memory_db_path, "SELECT total_attempts FROM procedural_skills WHERE skill_category='task_preference'") == [(1,)]
-    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM tom_trait_assertions") == [(1,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM tom_trait_assertions") == [(0,)]
 
 
 def test_production_service_requires_durable_handoff():

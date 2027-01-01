@@ -61,22 +61,6 @@ class AcceptedBackgroundAttempt:
     accepted_at: float
 
 
-@dataclass(frozen=True, slots=True)
-class InteractionRequest:
-    outcome_id: str
-    user_id: str
-    user_message: str
-    response_text: str
-    incoming_fact_kind: str | None
-    execution_mode: str | None
-    session_id: str
-    source_turn_id: str
-    persona_id: str | None
-    source_message_ids: tuple[str, ...] = ()
-    accepted_at: float | None = None
-    relationship_feedback: bool = False
-
-
 def normalize_outcome(
     outcome: AcceptedConversationOutcome,
 ) -> AcceptedConversationOutcome | None:

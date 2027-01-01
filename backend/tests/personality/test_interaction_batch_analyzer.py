@@ -35,11 +35,10 @@ def test_parse_batch_constrains_turns_observations_and_attention_targets() -> No
                     "satisfaction": "high",
                     "memory_observations": [
                         {
-                            "kind": "profile_signal",
+                            "kind": "persona_relationship_signal",
                             "arguments": {
-                                "trait_family": "communication_profile",
-                                "trait_name": "style",
-                                "trait_value": "direct",
+                                "signal_type": "trust_delta",
+                                "trust_delta": 0.05,
                                 "evidence_text": "用户消息 turn-1",
                                 "confidence": 0.9,
                             },
@@ -270,10 +269,12 @@ def test_empty_or_unrelated_batch_results_remain_unavailable(turns) -> None:
     ("identity_profile", "name"),
     ("communication_profile", "response_style"),
     ("preference_profile", "communication.address.preferred"),
+    ("preference_profile", "preference.affinity"),
+    ("state_profile", "state.current"),
     ("routine_profile", "identity.location.home"),
     ("state_profile", "health.diagnosis"),
 ])
-async def test_post_turn_observer_cannot_write_protected_profile_fields(family, trait):
+async def test_post_turn_observer_cannot_write_profile_fields(family, trait):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -305,7 +306,13 @@ async def test_live_batch_requires_complete_bindings_and_exact_effect_keys(monke
         for t in batch
     ]
     rows[0]["memory_observations"] = [
-        {"kind": "profile_signal", "arguments": {"trait_name": "fruit"}},
+        {"kind": "profile_signal", "arguments": {
+            "trait_name": "fruit", "confidence": 1.0, "evidence_text": batch[0].user_message,
+        }},
+        {"kind": "persona_relationship_signal", "arguments": {
+            "signal_type": "trust_delta", "trust_delta": 0.1, "confidence": 0.9,
+            "evidence_text": batch[0].user_message,
+        }},
     ]
     patch = {
         "action": "resolve", "target_item_id": "attention", "source_turn_ids": ["one:accepted"],
@@ -323,7 +330,9 @@ async def test_live_batch_requires_complete_bindings_and_exact_effect_keys(monke
     assert parsed is not None
     assert bridge.chat.await_args.kwargs["priority"] is subject.LLMRequestPriority.MEDIUM
     assert parsed.attention_actions[0].target_item_id == "attention"
-    assert parsed.turn_analyses["one:accepted"].memory_observations[0].arguments == {"trait_name": "fruit"}
+    observation, = parsed.turn_analyses["one:accepted"].memory_observations
+    assert observation.kind == "persona_relationship_signal"
+    assert observation.arguments["evidence_text"] == batch[0].user_message
     assert parsed.turn_analyses["two:accepted"].milestone_keys == ["known"]
     prompt = bridge.chat.await_args.kwargs["system_prompt"]
     for key in ('"action"', '"target_item_id"', '"source_turn_ids"', '"kind"', '"arguments"'):

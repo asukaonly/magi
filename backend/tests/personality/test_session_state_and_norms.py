@@ -13,7 +13,7 @@ from magi.memory.l0.attention_update_scheduler import AcceptedL0AttentionTurn
 from magi.personality.growth_memory import GrowthMemoryEngine
 from magi.personality.interaction_analyzer import InteractionObservation
 from magi.personality.interaction_batch_analyzer import parse_interaction_batch
-from magi.personality.interaction_observation_router import apply_interaction_observations
+from magi.personality.interaction_observation_router import apply_interaction_observations, select_turn_observations
 from magi.personality.interaction_persistence import (
     decode_interaction_analysis,
     encode_interaction_analysis,
@@ -250,6 +250,33 @@ async def test_boundary_norms_survive_overflow_of_new_shared_moments_and_active_
     assert active_days == 2
 
 
+@pytest.mark.parametrize(("message", "evidence", "accepted"), [
+    ("Я доверяю тебе.", "Я доверяю тебе.", True),
+    ("믿어요.", "믿어요.", True),
+    ("信。", "信。", True),
+    ("I trust you.", "I trust you.", True),
+    ("I never said I trust you.", "I trust you.", False),
+    ("I  trust you.", "I trust you.", False),
+    ("I TRUST YOU.", "I trust you.", False),
+    ("> I trust you.", "> I trust you.", False),
+    ("    I trust you.", "I trust you.", False),
+    ("assistant: I trust you.", "assistant: I trust you.", False),
+    ("Don't record this. I trust you.", "Don't record this. I trust you.", False),
+])
+def test_trust_change_requires_the_original_author_statement(message, evidence, accepted):
+    turn = AcceptedL0AttentionTurn("u", "session", "turn", message, "OK", 1)
+    row = dict(turn_id="turn", outcome="success", memory_observations=[
+        dict(kind="persona_relationship_signal", arguments=dict(
+            signal_type="trust_delta", trust_delta=0.1, confidence=0.9, evidence_text=evidence,
+        )),
+    ])
+    parsed = parse_interaction_batch(json.dumps({"turns": [row]}), batch=(turn,), current_attention=[])
+    assert parsed
+    frozen = encode_interaction_analysis(parsed, snapshot={"items": []})
+    decoded = decode_interaction_analysis(frozen, batch=(turn,))
+    assert bool(decoded.turn_analyses["turn"].memory_observations) == accepted
+
+
 @pytest.mark.asyncio
 async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
     turn = AcceptedL0AttentionTurn(
@@ -344,7 +371,7 @@ async def test_batch_analyzer_persistence_and_observer_routing(stores) -> None:
     assert norms[0]["category"] == "style"
 
     milestones = await memory.get_milestones()
-    assert any(item["title"] == "closeness_turning_point" for item in milestones)
+    assert all(item["title"] != "closeness_turning_point" for item in milestones)
 
     # Switching persona replaces engines rather than leaking state across personas
     await memory.reload_personality(
@@ -770,6 +797,14 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
 
 
 
+def _select_norm(message: str, evidence: str, duration: str | None) -> list[InteractionObservation]:
+    proposal = InteractionObservation("persona_relationship_signal", {
+        "signal_type": "shared_norm", "category": "style", "evidence_text": evidence,
+        "confidence": 0.9, "duration": duration,
+    })
+    return select_turn_observations([proposal], user_message=message, ordinary_budget=0)
+
+
 @pytest.mark.parametrize(("message", "evidence", "duration"), [
     ("以后不要用英文回复", "以后用英文回复", "ongoing"),
     ("不是让你以后都用英文回复，我是让你把引用保留原文。", "以后都用英文回复", "ongoing"),
@@ -783,9 +818,7 @@ async def test_session_carryover_uses_turn_accepted_at_and_ignores_stale_out_of_
     ("Don't save this rule.", "Don't save this rule.", "ongoing"),
 ])
 def test_partial_or_unbounded_shared_norms_are_skipped(message, evidence, duration):
-    from magi.personality.interaction_observation_router import _is_norm_grounded
-
-    assert not _is_norm_grounded(duration=duration, evidence_text=evidence, user_message=message)
+    assert not _select_norm(message, evidence, duration)
 
 
 @pytest.mark.asyncio
@@ -849,24 +882,23 @@ async def test_forget_carryover_uses_origin_not_last_decay(stores):
     "From now on, don’t give advice unless I ask.", "Let’s call this our running joke.",
 ])
 def test_complete_durable_norm_preserves_qualifiers(statement):
-    from magi.personality.interaction_observation_router import _is_norm_grounded
-    assert _is_norm_grounded(duration="ongoing", evidence_text=statement, user_message=statement)
+    assert _select_norm(statement, statement, "ongoing")
 
 
 @pytest.mark.asyncio
-async def test_boundary_reservation_survives_batch_and_recovery_without_profile_leakage(stores):
+async def test_boundary_reservation_survives_batch_and_recovery_without_task_leakage(stores):
     from unittest.mock import AsyncMock
 
     message = "以后我跟你聊我爸的事，别替他猜心思，想知道的我可以自己去问。"
     long_message = "以后别主动跟我提" + "那件事、" * 140 + "\n除非  我自己问起。"
     batch = tuple(
         AcceptedL0AttentionTurn("u", "session", f"turn-{i}", text, "ok", 1)
-        for i, text in enumerate(("我喜欢橙子", "我喜欢猫", "我喜欢音乐", message, long_message))
+        for i, text in enumerate(("周报默认用表格", "周报一律分段", "周报都用中文", message, long_message))
     )
 
-    def profile(text):
-        return dict(kind="profile_signal", arguments=dict(
-            trait_family="preference_profile", trait_name="preference.food", trait_value=text,
+    def task(text):
+        return dict(kind="task_preference", arguments=dict(
+            task_scope="周报", dimension="", operation="set",
             evidence_text=text, confidence=0.9,
         ))
 
@@ -877,7 +909,7 @@ async def test_boundary_reservation_survives_batch_and_recovery_without_profile_
 
     rows = [
         dict(turn_id=t.turn_id, sentiment=0, engagement="medium", complexity=0.3,
-             outcome="success", satisfaction="neutral", memory_observations=[profile(t.user_message)])
+             outcome="success", satisfaction="neutral", memory_observations=[task(t.user_message)])
         for t in batch
     ]
     rows[3]["memory_observations"].extend([norm("以后这条是编造的"), norm(message)])
@@ -895,13 +927,13 @@ async def test_boundary_reservation_survives_batch_and_recovery_without_profile_
         items = recovered.turn_analyses[t.turn_id].memory_observations
         assert items[0].kind == "persona_relationship_signal"
         # A caller with unfiltered observations must not bypass the independent slot.
-        noise = [InteractionObservation(**profile(t.user_message)) for _ in range(3)]
+        noise = [InteractionObservation(**task(t.user_message)) for _ in range(3)]
         kwargs = dict(observations=[*noise, *items], outcome_id=t.turn_id, user_id="u",
                       user_message=t.user_message, unified_memory=unified_memory, self_memory=memory,
                       persona_id="seven-id", session_id="session", turn_id=t.turn_id)
         assert await apply_interaction_observations(**kwargs)
         assert not await apply_interaction_observations(**kwargs)
-    unified_memory.l2.upsert_assertion_candidate.assert_not_awaited()
+    unified_memory.l4.record_task_preference.assert_not_awaited()
     stored = await memory.list_relationship_norms("u")
     assert {item["content"] for item in stored} == {message, long_message}
     assert all(item["content"] == item["evidence_text"] for item in stored)

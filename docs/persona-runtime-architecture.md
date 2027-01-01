@@ -49,10 +49,13 @@ resolved capabilities, execution preset, conversation history, `session_id`, and
 user message; it does not know persona-specific shift semantics.
 
 Post-processing owns future-state updates after a response is emitted. Piggybacking on the existing post-turn batch LLM understanding call (zero extra ordinary-turn LLM calls), it updates relationship counters/milestones, upserts grounded relationship norms (with an independent slot for each accepted user statement), and optionally records a 1–3 turn session micro-state (`engaged` | `playful` | `gentle` | `guarded` | `focused`, 30-minute idle expiry); it does not decide what persona state the already emitted response should have used. Satisfaction remains a shared analysis signal, but it is not collected into a separate behavior-profile store. Prompt behavior uses the persona turn plan and governed L4 task preferences; it does not consume inferred task-interaction statistics. The [task default contract](memory-system/procedures.md#user-task-defaults) keeps recurring task instructions separate from relationship norms. Only the host can accept a literal user instruction or its withdrawal. The observer supplies no paraphrase or polarity.
-The post-turn observer should stay on this post-processing path: it may submit
-profile, task-preference, and persona-relationship candidates through narrow
-tool calls, but those candidates must be validated by host code and routed to
-the owning stores before they affect future turns.
+The post-turn observer can propose task defaults and persona relationship
+changes. Only a complete user statement with an exact evidence match can
+authorize an observation, including on replay. Quotes, code, pasted dialogue,
+worker messages and task outcomes cannot establish a convention, change trust
+or create a task default. Personal facts and tastes belong to the independent
+L1 to L2 Claim pipeline. An observer cannot create a global profile or use a
+turn ID as an evidence event.
 
 ## Runtime Flow
 

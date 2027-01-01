@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 from ..config.models import LLMScenario
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
-from .growth_norms import MAX_NORM_CONTENT_CHARS
 from .models import EngagementLevel, InteractionOutcome, SatisfactionLevel
 from .session_state import SessionStateShift, parse_session_state_shift
 
@@ -82,32 +81,6 @@ DEFAULT_ANALYSIS = InteractionAnalysis(
     outcome=InteractionOutcome.SUCCESS,
     satisfaction=SatisfactionLevel.NEUTRAL,
 )
-
-
-def _compact_observation_args(args: dict[str, Any], *, task_rule: bool = False) -> dict[str, Any]:
-    compacted: dict[str, Any] = {}
-    norm = str(args.get("signal_type") or "").strip().casefold() == "shared_norm"
-    for key, value in args.items():
-        key_text = str(key or "").strip()
-        if not key_text:
-            continue
-        if isinstance(value, str):
-            if task_rule or (norm and key_text == "evidence_text"):
-                # Preserve the exact source, including whitespace. Never turn a
-                # longer fabricated candidate into an apparent match by clipping.
-                if len(value.strip()) > MAX_NORM_CONTENT_CHARS:
-                    return {}
-                compacted[key_text] = value.strip()
-                continue
-            text = " ".join(value.split())
-            if text:
-                compacted[key_text] = text[:500]
-        elif isinstance(value, (int, float, bool)) or value is None:
-            compacted[key_text] = value
-        elif isinstance(value, list):
-            items = [str(item).strip() for item in value if str(item).strip()]
-            compacted[key_text] = items[:10]
-    return compacted
 
 
 def _with_memory_observations(

@@ -14,7 +14,6 @@ from magi.personality.interaction_analyzer import (
     DEFAULT_ANALYSIS,
     InteractionAnalysis,
     InteractionObservation,
-    _compact_observation_args,
     _resolve_analysis_bridge,
     _with_memory_observations,
     parse_analysis,
@@ -61,7 +60,7 @@ def test_parsed_analysis_retains_wire_outcome_and_all_fields_when_observations_a
     )
     assert analysis.outcome_str == wire_outcome
     observation = InteractionObservation(
-        kind="profile_signal", arguments={"trait_name": "communication.style"}
+        kind="task_preference", arguments={"task_scope": "reports"}
     )
     observations = [observation]
     attached = _with_memory_observations(analysis, observations)
@@ -119,24 +118,6 @@ def test_parse_analysis_filters_milestone_keys() -> None:
     )
 
     assert result.milestone_keys == ["seven_guard_down", "trust_earned"]
-
-
-def test_compact_observation_args_normalizes_supported_values() -> None:
-    result = _compact_observation_args(
-        {
-            " evidence ": "  concise   evidence  ",
-            "confidence": 0.9,
-            "tags": [" one ", "", "two"],
-            "nested": {"ignored": True},
-            "": "ignored",
-        }
-    )
-
-    assert result == {
-        "evidence": "concise evidence",
-        "confidence": 0.9,
-        "tags": ["one", "two"],
-    }
 
 
 def test_resolve_analysis_bridge_returns_none_when_pool_is_unavailable() -> None:
