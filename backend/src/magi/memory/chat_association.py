@@ -12,6 +12,7 @@ from typing import Any
 from ..core.sqlite import sqlite_connection_async
 from .chat_turn_links import ExchangeVerifier, OriginalVerifier, is_chat_original, read_active_dialogue
 from .clear_generation import memory_clear_generation_on_connection
+from .evidence.policy import FACT_CANDIDATE_SCOPES, USER_ORIGINAL_CLASSES, is_user_fact_candidate
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope
@@ -95,8 +96,7 @@ def _eligible(row: _Row, user_id: str, egress: MemoryModelEgress) -> bool:
         _visible_chat(row, user_id)
         and row.get("turn_id") and row.get("session_id")
         and row.get("memory_domain") == "user_authored" and row.get("cognition_eligible") is True
-        and row.get("l1_retrieval_scope") == "fact_authoritative"
-        and row.get("evidence_class") == "user_self_report" and is_chat_original(row, role="user")
+        and is_user_fact_candidate(row) and is_chat_original(row, role="user")
         and len(row["content"]) <= _MAX_CHARS and (scope is None or scope.allows(row)) and egress.allows(row)
     )
 
@@ -174,7 +174,7 @@ class _Exchange:
             if (
                 (user["event_id"] == anchor.event_id and user.get("embedding_status") != "ready")
                 or user.get("cognition_eligible") is not True
-                or user.get("evidence_class") not in {"user_self_report", "user_question", "user_request"}
+                or user.get("evidence_class") not in {*USER_ORIGINAL_CLASSES, "user_request"}
                 or reply.get("evidence_class") != "assistant_freeform"
                 or reply.get("l1_retrieval_scope") != "conversation_only"
             ):
@@ -262,7 +262,7 @@ async def _still_authorized(
         anchor = expected[0]
         rows = await memory.l1.fetch_events(
             [anchor.event_id], user_id=user_id, session_id=anchor.session_id,
-            source_filters=["chat"], l1_retrieval_scopes=["fact_authoritative"],
+            source_filters=["chat"], l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         )
         if len(rows) != 1 or rows[0].get("embedding_status") != "ready":
             return False
@@ -404,8 +404,7 @@ def _owner_record(
         not use.allows_external or not use.allows_event(row) or not isinstance(metadata, dict)
         or row.get("memory_domain") != "user_authored" or row.get("author_type") != "user"
         or row.get("cognition_eligible") is not True or row.get("deleted_at") is not None
-        or row.get("l1_retrieval_scope") != "fact_authoritative"
-        or row.get("evidence_class") != "user_self_report"
+        or not is_user_fact_candidate(row)
         or row.get("embedding_status") != "ready" or row.get("embedding_chunk_count") != 1
         or not row.get("source_item_id") or metadata.get("source_connection_id")
         or (scope and not scope.allows(row))

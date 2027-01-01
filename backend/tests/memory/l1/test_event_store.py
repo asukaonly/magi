@@ -451,8 +451,8 @@ async def test_l1_event_store_persists_evidence_annotation(tmp_path):
 
         assert fetched_user is not None
         assert fetched_user["evidence_status"] == "classified"
-        assert fetched_user["evidence_class"] == "user_self_report"
-        assert fetched_user["l1_retrieval_scope"] == "fact_authoritative"
+        assert fetched_user["evidence_class"] == "user_utterance"
+        assert fetched_user["l1_retrieval_scope"] == "review_required"
         assert fetched_user["evidence_rule_version"] == EVIDENCE_RULE_VERSION
 
         assert fetched_assistant is not None
@@ -513,7 +513,7 @@ async def test_l1_bm25_filters_evidence_scope_before_limit(tmp_path):
             "oolong tea",
             limit=5,
             user_id="user-1",
-            l1_retrieval_scopes=["fact_authoritative"],
+            l1_retrieval_scopes=["fact_authoritative", "review_required"],
         )
 
         assert len(unscoped_hits) == 5
@@ -532,7 +532,7 @@ async def test_l1_handler_scopes_polluted_fact_recall_before_rrf_topk(tmp_path):
     await store.initialize()
     try:
         await _store_polluted_oolong_events(store)
-        handler = L1Handler(store).with_l1_retrieval_scopes(["fact_authoritative"])
+        handler = L1Handler(store).with_l1_retrieval_scopes(["fact_authoritative", "review_required"])
 
         results = await handler.execute(
             L1Conditions(content_query="oolong tea", limit=5),
@@ -540,7 +540,7 @@ async def test_l1_handler_scopes_polluted_fact_recall_before_rrf_topk(tmp_path):
         )
 
         assert [event["event_id"] for event in results] == ["evt-user-scope"]
-        assert results[0]["l1_retrieval_scope"] == "fact_authoritative"
+        assert results[0]["l1_retrieval_scope"] == "review_required"
     finally:
         await store.shutdown()
 
@@ -2141,3 +2141,22 @@ async def test_l1_rebuild_removes_old_embedding_when_current_event_has_no_text(t
     assert current["embedding_chunk_count"] == 0
     assert vector_count == 0
     assert chunk_count == 0
+
+
+@pytest.mark.parametrize("author", ["unknown", "system"])
+async def test_unverified_or_runtime_authorship_never_becomes_a_profile_backlink(tmp_path, author):
+    store = build_l1_store(db_path=str(_migrated_l1_db_path(tmp_path)), vector_enabled=False)
+    await store.initialize()
+    try:
+        event = _external_activity_event(
+            event_id="audit", source="settings_profile", content="Unverified original",
+            timestamp=100, created_at=100,
+        )
+        event.author_type = author
+        await store.store(event)
+        assert await store.get_user_visible_event("audit") is None
+        row = await store.get_active_event("audit")
+        assert row["evidence_class"] == ("unknown" if author == "unknown" else "system_runtime")
+        assert row["l1_retrieval_scope"] == "audit_only"
+    finally:
+        await store.shutdown()

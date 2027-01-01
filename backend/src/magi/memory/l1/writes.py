@@ -27,7 +27,7 @@ from ..evidence import (
     classify_event_evidence,
     resolve_l2_policy,
 )
-from ..evidence.policy import is_profile_audit_source
+from ..evidence.policy import FACT_CANDIDATE_SCOPES, is_profile_audit_source
 from ..event_contracts import MemoryEvent
 from .ports import (
     EventAppend, EventAppendResult, EventEvidence, MemoryEventRepository,
@@ -287,7 +287,7 @@ class L1EventWriteMixin:
             }
 
         scope = L1RetrievalScope.from_value(policy.l1_retrieval_scope)
-        if scope is L1RetrievalScope.FACT_AUTHORITATIVE and is_profile_audit_source(event.source):
+        if scope.label in FACT_CANDIDATE_SCOPES and is_profile_audit_source(event.source):
             scope = L1RetrievalScope.SOURCE_BACKLINK_ONLY
         return {
             "evidence_status": int(EvidenceStatus.CLASSIFIED),

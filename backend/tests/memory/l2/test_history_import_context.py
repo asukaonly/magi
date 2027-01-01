@@ -20,7 +20,7 @@ from magi.memory.event_contracts import (
     RetentionClass,
     TomDepth,
 )
-from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
+from magi.memory.evidence import classify_event_evidence, resolve_l2_extraction_policy
 from magi.memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
 from magi.memory.l2.llm_service import L2LLMService
 from magi.memory.l2.models import L2BatchEvent, L2EventWindow, L2EventWindowSummary
@@ -289,9 +289,9 @@ async def test_history_import_batch_hydrates_distant_reply_parent_and_adjacent_t
 
         pipeline = L2Pipeline(None, l1_store=l1)
         classification_1 = classify_event_evidence(user_reply)
-        policy_1 = resolve_l2_policy(classification_1)
+        policy_1 = resolve_l2_extraction_policy(classification_1)
         classification_2 = classify_event_evidence(user_second)
-        policy_2 = resolve_l2_policy(classification_2)
+        policy_2 = resolve_l2_extraction_policy(classification_2)
         context_messages, _history = await pipeline.extraction._load_batch_contexts(
             user_second,
             policy_2,

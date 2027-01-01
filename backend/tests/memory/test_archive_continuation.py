@@ -201,7 +201,7 @@ async def test_active_lookup_request_cannot_prevent_cold_lookup(world):
     for query in ("ferry boarding", "ferry"):
         result = await retrieval.query(_query(query=query))
         assert result.trace["archive_coverage"]["status"] == "complete"
-        assert [item["event_id"] for item in result.l1_events] == ["archive-0"]
+        assert {item["event_id"] for item in result.l1_events} == {"question", "archive-0"}
 
 
 @pytest.mark.asyncio
@@ -225,16 +225,18 @@ async def test_page_continues_via_public_search_and_labels_questions(world, monk
         url = "/api/memory/search"
         response = await client.post(url, json=args)
         assert response.status_code == 200
-        assert not response.json()["l1_events"]
+        candidate, = response.json()["l1_events"]
+        assert candidate["event_id"] == "question"
+        assert candidate["l1_retrieval_scope"] == "review_required"
         cursor = response.json()["trace"]["archive_coverage"]["next_cursor"]
         assert cursor
         second = await client.post(url, json={**args, "archive_cursor": cursor})
         assert second.status_code == 200
-        assert second.json()["l1_events"][0]["event_id"] == "archive-8"
+        assert {event["event_id"] for event in second.json()["l1_events"]} == {"archive-8", "question"}
         assert second.json()["trace"]["archive_coverage"]["status"] == "complete"
         dialogue = await client.post(url, json={**args, "include_conversation": True})
         assert any(
-            event["event_id"] == "question" and event["conversation_only"]
+            event["event_id"] == "question" and event["l1_retrieval_scope"] == "review_required"
             for event in dialogue.json()["l1_events"]
         )
         for invalid in ({"include_conversation": "true"}, {"archive_cursor": "../private"}):

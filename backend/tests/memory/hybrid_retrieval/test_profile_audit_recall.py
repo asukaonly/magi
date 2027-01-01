@@ -41,7 +41,7 @@ async def test_current_setting_has_a_readable_backlink_but_only_its_assertion_ca
     audit = await memory.l1.get_user_visible_event(ref)
     assert audit["source"] == "settings_profile"
     assert audit["l1_retrieval_scope"] == "source_backlink_only"
-    assert audit["evidence_class"] == "user_self_report"
+    assert audit["evidence_class"] == "user_utterance"
     assert "小舟" in audit["content"]
 
     assertion = {"feedback_ref": "assertion:" + current["assertion_id"], "record_revision": current["updated_at"]}

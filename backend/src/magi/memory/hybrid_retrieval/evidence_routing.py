@@ -2,12 +2,13 @@
 from __future__ import annotations
 from typing import Literal, Optional
 from ..evidence import EvidenceClass
+
 _DECLARED = EvidenceClass.USER_SELF_REPORT.label
 _OBSERVED = EvidenceClass.EXTERNAL_OBSERVATION.label
 EvidenceFocus = Literal["declared", "observed", "both"]
 
 def classes_from_focus(focus: Optional[EvidenceFocus]) -> Optional[set[str]]:
-    """Map a classifier-produced evidence_focus to an allowed_evidence_classes set.
+    """Constrain L2 to grounded claims and observations, never raw user utterances.
 
     Unknown intent adds no evidence-class restriction. Governance remains mandatory.
     """

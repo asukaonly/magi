@@ -101,14 +101,14 @@ async def test_l1_evidence_backfill_classifies_legacy_default_rows(tmp_path):
     assert result.processed == 2
     assert result.updated == 2
     assert result.by_l1_retrieval_scope == {
-        "fact_authoritative": 1,
+        "review_required": 1,
         "conversation_only": 1,
     }
 
     assert user_event is not None
     assert user_event["evidence_status"] == "classified"
-    assert user_event["evidence_class"] == "user_self_report"
-    assert user_event["l1_retrieval_scope"] == "fact_authoritative"
+    assert user_event["evidence_class"] == "user_utterance"
+    assert user_event["l1_retrieval_scope"] == "review_required"
 
     assert assistant_event is not None
     assert assistant_event["evidence_status"] == "classified"
@@ -143,7 +143,7 @@ async def test_l1_evidence_backfill_dry_run_leaves_rows_unchanged(tmp_path):
     assert result.processed == 1
     assert result.would_update == 1
     assert result.updated == 0
-    assert result.by_l1_retrieval_scope == {"fact_authoritative": 1}
+    assert result.by_l1_retrieval_scope == {"review_required": 1}
 
     assert fetched is not None
     assert fetched["evidence_status"] == "unknown"

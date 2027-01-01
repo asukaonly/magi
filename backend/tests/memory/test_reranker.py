@@ -170,7 +170,7 @@ async def test_verbosity_penalty_changes_ranking_only_for_assistant_messages(
     assert by_id["short"]["retrieval_score"] - by_id["long"]["retrieval_score"] == pytest.approx(
         penalty
     )
-    for field in ["role_bias", "token_overlap", "phrase_hits", "recency_bonus", "evidence_weight"]:
+    for field in ["role_bias", "token_overlap", "phrase_hits", "recency_bonus"]:
         assert by_id["long"]["retrieval_trace"][field] == by_id["short"]["retrieval_trace"][field]
 
 

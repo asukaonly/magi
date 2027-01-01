@@ -98,11 +98,11 @@ async def _scoped_search(
     search: EventSearchOperations, query: str, *, limit: int, offset: int, strict: bool,
     scope: EventSearchScope | EventHistoryQuery, authorize: LexicalAuthorization | None,
 ) -> list[tuple[str, float]]:
-    """Finish the first authorized stage. A denied match cannot suppress a later stage."""
+    """Fill a recall window in lexical priority order, preserving single-stage exact and history reads."""
     phase = 0
     position = offset if authorize is None else 0
     skip = offset if authorize is not None else 0
-    accepted = False
+    seen: set[str] = set()
     matches: list[tuple[str, float]] = []
     while len(matches) < limit:
         size = min(limit - len(matches), SEARCH_PAGE_SIZE)
@@ -117,16 +117,17 @@ async def _scoped_search(
             raise ValueError("Invalid provider lexical page")
         hits = page.hits
         if authorize is not None and hits:
-            allowed = await authorize([key for key, _ in hits])
+            remaining = [key for key, _ in hits if key not in seen]
+            allowed = await authorize(remaining) if remaining else set()
             hits = [hit for hit in hits if hit[0] in allowed]
+            seen.update(allowed)
         if hits:
-            accepted = True
             matches.extend(hits[skip:limit - len(matches) + skip])
             skip = max(0, skip - len(hits))
         if len(page.hits) == size:
             phase = page.phase
             position += size
-        elif accepted or authorize is None or page.next_phase is None:
+        elif authorize is None or page.next_phase is None or (strict and seen):
             break
         else:
             phase, position = page.next_phase, 0

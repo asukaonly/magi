@@ -13,13 +13,13 @@ from magi_plugin_sdk import ExtractionProfileSpec
 
 from magi.events.events import EventTypes
 from magi.memory.source_event_projection import build_source_memory_event
-from magi.memory.evidence import EvidenceClass, classify_event_evidence, resolve_l2_policy
+from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
 from magi.memory.l2.extraction_profiles import build_extraction_profile_registry
 from magi.memory.l2.pipeline import L2Pipeline
 
 
 def _make_user_event(event_id: str = "evt-user-1", content: str = "I like ramen"):
-    """Build a MemoryEvent whose classification is USER_SELF_REPORT."""
+    """Build a MemoryEvent whose authorship carries no graph authority."""
     return projected_event(
         event_type=EventTypes.USER_MESSAGE, source='chat', author_type='user', content=content,
         user_id='u1', session_id='s1', event_id=event_id, correlation_id=f'corr-{event_id}',
@@ -28,7 +28,7 @@ def _make_user_event(event_id: str = "evt-user-1", content: str = "I like ramen"
 
 
 @pytest.mark.parametrize("structured", [None, [], ["FOLLOWS"]])
-def test_structured_graph_candidates_include_evidence_class(structured):
+def test_user_prose_cannot_supply_structured_graph_authority(structured):
     pipeline = L2Pipeline(None)
     event = _make_user_event(event_id="evt-sgh", content="follow")
     event.metadata_json = {
@@ -64,11 +64,7 @@ def test_structured_graph_candidates_include_evidence_class(structured):
         classification=classification,
     )
 
-    if structured == []:
-        assert prepared == []
-        return
-    assert len(prepared) == 1
-    assert prepared[0]["evidence_class"] == EvidenceClass.USER_SELF_REPORT.label
+    assert prepared == []
 
 
 @pytest.mark.parametrize(

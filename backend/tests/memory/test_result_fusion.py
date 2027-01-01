@@ -35,7 +35,8 @@ async def test_l1_window_order_survives_token_and_answer_limits():
     )
     head, tail = ranked[0], ranked[-1]
     assert [item["event_id"] for item in ranked] == ids
-    assert tail["retrieval_score"] > head["retrieval_score"]
+    # A refill can supply an uncalibrated score above the reranked head.
+    tail["retrieval_score"] = head["retrieval_score"] + 0.1
     supplement = {
         "evidence_class": "external_observation", "event_id": "context", "content": "Additional source context",
         "retrieval_score": (tail["retrieval_score"] + head["retrieval_score"]) / 2,
@@ -276,7 +277,7 @@ class TestResultFusionIntegration:
 
 
 @pytest.mark.parametrize("same_time", [True, False])
-def test_latest_matching_observation_survives_budget_without_erasing_conflicts(same_time):
+def test_truncated_observation_window_never_decides_the_latest_value(tmp_path, same_time):
     config = RetrievalConfig(l1_budget_ratio=1.0)
     observations = [
         {"event_id": "wrong-place", "timestamp": 40, "retrieval_score": 0.9,
@@ -288,11 +289,17 @@ def test_latest_matching_observation_survives_budget_without_erasing_conflicts(s
     ]
     payload = RetrievalPayload(l1_events=observations, trace={"recall_shape": {"operation": "latest_observation"}})
     budget = max(estimate_tokens([event], config.char_per_token_ratio) for event in observations)
-    result = ResultFusion(config).apply(
-        payload, max_tokens=budget, question="What was the latest electricity meter reading at West Court?",
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+
+    config.default_max_tokens = budget
+    from _shared.memory_stores import build_memory_store
+
+    service = HybridRetrievalService(build_memory_store(persist_dir=str(tmp_path)), config=config)
+    result, audit = service._apply_result_fusion(
+        payload, request=RetrievalQuery(query="What was the latest electricity meter reading at West Court?"),
+        host=service,
     )
     assert len(result.l1_events) == 1
-    if same_time:
-        assert result.trace["observation_ambiguous"]
-    else:
-        assert result.l1_events[0]["event_id"] == "new"
+    assert len(audit.dropped_l1_events) == 2
+    assert result.trace["observation_window_incomplete"]
+    assert "latest_observation" not in result.trace

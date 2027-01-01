@@ -9,6 +9,7 @@ from typing import Any
 
 from magi.events.events import EventTypes
 
+from ..evidence.policy import FACT_CANDIDATE_SCOPES
 from ..evidence.recall import CONVERSATION_SOURCES, is_conversation_only
 from .explicit_intent import unquoted_text
 from .models import IntentDecision, RetrievalQuery
@@ -55,7 +56,7 @@ async def prior_dated_statements(
     # A separate, recent chat window leaves the original event, vector and source ranges intact.
     rows = await store.query_events(
         user_id=request.user_id, session_id=request.session_id, event_type=EventTypes.USER_MESSAGE,
-        source_filters=sorted(sources), l1_retrieval_scopes=["fact_authoritative"],
+        source_filters=sorted(sources), l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         start_time=window.start - _LOOKBACK_SECONDS, end_time=math.nextafter(window.start, -math.inf),
         query=str(day.year), limit=_RECORD_LIMIT,
     )

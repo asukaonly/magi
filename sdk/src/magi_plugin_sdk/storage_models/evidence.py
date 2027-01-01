@@ -62,7 +62,7 @@ class EvidenceClass(_LabeledIntEnum):
     ASSISTANT_RUNTIME_DERIVATION = 6
     EXTERNAL_OBSERVATION = 7
     SYSTEM_RUNTIME = 8
-    USER_QUESTION = 9
+    USER_UTTERANCE = 9
     USER_REQUEST = 10
 
     @classmethod
@@ -76,7 +76,7 @@ class EvidenceClass(_LabeledIntEnum):
             cls.ASSISTANT_RUNTIME_DERIVATION: "assistant_runtime_derivation",
             cls.EXTERNAL_OBSERVATION: "external_observation",
             cls.SYSTEM_RUNTIME: "system_runtime",
-            cls.USER_QUESTION: "user_question",
+            cls.USER_UTTERANCE: "user_utterance",
             cls.USER_REQUEST: "user_request",
         }
 
@@ -87,6 +87,7 @@ class L1RetrievalScope(_LabeledIntEnum):
     CONVERSATION_ONLY = 3
     AUDIT_ONLY = 4
     SOURCE_BACKLINK_ONLY = 5
+    REVIEW_REQUIRED = 6
 
     @classmethod
     def _labels(cls) -> dict["L1RetrievalScope", str]:
@@ -96,6 +97,7 @@ class L1RetrievalScope(_LabeledIntEnum):
             cls.CONVERSATION_ONLY: "conversation_only",
             cls.AUDIT_ONLY: "audit_only",
             cls.SOURCE_BACKLINK_ONLY: "source_backlink_only",
+            cls.REVIEW_REQUIRED: "review_required",
         }
 
 
@@ -116,7 +118,7 @@ class GraphScope(_LabeledIntEnum):
         }
 
 
-EVIDENCE_RULE_VERSION = 7
+EVIDENCE_RULE_VERSION = 8
 
 
 @dataclass(slots=True)

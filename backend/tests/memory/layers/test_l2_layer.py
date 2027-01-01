@@ -68,7 +68,7 @@ async def test_l2_projection_dispatch_preserves_explicit_batching_contract(
     )
     assert result.layer_name == "l2"
     assert result.ok is True
-    assert result.markers == {"l2_job_enqueued": True, "l2_evidence_class": "user_self_report"}
+    assert result.markers == {"l2_job_enqueued": True, "l2_evidence_class": "user_utterance"}
 
 
 @pytest.mark.asyncio

@@ -29,11 +29,11 @@ async def _seed(db_path):
     async with aiosqlite.connect(db_path) as db:
         await db.executescript(_SCHEMA)
         rows = [
-            # evidence_class: 2=user_self_report, 9=user_question, 1=unknown
+            # evidence_class: 2=user_self_report, 9=user_utterance, 1=unknown
             # evidence_status: 2=classified, 3=classification_error
-            ("e1", 2, 2, 2, '{"_evidence": {"reason_code": "user_default"}}'),
-            ("e2", 2, 2, 2, '{"_evidence": {"reason_code": "user_default"}}'),
-            ("e3", 2, 9, 3, '{"_evidence": {"reason_code": "user_question_lead_or_mark"}}'),
+            ("e1", 2, 2, 2, '{"_evidence": {"reason_code": "user_authored_history_archive"}}'),
+            ("e2", 2, 2, 2, '{"_evidence": {"reason_code": "user_authored_history_archive"}}'),
+            ("e3", 2, 9, 6, '{"_evidence": {"reason_code": "user_utterance"}}'),
             ("e4", 3, 1, 1, None),  # classification_error, no reason_code
         ]
         await db.executemany(
@@ -51,11 +51,10 @@ def test_compute_evidence_stats(tmp_path):
 
     assert stats["total"] == 4
     assert stats["evidence_class"]["user_self_report"] == 2
-    assert stats["evidence_class"]["user_question"] == 1
-    assert stats["reason_code"]["user_default"] == 2
-    assert stats["reason_code"]["user_question_lead_or_mark"] == 1
-    # user_default hit-rate among classified rows = 2 / 3
-    assert stats["user_default_hit_rate"] == pytest.approx(2 / 3)
+    assert stats["evidence_class"]["user_utterance"] == 1
+    assert stats["reason_code"]["user_authored_history_archive"] == 2
+    assert stats["reason_code"]["user_utterance"] == 1
+    assert stats["l1_retrieval_scope"]["review_required"] == 1
     assert stats["error_rate"] == pytest.approx(1 / 4)
 
 
@@ -70,7 +69,7 @@ def test_unknown_status_excluded_from_classified(tmp_path):
                 "INSERT INTO fact_events(event_id, evidence_status, evidence_class, "
                 "l1_retrieval_scope, metadata_json) VALUES (?, ?, ?, ?, ?)",
                 [
-                    ("c1", 2, 2, 2, '{"_evidence": {"reason_code": "user_default"}}'),  # classified
+                    ("c1", 2, 2, 2, '{"_evidence": {"reason_code": "user_authored_history_archive"}}'),  # classified
                     ("u1", 1, 1, 1, None),  # UNKNOWN status — not classified, not error
                 ],
             )
@@ -81,5 +80,3 @@ def test_unknown_status_excluded_from_classified(tmp_path):
     assert stats["total"] == 2
     assert stats["classified"] == 1
     assert stats["errors"] == 0
-    # hit-rate denominator excludes the UNKNOWN row: 1 user_default / 1 classified
-    assert stats["user_default_hit_rate"] == pytest.approx(1.0)

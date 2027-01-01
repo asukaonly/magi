@@ -86,7 +86,6 @@ def test_policy_capabilities_cover_every_class_without_family_scopes():
     decisions = {
         evidence_class.label: resolve_l2_policy(_classification(evidence_class.label))
         for evidence_class in EvidenceClass
-        if evidence_class is not EvidenceClass.UNKNOWN
     }
 
     assert {

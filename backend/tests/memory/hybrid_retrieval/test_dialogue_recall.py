@@ -26,33 +26,38 @@ async def test_fact_recall_and_question_history_have_distinct_authority(historic
     service = HybridRetrievalService(historical_memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
 
     async def search(query, **extra):
-        request = RetrievalQuery(query=query, query_mode=mode, user_id="u1", **extra)
+        request = RetrievalQuery(query=query, query_mode=mode, user_id="u1", for_finding_projection=True, **extra)
         result = await service.query(request)
         if extra:
             projected = project_historical_recall(payload=result, request=request)
             assert any(row["statement"] == question for row in projected.findings)
         return [event["event_id"] for event in result.l1_events if event["event_id"].startswith("island-")]
 
-    assert await search("南栖岛 冬季 坐船") == ["island-0"]
+    assert "island-0" in await search("南栖岛 冬季 坐船")
     assert "island-1" in await search("我之前怎么问南栖岛冬季轮渡的？", include_conversation=True)
     assert "island-2" in await search("南栖岛", include_conversation=True)
     request = RetrievalQuery(
-        query="我上次在南栖岛从哪里坐船？", user_id="u1", query_mode=mode,
+        query="我上次在南栖岛从哪里坐船？", user_id="u1", query_mode=mode, for_finding_projection=True,
     )
     result = await service.query(request)
     assert "dialogue_target" not in result.trace
-    assert [item["event_id"] for item in result.l1_events if item["event_id"].startswith("island-")] == ["island-0"]
+    assert any(row["event_id"] == "island-0" for row in result.l1_events)
+    assert all(row["l1_retrieval_scope"] == "review_required" for row in result.l1_events)
+    recall = project_historical_recall(payload=result, request=request)
+    assert recall.insufficient_evidence
+    assert recall.fact_limit == "unreviewed_fact"
 
 
-def test_read_old_self_report_rechecks_chat_but_preserves_authored_documents():
-    prior = {"author_type": "user", "source": "chat", "evidence_class": "user_self_report"}
-    assert is_conversation_only({**prior, "content": "我记得南栖岛改线了，冬季从哪里坐船？"})
-    assert not is_conversation_only({**prior, "source": "history_import", "event_type": "history_import.document",
-                                     "content": "How did I learn pottery?"})
-    mixed = {**prior, "content": "我上周搬去了南京，还记得是哪天吗？"}
-    facts = select_evidence([mixed], include_conversation=False)
-    assert facts[0]["content"] == "我上周搬去了南京"
-    assert mixed["content"].endswith("吗？")
+def test_preserve_the_full_message_and_intersect_its_stored_restrictions():
+    mixed = {
+        "author_type": "user", "source": "chat", "evidence_class": "user_utterance",
+        "content": "我上周搬去了南京，还记得是哪天吗？是朋友的原话。",
+    }
+    restricted = {**mixed, "l1_retrieval_scope": "conversation_only"}
+    assert is_conversation_only(restricted)
+    assert select_evidence([mixed, restricted], include_conversation=False) == [mixed]
+    assert select_evidence([restricted], include_conversation=True) == [restricted]
+    assert mixed["content"] == "我上周搬去了南京，还记得是哪天吗？是朋友的原话。"
 
 
 @pytest.mark.parametrize("text", [
@@ -87,18 +92,11 @@ async def test_retrieval_timing_is_scoped_and_never_includes_terms(historical_me
 
 
 class TestIsEchoFinding:
-    @pytest.mark.parametrize(
-        "case_finding_text",
-        [
-            pytest.param("我喜欢什么音乐", id="exact_match"),
-            pytest.param("我喜欢什么音乐呢", id="high_overlap"),
-        ],
-    )
-    def test_query_echo_detection_handles_exact_and_high_overlap(self, case_finding_text):
-        assert is_echo_finding(
-            {"kind": "event", "source_layer": "L1", "evidence_class": "user_question", "statement": case_finding_text}, "我喜欢什么音乐"
-        )
-
+    def test_repeated_query_does_not_erase_a_near_identical_correction(self):
+        finding = {"kind": "event", "source_layer": "L1", "evidence_class": "user_utterance"}
+        question = "我选周末市集的南门"
+        assert is_echo_finding({**finding, "statement": question}, question)
+        assert not is_echo_finding({**finding, "statement": "我没选周末市集的南门"}, question)
 
     @pytest.mark.parametrize(
         "case_query,case_finding_kind,case_layer,case_finding_text",
@@ -114,6 +112,6 @@ class TestIsEchoFinding:
         self, case_query, case_finding_kind, case_layer, case_finding_text
     ):
         assert not is_echo_finding(
-            {"evidence_class": "user_question", "kind": case_finding_kind, "source_layer": case_layer, "statement": case_finding_text},
+            {"evidence_class": "user_utterance", "kind": case_finding_kind, "source_layer": case_layer, "statement": case_finding_text},
             case_query,
         )

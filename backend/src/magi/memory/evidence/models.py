@@ -13,6 +13,3 @@ from magi_plugin_sdk.storage_models.evidence import (
     PolicyDecision as PolicyDecision,
     __all__ as __all__,
 )
-
-# Version 6 removes the unreachable event-level "report about others" class
-# and aligns external observations with their graph-only write capability.

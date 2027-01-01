@@ -12,8 +12,8 @@ from magi.memory.l1.writes import _merge_evidence_into_metadata
         (None, None, None),
         (
             None,
-            "user_question_lead_or_mark",
-            {"_evidence": {"reason_code": "user_question_lead_or_mark"}},
+            "user_utterance",
+            {"_evidence": {"reason_code": "user_utterance"}},
         ),
         ({"foo": 1}, None, {"foo": 1}),
     ],
@@ -23,13 +23,13 @@ def test_evidence_metadata_merge_handles_absent_metadata_or_reason(metadata, rea
 
 
 def test_merge_preserves_existing_metadata():
-    out = _merge_evidence_into_metadata({"foo": 1}, "user_default")
-    assert out == {"foo": 1, "_evidence": {"reason_code": "user_default"}}
+    out = _merge_evidence_into_metadata({"foo": 1}, "user_utterance")
+    assert out == {"foo": 1, "_evidence": {"reason_code": "user_utterance"}}
 
 
 def test_merge_does_not_clobber_existing_evidence_keys():
-    out = _merge_evidence_into_metadata({"_evidence": {"other": 2}}, "user_default")
-    assert out == {"_evidence": {"other": 2, "reason_code": "user_default"}}
+    out = _merge_evidence_into_metadata({"_evidence": {"other": 2}}, "user_utterance")
+    assert out == {"_evidence": {"other": 2, "reason_code": "user_utterance"}}
 
 
 def _migrated_l1_db_path(tmp_path):
@@ -60,7 +60,7 @@ async def test_store_persists_reason_code_into_metadata_json_evidence(tmp_path):
         read = await store.get_event(event.event_id)
 
         assert read is not None
-        assert read["evidence_class"] == "user_question"
-        assert read["metadata_json"]["_evidence"]["reason_code"] == "user_question_lead_or_mark"
+        assert read["evidence_class"] == "user_utterance"
+        assert read["metadata_json"]["_evidence"]["reason_code"] == "user_utterance"
     finally:
         await store.shutdown()

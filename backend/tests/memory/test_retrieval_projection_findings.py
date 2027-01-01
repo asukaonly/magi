@@ -159,7 +159,7 @@ class TestEchoFiltering:
     def test_echo_removed(self):
         payload = _make_payload(
             l1_events=[
-                {"evidence_class": "user_question", "content": "我喜欢什么音乐", "score": 0.9, "timestamp": 1.0},
+                {"evidence_class": "user_utterance", "content": "我喜欢什么音乐", "score": 0.9, "timestamp": 1.0},
                 {"evidence_class": "external_observation", "content": "Chrome browsed Spotify", "score": 0.7, "timestamp": 2.0},
             ],
         )
@@ -173,7 +173,7 @@ class TestEchoFiltering:
         text (passed via exclude_user_text) should still be filtered out."""
         payload = _make_payload(
             l1_events=[
-                {"evidence_class": "user_question", "content": "5月14我听了什么歌", "score": 0.9, "timestamp": 1.0},
+                {"evidence_class": "user_utterance", "content": "5月14我听了什么歌", "score": 0.9, "timestamp": 1.0},
                 {"evidence_class": "external_observation", "content": "Primal Scream - Movin' on Up", "score": 0.7, "timestamp": 2.0},
             ],
         )
@@ -192,7 +192,7 @@ class TestEchoFiltering:
         assert "5月14我听了什么歌" not in statements
         assert "Primal Scream - Movin' on Up" in statements
 
-    def test_fact_recall_filters_prior_memory_qa_artifacts(self):
+    def test_fact_recall_excludes_assistant_artifacts_and_labels_the_user_original(self):
         payload = _make_payload(
             l1_events=[
                 {
@@ -208,7 +208,7 @@ class TestEchoFiltering:
                 },
                 {
                     "event_id": "evt-user-question",
-                    "evidence_class": "user_question",
+                    "evidence_class": "user_utterance",
                     "event_type": "UserMessage",
                     "source": "chat_projector",
                     "author_type": "user",
@@ -237,7 +237,11 @@ class TestEchoFiltering:
         )
 
         statements = [finding["statement"] for finding in findings]
-        assert statements == ["Chrome 浏览 坤的真爱粉的抖音直播间 - 抖音直播（访问 11 次）"]
+        assert set(statements) == {
+            "Chrome 浏览 坤的真爱粉的抖音直播间 - 抖音直播（访问 11 次）", "坤的真爱粉我一般在什么时候看",
+        }
+        question = next(row for row in findings if row.get("author_type") == "user")
+        assert question["evidence_semantics"] == "user_utterance"
 
     def test_conversation_recall_can_keep_assistant_messages(self):
         payload = _make_payload(
@@ -291,8 +295,8 @@ class TestEchoFiltering:
 class TestEvidenceClassDrivenFiltering:
     """L1 policy governs projection regardless of surface wording."""
 
-    def test_evidence_class_user_question_filtered_regardless_of_content(self):
-        """Sentences that lack a question mark but are marked as user_question
+    def test_evidence_class_user_request_filtered_regardless_of_content(self):
+        """Sentences that lack a question mark but are marked as user_request
         by L1 governance must still be dropped from fact-like recall."""
         payload = _make_payload(
             l1_events=[
@@ -302,7 +306,7 @@ class TestEvidenceClassDrivenFiltering:
                     "source": "chat_projector",
                     "author_type": "user",
                     "content_type": "text",
-                    "evidence_class": "user_question",
+                    "evidence_class": "user_request",
                     "content": "请告诉我我一般在什么时候看坤的真爱粉直播",
                     "score": 0.9,
                     "timestamp": 2.0,
@@ -334,7 +338,7 @@ class TestEvidenceClassDrivenFiltering:
             "dropped": [
                 {
                     "event_id": "evt-question-no-mark",
-                    "evidence_class": "user_question",
+                    "evidence_class": "user_request",
                     "reason": "evidence_scope",
                 }
             ],
@@ -365,7 +369,7 @@ class TestEvidenceClassDrivenFiltering:
 
         assert findings[0]["statement"] == "我一般下午看坤的真爱粉直播？"
 
-    def test_evidence_class_user_question_is_historical_in_conversation_recall(self):
+    def test_evidence_class_user_utterance_is_historical_in_conversation_recall(self):
         """Conversation recall keeps a question as a question, never as a fact."""
         payload = _make_payload(
             l1_events=[
@@ -375,7 +379,7 @@ class TestEvidenceClassDrivenFiltering:
                     "source": "chat_projector",
                     "author_type": "user",
                     "content_type": "text",
-                    "evidence_class": "user_question",
+                    "evidence_class": "user_utterance",
                     "content": "杭州天气怎么样",
                     "score": 0.9,
                     "timestamp": 2.0,
@@ -404,7 +408,7 @@ class TestEvidenceClassDrivenFiltering:
         assert "Chrome 浏览 天气网 杭州 7 天预报" in statements
         question = next(f for f in findings if f["feedback_ref"] == "event:evt-q")
         assert question["author_type"] == "user"
-        assert question["evidence_class"] == "user_question"
+        assert question["evidence_class"] == "user_utterance"
         assert question["evidence_semantics"] == "historical_record"
 
 

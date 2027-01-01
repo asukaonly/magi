@@ -129,10 +129,10 @@ async def test_english_only_encoder_skips_non_latin_queries(tmp_path, model, que
          {"metadata_json": {"time_basis": "modified"}}, 0.88, "old"),
         ("What was the latest cedar parcel collection?", "Cedar parcel collection at North", {}, 0.4, "old"),
         ("What was the latest cedar parcel collection?", "Cedar parcel collection at North",
-         {"evidence_class": "assistant_freeform"}, 0.99, "old"),
+         {"evidence_class": "user_utterance"}, 0.99, "new"),
     ],
 )
-async def test_cross_encoder_preserves_authority_and_does_not_reinterpret_the_question(
+async def test_cross_encoder_ranks_visible_candidates_without_deciding_authority(
     tmp_path, query, new_content, new_fields, new_score, expected,
 ):
     from magi.memory.hybrid_retrieval import cross_encoder as ce
@@ -153,10 +153,8 @@ async def test_cross_encoder_preserves_authority_and_does_not_reinterpret_the_qu
             layer="L1", results=items, query=query, fused_scores={},
         )
     assert rows[0]["event_id"] == expected
-    assert rows[0]["retrieval_score"] == pytest.approx(0.9 * 0.7)
-    assert rows[0]["reranker_score"] == (new_score if expected == "new" else 0.9)
-    if new_fields.get("evidence_class") == "assistant_freeform":
-        assert rows[1]["retrieval_score"] == 0
+    assert rows[0]["retrieval_score"] == pytest.approx(new_score if expected == "new" else 0.9)
+    assert rows[0]["reranker_score"] == rows[0]["retrieval_score"]
 
 
 @pytest.mark.asyncio

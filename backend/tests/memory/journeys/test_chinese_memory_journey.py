@@ -274,7 +274,7 @@ async def run_journey(tmp_path, monkeypatch, adapter, *, projection_timeout=20, 
         apple_edges = await memory.l2.get_relationships(subject_id="user:local_user", predicates=["LIKES"])
         assert any(edge["fact_kind"] == "stable_preference" and "苹果" in str(edge) for edge in apple_edges)
         request_event = await memory.l1.get_event("journey-requested_address")
-        assert request_event["l1_retrieval_scope"] == "conversation_only"
+        assert request_event["l1_retrieval_scope"] == "review_required"
 
         diiv = next(row for row in assertions if "DIIV" in str(row.get("natural_summary")))
         assert diiv["temporal_scope"] == "stable"

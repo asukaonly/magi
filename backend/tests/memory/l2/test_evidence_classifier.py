@@ -12,7 +12,6 @@ from magi.memory.event_contracts import (
     MemoryEvent,
     RetentionClass,
     TomDepth,
-
 )
 
 
@@ -101,7 +100,7 @@ def _build_runtime_event(*, metadata: dict | None = None):
 @pytest.mark.parametrize(
     "factory,author,evidence,reason",
     [
-        (_build_user_message, "user", "user_self_report", "user_default"),
+        (_build_user_message, "user", "user_utterance", "user_utterance"),
         (_build_ai_response, "assistant", "assistant_freeform", "assistant_default"),
         (_build_runtime_event, "system", "system_runtime", "runtime_domain"),
     ],
@@ -116,83 +115,6 @@ def test_projected_roles_cannot_be_overridden_by_freeform_metadata(
     assert (normalized.author_type, normalized.content_type) == (author, "text")
     classification = classify_event_evidence(normalized)
     assert (classification.evidence_class, classification.reason_code) == (evidence, reason)
-
-
-@pytest.mark.parametrize(
-    "case_expected_class,case_expected_reason,case_content",
-    [
-        pytest.param(
-            "user_question",
-            "user_question_lead_or_mark",
-            "What time is the meeting?",
-            id="classifier_maps_user_question_english_wh_word",
-        ),
-        pytest.param(
-            "user_request",
-            "user_request_imperative_lead",
-            "请帮我把这段翻译成英文。",
-            id="classifier_maps_user_request_chinese_imperative_lead",
-        ),
-    ],
-)
-def test_classifier_preserves_question_and_request_evidence_classes(
-    case_expected_class, case_expected_reason, case_content
-):
-    from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
-
-    classification = classify_event_evidence(
-        _build_user_message(message=case_content)
-    )
-    assert classification.evidence_class == case_expected_class
-    assert classification.reason_code == case_expected_reason
-
-    policy = resolve_l2_policy(classification)
-    assert policy.allow_graph_write is False
-    assert policy.allow_assertion_write is False
-    assert policy.allow_entity_extraction is False
-    assert policy.count_as_new_evidence is False
-    assert policy.l1_retrieval_scope == "conversation_only"
-    assert policy.skip_reason == case_expected_class
-
-
-def test_classifier_maps_user_question_trailing_mark_only():
-    from magi.memory.evidence import classify_event_evidence
-
-    classification = classify_event_evidence(
-        _build_user_message(message="I have a doubt.")
-    )
-
-    assert classification.evidence_class == "user_self_report"
-
-    classification_with_mark = classify_event_evidence(
-        _build_user_message(message="I have a doubt?")
-    )
-
-    assert classification_with_mark.evidence_class == "user_question"
-
-
-@pytest.mark.parametrize(
-    "expected_class,input_text",
-    [
-        pytest.param(
-            "user_question",
-            "今天会下雨吗",
-            id="classifier_maps_user_question_chinese_yes_no_particle",
-        ),
-        pytest.param(
-            "user_request",
-            "Please summarize the meeting notes.",
-            id="classifier_maps_user_request_english_please_lead",
-        ),
-    ],
-)
-def test_classifier_recognizes_question_and_request_forms(expected_class, input_text):
-    from magi.memory.evidence import classify_event_evidence
-
-    classification = classify_event_evidence(
-        _build_user_message(message=input_text)
-    )
-    assert classification.evidence_class == expected_class
 
 
 @pytest.mark.parametrize(
@@ -229,11 +151,11 @@ def test_classifier_does_not_apply_document_rule_to_near_misses(event):
 
     classification = classify_event_evidence(event)
 
-    assert classification.evidence_class == "user_question"
-    assert classification.reason_code == "user_question_lead_or_mark"
+    assert classification.evidence_class == "user_utterance"
+    assert classification.reason_code == "user_utterance"
 
 
-def test_classifier_preserves_question_authority_on_archived_user_chat() -> None:
+def test_imported_chat_keeps_the_same_provenance_as_native_chat() -> None:
     from magi.memory.evidence import classify_event_evidence
 
     classification = classify_event_evidence(
@@ -243,8 +165,8 @@ def test_classifier_preserves_question_authority_on_archived_user_chat() -> None
         )
     )
 
-    assert classification.evidence_class == "user_question"
-    assert classification.reason_code == "user_question_lead_or_mark"
+    assert classification.evidence_class == "user_utterance"
+    assert classification.reason_code == "user_utterance"
 
 
 def test_classifier_maps_assistant_tool_grounded():
@@ -331,134 +253,46 @@ def test_classifier_external_plugin_source_classifies_as_external_observation():
     assert classification.reason_code == "external_source"
 
 
-# ---------------------------------------------------------------------------
-# Speech-act boundary regression net (characterizes current correct behavior)
-# ---------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    "message,expected",
-    [
-        ("你最近在忙什么", "user_question"),
-        ("这个多少钱啊", "user_question"),
-        ("会议改到几点", "user_question"),
-        ("为什么会这样", "user_question"),
-        ("你在哪", "user_question"),
-        ("今天会下雨吗", "user_question"),
-        ("帮我订个会议室", "user_request"),
-        ("请把报告发我", "user_request"),
-        ("告诉我结果", "user_request"),
-        ("我今天有点累", "user_self_report"),
-        ("反正没什么大事", "user_self_report"),
-        ("我不知道为什么", "user_self_report"),
-        ("我喜欢喝咖啡", "user_self_report"),
-        ("我们怎么都行", "user_self_report"),
-        ("which one is better", "user_question"),
-        ("how do I reset it", "user_question"),
-        ("is it ready?", "user_question"),
-        ("please summarize this", "user_request"),
-        ("can you help me", "user_request"),
-        ("I have two cats", "user_self_report"),
-        ("I really like sushi", "user_self_report"),
-        ("杭州天气怎么样", "user_question"),
-        ("我要怎么配", "user_question"),
-        ("我chrome最近在看什么呀", "user_question"),
-        ("这个多少钱", "user_question"),
-        ("我有一只猫", "user_self_report"),
-        ("没什么特别的", "user_self_report"),
-        ("我知道为什么了", "user_self_report"),
-        ("什么都行", "user_self_report"),
-        ("不知道怎么办", "user_self_report"),
-        ("哪里哪里，您过奖了", "user_self_report"),
-    ],
-)
-def test_classifier_speech_act_boundaries(message, expected):
-    from magi.memory.evidence import classify_event_evidence
-
-    classification = classify_event_evidence(
-        _build_user_message(message=message)
+@pytest.mark.parametrize("message", [
+    "I have a doubt.", "I have a doubt?", "What time is the meeting?",
+    "Please summarize the meeting notes.", "请帮我把这段翻译成英文。", "今天会下雨吗",
+    "我喜欢爵士乐，你推荐什么？", "我住在杭州。你推荐什么？", "我喜欢爵士乐吗？",
+    "我记得南栖岛改线了，冬季从哪里坐船？", "I think I left my keys there, where are they?",
+    "请查一下我记录里的南栖岛冬季轮渡信息", "我上周搬去了南京，还记得是哪天吗？",
+    "如果我喜欢爵士乐，你推荐什么？", "他说“我喜欢爵士乐”，你推荐什么？",
+    "我不知道为什么", "哪里哪里，您过奖了", "最近总在听周杰伦，你喜欢吗？",
+    "还行，你呢？", "你能陪我聊聊吗？", "你是谁？", "123", "asdf", "qwerty", "随便",
+    "Nunca dije que me gustara el té.", "京都に住んでいます。あなたは？",
+])
+@pytest.mark.parametrize("onboarding", [False, True])
+def test_provenance_allows_review_without_granting_the_utterance_write_authority(message, onboarding):
+    from magi.memory.evidence import (
+        classify_event_evidence, resolve_l2_extraction_policy, resolve_l2_policy,
     )
-    assert classification.evidence_class == expected, message
-
-
-def _classify_first_context(message: str):
-    from magi.memory.evidence import classify_event_evidence
 
     event = _build_user_message(message=message)
-    event.metadata_json = {
-        "interaction_kind": "first_context_story",
-        "first_context": {
-            "question_id": "recent_feeling",
-            "question_text": "最近有哪件小事，让你心情有一点变化？",
-        },
-    }
-    return classify_event_evidence(event)
-
-
-def test_first_context_mixed_self_report_and_question_keeps_self_report_evidence():
-    classification = _classify_first_context("我最近失恋了，你能陪我聊聊吗？")
-
-    assert classification.evidence_class == "user_self_report"
-    assert classification.reason_code == "first_context_story_with_self_report"
-
-
-@pytest.mark.parametrize(
-    "message",
-    [
-        "最近总在听周杰伦，你喜欢吗？",
-        "还行，你呢？",
-    ],
-)
-def test_first_context_answer_clause_wins_over_trailing_question(message):
-    classification = _classify_first_context(message)
-
-    assert classification.evidence_class == "user_self_report"
-    assert classification.reason_code == "first_context_story_with_self_report"
-
-
-@pytest.mark.parametrize(
-    "case_content",
-    [
-        pytest.param("你能陪我聊聊吗？", id="first_context_pure_question_stays_conversation_only"),
-        pytest.param("你是谁？", id="first_context_identity_question_stays_conversation_only"),
-    ],
-)
-def test_initial_questions_remain_conversation_only(case_content):
-    from magi.memory.evidence import resolve_l2_policy
-
-    classification = _classify_first_context(case_content)
+    if onboarding:
+        event.metadata_json = {
+            "interaction_kind": "first_context_story",
+            "first_context": {"question_id": "recent_feeling", "question_text": "最近怎么样？"},
+        }
+    classification = classify_event_evidence(event)
+    assert classification.evidence_class == "user_utterance"
+    assert classification.grounding_type == "user_authored"
+    assert classification.speaker_role == classification.semantic_owner == "user"
     policy = resolve_l2_policy(classification)
-    assert classification.evidence_class == "user_question"
-    assert policy.allow_graph_write is False
-    assert policy.allow_assertion_write is False
+    assert policy.l1_retrieval_scope == "review_required"
+    assert not policy.count_as_new_evidence
+    extraction = resolve_l2_extraction_policy(classification)
+    assert extraction.allow_entity_extraction
+    assert not (extraction.allow_graph_write or extraction.allow_assertion_write or extraction.allow_snapshot_impact)
 
 
-@pytest.mark.parametrize("message", ["123", "asdf", "qwerty", "随便"])
-def test_first_context_low_signal_input_cannot_write_l2(message):
-    from magi.memory.evidence import resolve_l2_policy
+@pytest.mark.parametrize("kind", ["memory_withdrawal", "recall_feedback"])
+def test_control_receipts_cannot_supply_candidate_claims(kind):
+    from magi.memory.evidence import classify_event_evidence, event_allows_l2_projection
 
-    classification = _classify_first_context(message)
-    policy = resolve_l2_policy(classification)
-
-    assert classification.evidence_class == "user_request"
-    assert classification.reason_code == "first_context_story_low_signal"
-    assert policy.l1_retrieval_scope == "conversation_only"
-    assert policy.allow_entity_extraction is False
-    assert policy.allow_graph_write is False
-    assert policy.allow_assertion_write is False
-
-
-@pytest.mark.parametrize("text,expected", [
-    ("我喜欢爵士乐，你推荐什么？", "user_self_report"),
-    ("我住在杭州。你推荐什么？", "user_self_report"),
-    ("我喜欢爵士乐吗？", "user_question"),
-    ("我记得南栖岛改线了，冬季从哪里坐船？", "user_question"),
-    ("I think I left my keys there, where are they?", "user_question"),
-    ("请查一下我记录里的南栖岛冬季轮渡信息", "user_request"),
-    ("查一下我之前的记录", "user_request"),
-    ("我上周搬去了南京，还记得是哪天吗？", "user_self_report"),
-    ("如果我喜欢爵士乐，你推荐什么？", "user_question"),
-    ('他说“我喜欢爵士乐”，你推荐什么？', "user_question"),
-])
-def test_mixed_message_preserves_only_asserted_self_report(text, expected):
-    from magi.memory.evidence import classify_event_evidence
-    event = _build_user_message(message=text)
-    assert classify_event_evidence(event).evidence_class == expected
+    event = _build_user_message()
+    event.metadata_json = {"interaction_kind": kind}
+    assert classify_event_evidence(event).evidence_class == "user_request"
+    assert not event_allows_l2_projection(event)

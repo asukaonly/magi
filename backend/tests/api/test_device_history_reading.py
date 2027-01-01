@@ -110,7 +110,7 @@ async def test_literal_preview_uses_public_scope_and_never_calls_models(device, 
 
 
 @pytest.mark.asyncio
-async def test_preview_literal_must_survive_dialogue_and_privacy_filters(device, monkeypatch):
+async def test_preview_keeps_the_complete_utterance_and_rechecks_literal_after_privacy(device, monkeypatch):
     _, memory, retrieval = device
     await memory.l1.store(replace(
         _event("mixed", content="我上周搬去了南京，还记得是哪天吗？"), user_id=CANONICAL_LOCAL_USER,
@@ -118,9 +118,10 @@ async def test_preview_literal_must_survive_dialogue_and_privacy_filters(device,
     lexical = AsyncMock(side_effect=AssertionError("A small library should not need lexical search"))
     monkeypatch.setattr(memory.l1, "bm25_search", lexical)
     request = RetrievalQuery(query="还记得是哪天吗", user_id=CANONICAL_LOCAL_USER)
-    assert not (await retrieval.preview(request)).l1_events
+    match, = (await retrieval.preview(request)).l1_events
+    assert match["l1_retrieval_scope"] == "review_required"
     visible = await retrieval.preview(replace(request, query="搬去了南京"))
-    assert [row["content"] for row in visible.l1_events] == ["我上周搬去了南京"]
+    assert [row["content"] for row in visible.l1_events] == [match["content"]] == ["我上周搬去了南京，还记得是哪天吗？"]
     lexical.assert_not_awaited()
 
     def redact(*, request, payload):

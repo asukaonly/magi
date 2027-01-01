@@ -93,6 +93,30 @@ async def test_direct_search_applies_scope_before_semantic_and_literal_limits(tm
         await store.shutdown()
 
 
+async def test_lexical_recall_refills_with_distinct_originals_inside_the_same_scope(tmp_path):
+    store = build_l1_store(db_path=str(tmp_path / "scoped.db"), vector_enabled=False)
+    await store.initialize()
+    try:
+        answer = replace(
+            _make_event("answer", source="chat", content="Autumn at the pier.", timestamp=12),
+            user_id="owner", session_id="s",
+        )
+        await store.store(answer)
+        await store.store(replace(answer, event_id="question", content="Autumn persimmon?"))
+        await store.store(replace(answer, event_id="foreign", user_id="else"))
+        await store.store(replace(answer, event_id="session", session_id="x"))
+        await store.store(replace(answer, event_id="outside", timestamp=51))
+        await store.store(replace(answer, event_id="source", source="diary"))
+        paths = await L1Handler(store)._run_base_l1_paths(
+            L1Conditions(content_query="autumn persimmon", source_filters=["chat"]),
+            TimeRange(10, 20), 5, session_id="s", user_id="owner", l1_retrieval_scopes=None,
+        )
+        assert paths.bm25_ids == ["question", "answer"]
+        assert paths.temporal_bm25_ids == ["question"]
+    finally:
+        await store.shutdown()
+
+
 async def test_fts_phases_filter_source_before_deciding_to_relax(tmp_path):
     store = build_l1_store(db_path=str(tmp_path / "scoped.db"), vector_enabled=False)
     await store.initialize()

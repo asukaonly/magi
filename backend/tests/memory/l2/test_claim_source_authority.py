@@ -25,17 +25,17 @@ def test_extraction_admission_keeps_event_fact_authority_closed(text):
     assert policy.allow_entity_extraction
     assert not policy.allow_assertion_write
     assert not policy.allow_graph_write
-    assert policy.l1_retrieval_scope == "conversation_only"
+    assert policy.l1_retrieval_scope == "review_required"
     assert not resolve_l2_policy(classification).allow_entity_extraction
 
 
-def test_only_an_asserted_claim_can_gain_authority_from_user_request():
+def test_only_an_asserted_claim_can_gain_authority_from_user_utterance():
     event = _make_memory_event(event_id="evt-request", content="请叫我小明")
     classification = classify_event_evidence(event)
     asserted = L2Phase1FactClaim(evidence_text=event.content)
     assert grounded_claim_evidence_class(asserted, classification) == "user_self_report"
-    assert grounded_claim_evidence_class(replace(asserted, assertion_mode="request"), classification) == "user_request"
-    assert classification.evidence_class == "user_request"
+    assert grounded_claim_evidence_class(replace(asserted, assertion_mode="request"), classification) == "user_utterance"
+    assert classification.evidence_class == "user_utterance"
 
 
 def test_graph_source_comes_from_claim_support_in_any_batch_order():

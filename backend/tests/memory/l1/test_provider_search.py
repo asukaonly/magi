@@ -252,7 +252,7 @@ async def test_host_rejected_phase_advances_only_after_exhaustion_and_never_rela
     handler = L1Handler(store, retained_scope=RetainedSourceScope(
         ("both",), lambda row: row["event_id"] in {"allowed", "winner"},
     ))
-    assert await handler._bm25_path("persimmon autumn", 5, scope=_scope()) == ["winner"]
+    assert await handler._bm25_path("persimmon autumn", 5, scope=_scope()) == ["winner", "allowed"]
     assert await handler._temporal_bm25_path("persimmon autumn", 5, scope=_scope()) == ["winner"]
 
 

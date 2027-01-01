@@ -916,14 +916,18 @@ an exhaustive claim.
 
 ### Dialogue and original evidence
 
-Event, episode and experience searches default to fact-authoritative L1
-records. Questions, ungrounded assistant text and requests are evidence of an
-exchange only. Explicit searches for past wording and the workbench dialogue
-option can include those messages. Neither a time expression nor the
-presence of dialogue in the working context can override an explicit route.
-The host rechecks previously classified
-chat messages and presents only the declarative part of a mixed question
-during ordinary recall. Reading the original remains a separate operation.
+Ordinary recall searches authoritative records and reviewable user speech.
+The host supplies complete messages, including surrounding qualifications, to
+semantic review. An old question can match every search term. A scoped
+non-strict lexical recall window takes distinct authorized hits in phase order
+so that a weaker lexical match can still supply the answer. Strict and
+history searches keep their single-stage semantics.
+
+Only grounded answers may drive value-dependent actions. Missing review
+leaves original wording available as history. Explicit requests for past
+wording and the workbench dialogue option can include conversation-only
+messages. Neither a time expression nor dialogue in the working context
+can override an explicit route. Historical speech cannot establish its premise.
 
 ### Incomplete searches
 

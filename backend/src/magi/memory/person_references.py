@@ -10,7 +10,7 @@ from typing import Any, TypedDict
 from ..events.events import EventTypes
 from .archives.models import ArchivedL1Evidence
 from .context_scope.identity import alias_is_mentioned, alias_occurrences, normalize_alias
-from .evidence import EvidenceClass, L1RetrievalScope
+from .evidence.policy import FACT_CANDIDATE_SCOPES, is_user_fact_candidate
 from .hybrid_retrieval.models import RetrievalQuery
 from .l2.pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
 from .l2.pipeline.text_matching import find_canonical_occurrence
@@ -23,7 +23,6 @@ from .recall_events import govern_recall_events, recall_event_filter
 from .use_context import current_use
 
 logger = logging.getLogger(__name__)
-_SCOPE = L1RetrievalScope.FACT_AUTHORITATIVE.label
 _MAX_SOURCE_ROWS = 400
 _MAX_QUOTE = 160
 _MAX_PROMPT_CANDIDATES = 8
@@ -125,7 +124,7 @@ def _introduction_excerpt(content: str, surface: str, name: str, *, cloud: bool)
 async def _visible_introductions(
     memory: Any, event_ids: list[str], request: RetrievalQuery
 ) -> dict[str, str]:
-    accept = recall_event_filter(request, (_SCOPE,))
+    accept = recall_event_filter(request, FACT_CANDIDATE_SCOPES)
     rows: list[dict[str, Any]] = []
     for offset in range(0, len(event_ids), 100):
         batch = event_ids[offset : offset + 100]
@@ -147,7 +146,7 @@ async def _visible_introductions(
         event["event_id"]: str(event.get("content") or "")
         for event in allowed
         if event.get("event_type") == EventTypes.USER_MESSAGE
-        and event.get("evidence_class") == EvidenceClass.USER_SELF_REPORT.label
+        and is_user_fact_candidate(event)
     }
 
 

@@ -605,7 +605,7 @@ def test_requesting_dialogue_preserves_the_exchange_without_granting_audit_acces
     rows = [
         {"event_id": "reply", "evidence_class": "assistant_tool_grounded", "content": "Check the locator."},
         {"event_id": "audit", "evidence_class": "system_runtime", "content": "Telemetry", "media_path": "log.txt"},
-        {"event_id": "blocked", "evidence_class": "user_question", "l1_retrieval_scope": "audit_only",
+        {"event_id": "blocked", "evidence_class": "user_utterance", "l1_retrieval_scope": "audit_only",
          "content": "unavailable"},
     ]
     result = project_historical_recall(

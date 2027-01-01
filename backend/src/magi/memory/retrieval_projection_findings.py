@@ -593,6 +593,8 @@ def _project_events(
             finding["evidence_semantics"] = "historical_record"
         elif evidence_semantics:
             finding["evidence_semantics"] = evidence_semantics
+        elif role == "candidate":
+            finding["evidence_semantics"] = "user_utterance"
         correction_status = str(item.get("correction_status") or "").strip()
         if correction_status:
             finding["correction_status"] = correction_status

@@ -40,7 +40,7 @@ async def test_dialogue_recall_finds_old_conversation_without_inventing_time_bou
     assert payload.trace["dialogue_target"] == "exchange"
     assert payload.trace["mode_source"] == "caller"
     assert payload.trace["resolved_query_mode"] == request.query_mode
-    assert payload.trace["l1_retrieval_scopes"] == ["fact_authoritative", "conversation_only"]
+    assert payload.trace["l1_retrieval_scopes"] == ["fact_authoritative", "review_required", "conversation_only"]
     decision.assert_awaited_once()
     assert decision.await_args.args[0].raw_time_range == (time_range or None)
     assert request.time_range == time_range
@@ -71,8 +71,8 @@ async def test_without_model_the_host_preserves_executed_mode(
         historical_memory, config=RetrievalConfig(intent_decider_llm_enabled=False)
     )
     payload = await service.query(RetrievalQuery(query=query, query_mode=mode, user_id="u1"))
-    assert {event["event_id"] for event in payload.l1_events} == {"external-name"}
-    assert payload.trace["l1_retrieval_scopes"] == ["fact_authoritative"]
+    assert {event["event_id"] for event in payload.l1_events} == {"external-name", "old-name"}
+    assert payload.trace["l1_retrieval_scopes"] == ["fact_authoritative", "review_required"]
     assert payload.trace["mode_source"] == source
     assert payload.trace["resolved_query_mode"] == expected_mode
     assert "dialogue_target" not in payload.trace
@@ -86,7 +86,7 @@ def test_scoped_result_keeps_its_route_even_if_diagnostics_are_removed_or_change
     from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope
 
     page = RetrievalPayload(
-        l1_events=[{"evidence_class": "user_question", "event_id": "e", "content": "A remembered conversation", "timestamp": 1.0}],
+        l1_events=[{"evidence_class": "user_utterance", "event_id": "e", "content": "A remembered conversation", "timestamp": 1.0}],
         resolved_mode="experience_recall",
     )
     request = RetrievalQuery(query="memory", query_mode="current_state")

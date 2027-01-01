@@ -12,6 +12,7 @@ import aiosqlite
 from ..core.sqlite import sqlite_connection_async
 from ..events.events import EventTypes
 from .archives.models import ArchivedL1Evidence
+from .evidence.policy import DIALOGUE_SCOPES
 from .clear_generation import memory_clear_generation_on_connection
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .privacy_filter import should_exclude_event_from_llm
@@ -49,7 +50,7 @@ def is_chat_original(row: Row, *, role: str) -> bool:
         and isinstance(row.get("timestamp"), (int, float))
         and str(row.get("content") or "").strip()
         and row.get("deleted_at") is None
-        and row.get("l1_retrieval_scope") in {"fact_authoritative", "conversation_only"}
+        and row.get("l1_retrieval_scope") in DIALOGUE_SCOPES
         and row.get("correction_status", "uncorrected") == "uncorrected"
         and isinstance(metadata, dict) and not metadata.get("l2_batch_owner")
         and metadata.get("memory_owner_user_id", row["user_id"]) == row["user_id"]

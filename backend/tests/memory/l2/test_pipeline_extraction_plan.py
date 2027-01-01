@@ -74,7 +74,7 @@ def test_build_l2_extraction_plan_admits_user_prose_without_event_write_authorit
     question = plan.eligible_decisions[1]
     assert not question.policy.allow_graph_write
     assert not question.policy.allow_assertion_write
-    assert question.policy.l1_retrieval_scope == "conversation_only"
+    assert question.policy.l1_retrieval_scope == "review_required"
     assert plan.skip_result is None
 
 

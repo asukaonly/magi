@@ -11,6 +11,7 @@ from ..statements import annotate_statements, scope_chat_originals
 from ..use_context import current_use, private_original
 from ..privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
 from .correction_evidence_governance import decide_l1_correction_evidence
+from ..evidence.policy import FACT_CANDIDATE_SCOPES
 from .debug_detail import DETAIL_LIMIT, event_records, log_detail
 from .manifest_selector import ManifestSelector
 from .mode_registry import MODE_REGISTRY, QueryModePlan
@@ -254,7 +255,7 @@ class HybridRetrievalPostProcessingMixin:
         if mode_plan.historical_events:
             return
         retrieval_scopes = set(mode_plan.l1_retrieval_scopes or [])
-        if "fact_authoritative" not in retrieval_scopes or not payload.l1_events:
+        if retrieval_scopes.isdisjoint(FACT_CANDIDATE_SCOPES) or not payload.l1_events:
             return
         original_count = len(payload.l1_events)
         decision = await decide_l1_correction_evidence(

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, cast
 
 from ...archives.vectors import RetainedVectors
+from ...evidence.policy import DIALOGUE_SCOPES, FACT_CANDIDATE_SCOPES
 from ...embedding.embedding_service import EmbeddingResult
 from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
 from ..embedding_contracts import EventChunkRecord
@@ -58,7 +59,7 @@ class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
         rows = await self._fetch_ranked_events(
             hits=hits, session_id=None, user_id=user_id, event_type=None, source_filters=sources,
             domain_filters=None, limit=24,
-            l1_retrieval_scopes=["fact_authoritative", "conversation_only"] if include_dialogue else ["fact_authoritative"],
+            l1_retrieval_scopes=list(DIALOGUE_SCOPES if include_dialogue else FACT_CANDIDATE_SCOPES),
         )
         eligible = [row for row in rows if (
             row["embedding_profile_id"] == profile.profile_id and row["embedding_status"] == EMBEDDING_STATUS_READY

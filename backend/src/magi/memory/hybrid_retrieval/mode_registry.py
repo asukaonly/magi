@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from ..evidence.policy import FACT_CANDIDATE_SCOPES
+
 LayerName = Literal["L1", "L2", "L3", "L4"]
 
 
@@ -41,7 +43,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     "event_stream": QueryModePlan(
         mode="event_stream",
         historical_events=True,
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         primary_layers=["L1"],
         fallback_layers=[],
         retrieval_units=["event"],
@@ -73,7 +75,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="fact_card",
         reducer_type="span_select",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=True,
         time_decay_enabled=False,
         layer_quota={"L2": 8, "L1": 6, "L3": 2, "L4": 1},
@@ -94,7 +96,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="state_card",
         reducer_type="latest_version",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=False,
         time_decay_enabled=False,
         layer_quota={"L2": 6, "L1": 3, "L3": 2, "L4": 1},
@@ -103,7 +105,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     "episode_recall": QueryModePlan(
         mode="episode_recall",
         historical_events=True,
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         primary_layers=["L2", "L1"],
         fallback_layers=["L3"],
         retrieval_units=["experience", "event"],
@@ -125,7 +127,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
     "experience_recall": QueryModePlan(
         mode="experience_recall",
         historical_events=True,
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         primary_layers=["L2", "L1"],
         fallback_layers=["L3"],
         retrieval_units=["experience", "event"],
@@ -159,7 +161,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="grouped_list",
         reducer_type="enumerate",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=True,
         time_decay_enabled=False,
         layer_quota={"L1": 12, "L2": 8, "L3": 3, "L4": 1},
@@ -180,7 +182,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="comparison_frame",
         reducer_type="anchor_compare",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=False,
         time_decay_enabled=False,
         layer_quota={"L2": 6, "L1": 6, "L3": 2, "L4": 1},
@@ -201,7 +203,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="passthrough",
         reducer_type="passthrough",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=True,
         time_decay_enabled=True,
         layer_quota={"L3": 8, "L1": 4, "L2": 2, "L4": 1},
@@ -221,7 +223,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="passthrough",
         reducer_type="passthrough",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=True,
         time_decay_enabled=False,
         layer_quota={"L4": 8, "L1": 3, "L2": 2, "L3": 1},
@@ -242,7 +244,7 @@ MODE_REGISTRY: dict[str, QueryModePlan] = {
         },
         evidence_shape="activity_digest",
         reducer_type="time_window_aggregate",
-        l1_retrieval_scopes=["fact_authoritative"],
+        l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         allow_query_expansion=False,
         time_decay_enabled=True,
         layer_quota={"L3": 8, "L1": 4, "L2": 2, "L4": 1},

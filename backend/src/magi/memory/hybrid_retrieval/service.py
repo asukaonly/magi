@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
+from ..evidence.policy import DIALOGUE_SCOPES
 from ..event_retrieval import capture_search_coverage
 from ..sealed_originals import seal_state, snapshot
 from .seal_scope import exclude_sealed
@@ -446,7 +447,7 @@ class HybridRetrievalService(
                 payload.trace["mode_rrf_applied"] = True
         scopes = mode_plan.l1_retrieval_scopes
         if request.include_conversation:
-            scopes = ["fact_authoritative", "conversation_only"]
+            scopes = list(DIALOGUE_SCOPES)
         if effective_l1 is not None and scopes is not None:
             effective_l1 = effective_l1.with_l1_retrieval_scopes(scopes)
             payload.trace["l1_retrieval_scopes"] = list(scopes)

@@ -12,7 +12,7 @@ from .sealed_originals import snapshot
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .statements import annotate_statements, scope_chat_originals
 from .use_context import current_use, private_original
-from .evidence.policy import is_profile_audit_source
+from .evidence.policy import FACT_CANDIDATE_SCOPES, is_profile_audit_source, is_user_fact_candidate
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.intent_time import event_bounds
@@ -112,7 +112,7 @@ async def govern_recall_events(
     *, time_range: dict[str, Any], historical: bool, require_complete: bool = False,
 ) -> list[dict[str, Any]]:
     """Expand only visible, same-principal records; never promote corrected facts."""
-    scopes = set(USER_VISIBLE_L1_RETRIEVAL_SCOPES) if historical else {"fact_authoritative"}
+    scopes = USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else FACT_CANDIDATE_SCOPES
     retained = current_retained_scope()
     start, end = event_bounds(time_range)
     seals = await snapshot(memory)
@@ -214,7 +214,7 @@ async def _expand_chat_hits(
             continue
         rows = [
             permitted[row["event_id"]] for row in pair if historical or (
-                row["author_type"] == "user" and row["l1_retrieval_scope"] == "fact_authoritative"
+                row["author_type"] == "user" and is_user_fact_candidate(row)
             )
         ]
         if not historical:
@@ -305,7 +305,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
         archive = await archives.search(
             event_ids=(request.read_event_id,), layer="l1", limit=1,
             start_time=time_range.get("start"), end_time=time_range.get("end"),
-            accept_l1=recall_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else ("fact_authoritative",)),
+            accept_l1=recall_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES if historical else FACT_CANDIDATE_SCOPES),
         )
         rows = [{**item.event, "archived": True} for item in archive.items if isinstance(item, ArchivedL1Evidence)]
     from .source_event_projection import with_source_details

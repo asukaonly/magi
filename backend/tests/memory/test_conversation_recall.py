@@ -42,7 +42,7 @@ def test_resume_plan_preserves_assistant_proposal_and_user_acceptance(mode):
     acceptance = "这个家庭账单流程可以，就采用你刚才那三个步骤和名字。第一周只做第一步，用手机备忘录。"
     recall = _recall([
         _event("proposal", proposal, "assistant", "assistant_freeform", 100),
-        _event("acceptance", acceptance, "user", "user_self_report", 200),
+        _event("acceptance", acceptance, "user", "user_utterance", 200),
     ], mode)
 
     assert {f["feedback_ref"] for f in recall.findings} == {"event:proposal", "event:acceptance"}
@@ -59,22 +59,23 @@ def test_resume_plan_preserves_assistant_proposal_and_user_acceptance(mode):
 
 
 @pytest.mark.parametrize("mode", ["exact_fact", "current_state", "cross_session", "temporal_compare", "summary", "strategy"])
-def test_fact_recall_still_excludes_conversation_artifacts(mode):
+def test_fact_candidates_are_authored_utterances_not_protocol_or_assistant_rows(mode):
     events = [
         _event("proposal", "你可以每晚分类账单。", "assistant", "assistant_freeform", 100),
-        _event("question", "每晚分类账单好吗？", "user", "user_question", 110),
+        _event("question", "每晚分类账单好吗？", "user", "user_utterance", 110),
         _event("request", "朋友说：每晚分类账单。帮我分析这句话。", "user", "user_request", 120),
-        _event("decision", "我决定先只收集账单，用手机备忘录。", "user", "user_self_report", 200),
+        _event("decision", "我决定先只收集账单，用手机备忘录。", "user", "user_utterance", 200),
     ]
     recall = _recall(events, mode)
-    assert [f["feedback_ref"] for f in recall.findings] == ["event:decision"]
+    assert {f["feedback_ref"] for f in recall.findings} == {"event:question", "event:decision"}
+    assert all(f["evidence_semantics"] == "user_utterance" for f in recall.findings)
 
 
 def test_matching_words_do_not_merge_speakers_or_conversation_turns():
     statement = "每晚归类账单。"
     recall = _recall([
         _event("proposal", statement, "assistant", "assistant_freeform", 100),
-        _event("user", statement, "user", "user_self_report", 200),
+        _event("user", statement, "user", "user_utterance", 200),
         _event("repeat", statement, "assistant", "assistant_freeform", 300),
     ], "episode_recall")
     aggregated = aggregate_by_statement(recall.findings)
@@ -107,7 +108,7 @@ def test_conversation_recall_preserves_quoted_request_without_promoting_it():
 def test_conversation_recall_does_not_use_current_question_as_evidence():
     question = "接着聊家庭账单那个安排，恢复上次的三个步骤和第一周的安排"
     recall = _recall([
-        _event("current", question, "user", "user_question", 100),
+        _event("current", question, "user", "user_utterance", 100),
     ], "episode_recall")
     assert recall.findings == []
     assert recall.status == "not_found"

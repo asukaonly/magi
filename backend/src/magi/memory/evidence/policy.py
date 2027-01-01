@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 
-from ..reply_feedback import LOCAL_FEEDBACK_REASON
 from .models import (
     EvidenceClass,
     EvidenceClassification,
@@ -13,6 +12,10 @@ from .models import (
     L1RetrievalScope,
     PolicyDecision,
 )
+
+
+FACT_CANDIDATE_SCOPES = (L1RetrievalScope.FACT_AUTHORITATIVE.label, L1RetrievalScope.REVIEW_REQUIRED.label)
+DIALOGUE_SCOPES = (*FACT_CANDIDATE_SCOPES, L1RetrievalScope.CONVERSATION_ONLY.label)
 
 
 def is_profile_audit_source(source: object) -> bool:
@@ -35,9 +38,12 @@ def policy_allows_l2_projection(policy: PolicyDecision) -> bool:
 
 def allows_candidate_claim_extraction(classification: EvidenceClassification) -> bool:
     """Admit user prose for interpretation without granting event-level truth."""
-    return (
-        classification.evidence_class in {"user_question", "user_request"}
-        and classification.reason_code != LOCAL_FEEDBACK_REASON
+    return bool(
+        (
+            classification.evidence_class == EvidenceClass.USER_UTTERANCE.label
+            or (classification.evidence_class == EvidenceClass.USER_REQUEST.label
+                and classification.reason_code == "user_reply_feedback_instruction")
+        )
         and classification.speaker_role == "user"
         and classification.semantic_owner == "user"
     )
@@ -55,13 +61,24 @@ def resolve_l2_policy(classification: EvidenceClassification) -> PolicyDecision:
     """Map an evidence class to a deterministic L2 write policy."""
 
     try:
-        evidence_class = EvidenceClass.from_value(classification.evidence_class)
-    except ValueError as exc:
+        return _POLICY_MATRIX[EvidenceClass.from_value(classification.evidence_class)]
+    except (ValueError, KeyError) as exc:
         raise ValueError(f"Unsupported evidence_class: {classification.evidence_class}") from exc
-    try:
-        return _POLICY_MATRIX[evidence_class]
-    except KeyError as exc:
-        raise ValueError(f"Unsupported evidence_class: {classification.evidence_class}") from exc
+
+
+def _read_only(scope: L1RetrievalScope, reason: str) -> PolicyDecision:
+    return PolicyDecision(
+        allow_entity_extraction=False,
+        allow_graph_write=False,
+        allow_assertion_write=False,
+        allow_snapshot_impact=False,
+        l1_retrieval_scope=scope.label,
+        graph_scope=GraphScope.NONE.label,
+        evidence_weight=0.0,
+        count_as_new_evidence=False,
+        require_source_backlink=False,
+        skip_reason=reason,
+    )
 
 
 _POLICY_MATRIX: dict[EvidenceClass, PolicyDecision] = {
@@ -88,42 +105,6 @@ _POLICY_MATRIX: dict[EvidenceClass, PolicyDecision] = {
         require_source_backlink=True,
         skip_reason="assistant_quote",
     ),
-    EvidenceClass.ASSISTANT_TOOL_GROUNDED: PolicyDecision(
-        allow_entity_extraction=False,
-        allow_graph_write=False,
-        allow_assertion_write=False,
-        allow_snapshot_impact=False,
-        l1_retrieval_scope=L1RetrievalScope.CONVERSATION_ONLY.label,
-        graph_scope=GraphScope.NONE.label,
-        evidence_weight=0.0,
-        count_as_new_evidence=False,
-        require_source_backlink=False,
-        skip_reason="assistant_tool_grounded",
-    ),
-    EvidenceClass.ASSISTANT_FREEFORM: PolicyDecision(
-        allow_entity_extraction=False,
-        allow_graph_write=False,
-        allow_assertion_write=False,
-        allow_snapshot_impact=False,
-        l1_retrieval_scope=L1RetrievalScope.CONVERSATION_ONLY.label,
-        graph_scope=GraphScope.NONE.label,
-        evidence_weight=0.0,
-        count_as_new_evidence=False,
-        require_source_backlink=False,
-        skip_reason="assistant_freeform",
-    ),
-    EvidenceClass.ASSISTANT_RUNTIME_DERIVATION: PolicyDecision(
-        allow_entity_extraction=False,
-        allow_graph_write=False,
-        allow_assertion_write=False,
-        allow_snapshot_impact=False,
-        l1_retrieval_scope=L1RetrievalScope.CONVERSATION_ONLY.label,
-        graph_scope=GraphScope.NONE.label,
-        evidence_weight=0.0,
-        count_as_new_evidence=False,
-        require_source_backlink=False,
-        skip_reason="assistant_runtime_derivation",
-    ),
     EvidenceClass.EXTERNAL_OBSERVATION: PolicyDecision(
         allow_entity_extraction=True,
         allow_graph_write=True,
@@ -135,47 +116,14 @@ _POLICY_MATRIX: dict[EvidenceClass, PolicyDecision] = {
         count_as_new_evidence=True,
         require_source_backlink=False,
     ),
-    EvidenceClass.SYSTEM_RUNTIME: PolicyDecision(
-        allow_entity_extraction=False,
-        allow_graph_write=False,
-        allow_assertion_write=False,
-        allow_snapshot_impact=False,
-        l1_retrieval_scope=L1RetrievalScope.AUDIT_ONLY.label,
-        graph_scope=GraphScope.NONE.label,
-        evidence_weight=0.0,
-        count_as_new_evidence=False,
-        require_source_backlink=False,
-        skip_reason="system_runtime",
-    ),
-    EvidenceClass.USER_QUESTION: PolicyDecision(
-        # Asking is a conversation act, not new user-profile evidence. The
-        # event is still retrievable as conversation context but never feeds
-        # graph/assertion writes and is not authoritative for fact recall.
-        allow_entity_extraction=False,
-        allow_graph_write=False,
-        allow_assertion_write=False,
-        allow_snapshot_impact=False,
-        l1_retrieval_scope=L1RetrievalScope.CONVERSATION_ONLY.label,
-        graph_scope=GraphScope.NONE.label,
-        evidence_weight=0.0,
-        count_as_new_evidence=False,
-        require_source_backlink=False,
-        skip_reason="user_question",
-    ),
-    EvidenceClass.USER_REQUEST: PolicyDecision(
-        # Imperatives describe what the user wants done now; they are not
-        # durable self-reports about the user themselves. Treat them as
-        # conversation-only context for the same reasons as USER_QUESTION.
-        allow_entity_extraction=False,
-        allow_graph_write=False,
-        allow_assertion_write=False,
-        allow_snapshot_impact=False,
-        l1_retrieval_scope=L1RetrievalScope.CONVERSATION_ONLY.label,
-        graph_scope=GraphScope.NONE.label,
-        evidence_weight=0.0,
-        count_as_new_evidence=False,
-        require_source_backlink=False,
-        skip_reason="user_request",
+    EvidenceClass.UNKNOWN: _read_only(L1RetrievalScope.AUDIT_ONLY, "unverified_author"),
+    EvidenceClass.SYSTEM_RUNTIME: _read_only(L1RetrievalScope.AUDIT_ONLY, "system_runtime"),
+    EvidenceClass.USER_UTTERANCE: _read_only(L1RetrievalScope.REVIEW_REQUIRED, "claim_review_required"),
+    EvidenceClass.USER_REQUEST: _read_only(L1RetrievalScope.CONVERSATION_ONLY, "user_request"),
+    EvidenceClass.ASSISTANT_TOOL_GROUNDED: _read_only(L1RetrievalScope.CONVERSATION_ONLY, "assistant_tool_grounded"),
+    EvidenceClass.ASSISTANT_FREEFORM: _read_only(L1RetrievalScope.CONVERSATION_ONLY, "assistant_freeform"),
+    EvidenceClass.ASSISTANT_RUNTIME_DERIVATION: _read_only(
+        L1RetrievalScope.CONVERSATION_ONLY, "assistant_runtime_derivation",
     ),
 }
 
@@ -194,6 +142,14 @@ _L1_SCOPE_BY_CLASS = {
 }
 
 
+USER_ORIGINAL_CLASSES = frozenset({EvidenceClass.USER_UTTERANCE.label, EvidenceClass.USER_SELF_REPORT.label})
+
+
+def is_user_fact_candidate(event: Mapping[str, object]) -> bool:
+    """A readable owner statement is a review candidate, never an inferred claim."""
+    return event.get("evidence_class") in USER_ORIGINAL_CLASSES and recall_scope(event).label in FACT_CANDIDATE_SCOPES
+
+
 def recall_scope(event: Mapping[str, object]) -> L1RetrievalScope:
     """Intersect the classification policy with any stored restriction on an L1 row."""
     kind = str(event.get("evidence_class") or "")
@@ -205,6 +161,6 @@ def recall_scope(event: Mapping[str, object]) -> L1RetrievalScope:
         return L1RetrievalScope.NONE
     if stored == expected.label:
         return expected
-    if stored == L1RetrievalScope.CONVERSATION_ONLY.label and expected == L1RetrievalScope.FACT_AUTHORITATIVE:
+    if stored == L1RetrievalScope.CONVERSATION_ONLY.label and expected.label in FACT_CANDIDATE_SCOPES:
         return L1RetrievalScope.CONVERSATION_ONLY
     return L1RetrievalScope.NONE

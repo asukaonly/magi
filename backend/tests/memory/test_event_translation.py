@@ -173,10 +173,11 @@ def test_first_context_metadata_and_l2_priority_hints_survive_translation():
     }
     classification = classify_event_evidence(memory_event)
     policy = resolve_l2_policy(classification)
-    assert classification.evidence_class == "user_self_report"
-    assert classification.reason_code == "first_context_story_with_self_report"
-    assert policy.allow_graph_write is True
-    assert policy.allow_assertion_write is True
+    assert classification.evidence_class == "user_utterance"
+    assert classification.reason_code == "user_utterance"
+    assert policy.l1_retrieval_scope == "review_required"
+    assert not policy.allow_graph_write
+    assert not policy.allow_assertion_write
 
 
 def test_unknown_event_type_returns_none():

@@ -10,7 +10,7 @@ from typing import Any, Literal
 from magi.events.events import EventTypes
 from magi.events.explicit_memory import explicit_memory_request
 from magi.memory.archives.models import ArchivedL1Evidence
-from magi.memory.evidence import EvidenceClass, L1RetrievalScope
+from magi.memory.evidence.policy import FACT_CANDIDATE_SCOPES, is_user_fact_candidate
 from magi.memory.unified_store import UnifiedMemoryStore
 
 
@@ -26,8 +26,7 @@ def _personal_source(event: dict[str, Any], user_id: str) -> bool:
         and event.get("event_type") == EventTypes.USER_MESSAGE
         and event.get("user_id") == user_id
         and bool(event.get("source_item_id"))
-        and event.get("evidence_class") == EvidenceClass.USER_SELF_REPORT.label
-        and event.get("l1_retrieval_scope") == L1RetrievalScope.FACT_AUTHORITATIVE.label
+        and is_user_fact_candidate(event)
     )
 
 
@@ -129,7 +128,7 @@ async def withdraw_chat_memory(
             event_type=EventTypes.USER_MESSAGE,
             query=topic,
             end_time=before,
-            l1_retrieval_scopes=[L1RetrievalScope.FACT_AUTHORITATIVE.label],
+            l1_retrieval_scopes=list(FACT_CANDIDATE_SCOPES),
         )
         expected = await l1.count_events(**filters)
         events = await l1.query_events(

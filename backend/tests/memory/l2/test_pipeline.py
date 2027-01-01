@@ -2271,7 +2271,7 @@ async def test_ingestion_extracts_user_evidence_and_blocks_assistant_evidence(
         await store.l2_pipeline.workers.run_extract_worker()
         await asyncio.wait_for(store.l2_pipeline.state.extract_queue.join(), timeout=5)
         stats = store.get_l2_pipeline_stats()
-        assert stats["extract_by_evidence_class"] == {"user_self_report": 1}
+        assert stats["extract_by_evidence_class"] == {"user_utterance": 1}
         assert stats["extract_completed"] == 1 and stats["extract_failed"] == 0
         assert len(adapter.calls) == 1
         assert await store.l2.get_relationships(subject_id="user:u1") == []

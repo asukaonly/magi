@@ -116,8 +116,8 @@ class L1Handler(L1ExecutionMixin):
     async def prior_plan_candidates(
         self, request: RetrievalQuery, decision: IntentDecision,
     ) -> list[dict[str, Any]]:
-        """Limit an alternate time axis to visible, fact-authoritative user messages."""
-        if self._retained_scope or "fact_authoritative" not in (self._l1_retrieval_scopes or ()):
+        """Limit an alternate time axis to visible, reviewable user messages."""
+        if self._retained_scope or "review_required" not in (self._l1_retrieval_scopes or ()):
             return []
         return await prior_dated_statements(self._store, request, decision)
 

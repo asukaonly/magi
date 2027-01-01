@@ -76,7 +76,7 @@ async def test_prior_plan_survives_personal_retrieval_without_expanding_record_s
     trace = result["debug"]["retrieval_trace"]
     assert trace["resolved_time_range"]["start"] == _NOW + 11 * 3600
     assert len(calls) == 1 and calls[0]["planned_for_day"] == "2026-12-24"
-    assert [c["content"] for c in calls[0]["candidates"]] == [_STATEMENT]
+    assert [c["content"] for c in calls[0]["candidates"]] == [_STATEMENT, "我在2026年12月24日要去哪里？"]
     recall = result["recall"]
     finding, = recall["findings"]
     assert finding["memory_ref"] == "scheduled"

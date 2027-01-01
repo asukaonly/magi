@@ -48,7 +48,7 @@ def _owner_record(row: Mapping[str, Any]) -> bool:
         and row.get("source") == "chat" and row.get("source_layer") == "L1"
         and row.get("kind") == "event" and row.get("author_type") == "user"
         and row.get("status") == "active" and row.get("correction_status") in (None, "current", "uncorrected")
-        and row.get("evidence_semantics") in (None, "historical_record")
+        and row.get("evidence_semantics") in (None, "user_utterance", "historical_record")
         and intact_original(row)
     )
 

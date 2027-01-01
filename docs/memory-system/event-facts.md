@@ -257,13 +257,13 @@ entry identity, so a lost response cannot create a duplicate source entry.
 
 Evidence interpretation is shared memory governance, not an `L2`-only helper:
 
-- Classification answers what the evidence is: user assertion, user question, user request, assistant freeform answer, assistant quote, tool result, external observation, runtime signal, or other explicit class.
+- Classification uses provenance, event type, structured control metadata and authorship. Ordinary user prose is `user_utterance`, including mixed questions and assertions. Punctuation, first-person pronouns and introductory phrases do not confer fact authority.
 - Policy answers what the evidence can do: enter fact-like retrieval, remain episode/audit-only, write L2 graph/assertions, affect snapshots, count as new evidence, or require a source backlink.
 - L2 may admit user prose for semantic extraction without upgrading that event's L1 retrieval authority. Claim evidence records the model's assertion mode, the host-verified source author, and the original event class; this is Claim provenance, not a new L1 span index.
 - The baseline durable annotation is event-level. Span-level retrieval atoms are optional derived projections for mixed or long events once they are justified by measured retrieval pollution, not the default raw-memory shape.
 - If span-level atoms are introduced, they must hydrate back to the parent `fact_events` row and be protected by immutable source text or content-hash validation.
 
-Fact-like retrieval must constrain the searchable evidence pool before ranking and topK selection. It must not depend on broad L1 recall followed by answer-projection filtering as the primary defense. Assistant memory answers, user recall questions, runtime artifacts, and ungrounded assistant text can remain retrievable in conversation, episode, audit, or debug contexts, but they are not authoritative evidence for new user facts.
+Fact retrieval admits `fact_authoritative` and `review_required` candidates before ranking under the same visibility, source and time constraints. The latter are complete originals for semantic review. They have no event-level graph, assertion or snapshot privileges. A literal value requires a supported answer bound to the visible original. An unavailable review leaves a historical record only. An exchange request can also include `conversation_only` material. Neither a question nor an assistant answer proves its premise.
 
 Raw `fact_events` content is not rewritten to fix retrieval behavior. Classifier, policy, embedding profile, and index changes mark derived evidence/index records stale and trigger rebuilds; they do not mutate the original L1 fact.
 
@@ -396,7 +396,7 @@ Key notes:
 - `session_seq` is the stable event order within a session; local context windows, evidence bundles, and same-session L2 batches should use it instead of depending on `turn_id` naming conventions or assuming provider timestamps are monotonic
 - `metadata_json` carries structured event payloads
 - `author_type`, `content_type`, evidence fields, retrieval scope, and embedding status are stored as compact integer codes and decoded to labels at runtime/API boundaries
-- Canonical `l1_retrieval_scope` labels are `none`, `fact_authoritative`, `conversation_only`, `audit_only`, and `source_backlink_only`
+- Canonical `l1_retrieval_scope` labels are `none`, `fact_authoritative`, `review_required`, `conversation_only`, `audit_only`, and `source_backlink_only`
 - Evidence columns describe L1 retrieval authority for the event; L2 graph/assertion policy remains a runtime decision and is not duplicated into `fact_events`
 - Unknown or failed evidence annotations default to `l1_retrieval_scope='none'`
 - Versioned evidence annotations can be backfilled in place without rewriting raw event content

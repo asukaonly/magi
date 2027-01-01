@@ -1,10 +1,5 @@
 """Offline governance stats over L1 fact_events (dev-time observability).
 
-Headline signal: ``user_default`` fallback hit-rate among classified rows — a
-high value means many real inputs fall through to the catch-all rule, i.e. the
-classifier has a coverage gap (the #49 failure mode), surfaced from the real
-distribution instead of a user's eyes.
-
 Usage:
     python backend/scripts/evidence_stats.py [l1_db_path]
 Default db: ~/.magi/data/memory/l1_events.db
@@ -48,9 +43,6 @@ async def compute_evidence_stats(db_path: str) -> dict:
                     errors += 1
                 elif status == "classified":
                     classified += 1
-                # else: UNKNOWN / not-yet-classified — counted in total only,
-                # excluded from both classified and errors so the hit-rate
-                # denominator reflects only genuinely classified rows.
                 reason = None
                 if row["metadata_json"]:
                     try:
@@ -61,7 +53,6 @@ async def compute_evidence_stats(db_path: str) -> dict:
                 if reason:
                     counts_reason[reason] = counts_reason.get(reason, 0) + 1
 
-    default_hits = counts_reason.get("user_default", 0)
     return {
         "total": total,
         "classified": classified,
@@ -70,7 +61,6 @@ async def compute_evidence_stats(db_path: str) -> dict:
         "evidence_class": counts_class,
         "l1_retrieval_scope": counts_scope,
         "reason_code": counts_reason,
-        "user_default_hit_rate": (default_hits / classified) if classified else 0.0,
     }
 
 
@@ -78,7 +68,6 @@ def _format_report(stats: dict) -> str:
     lines = [
         f"total={stats['total']}  classified={stats['classified']}  "
         f"errors={stats['errors']} ({stats['error_rate']:.1%})",
-        f"user_default hit-rate (among classified): {stats['user_default_hit_rate']:.1%}",
         "evidence_class:",
     ]
     for k, v in sorted(stats["evidence_class"].items(), key=lambda kv: -kv[1]):
@@ -92,12 +81,12 @@ def _format_report(stats: dict) -> str:
     return "\n".join(lines)
 
 
-async def _main() -> None:
+def _main() -> None:
     raw = sys.argv[1] if len(sys.argv) > 1 else _DEFAULT_DB
     db_path = str(Path(raw).expanduser())
-    stats = await compute_evidence_stats(db_path)
+    stats = asyncio.run(compute_evidence_stats(db_path))
     print(_format_report(stats))
 
 
 if __name__ == "__main__":
-    asyncio.run(_main())
+    _main()
