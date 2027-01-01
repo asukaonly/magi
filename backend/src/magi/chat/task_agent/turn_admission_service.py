@@ -11,10 +11,10 @@ from magi.agent.task_agents.handlers.contracts import (
 )
 from magi.agent.execution.initial_read import InitialRead
 from magi.agent.execution.reasoning import ReasoningPreference
-from magi.chat.memory_commands import memory_command_turn
+from magi.chat.memory_commands import memory_command_turn, remember_route
 from magi.core.incident_policy import reports_incident
 from magi.skills.allowed_tools_rules import parse_allowed_tools
-from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
+from magi.events.explicit_memory import explicit_forget_topic
 
 from .record_lookup import initial_record_read, refuses_read
 
@@ -39,7 +39,7 @@ class ChatTurnAdmissionService:
         )
         allow_memory_lookup = not feedback and not refuses_read(payload)
         if memory_command_turn(context) is not None:
-            if explicit_memory_request(payload.content) is not None:
+            if remember_route(payload.content) in {"note", "clarify"}:
                 return TurnAdmissionDecision(
                     run_kind="explicit_memory", execution_mode=ExecutionMode.REMEMBER,
                     reasoning="The user requested a receipt for an explicit memory.",

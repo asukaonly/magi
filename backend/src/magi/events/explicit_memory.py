@@ -4,47 +4,39 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
-# A direct imperative at the start prevents examples, quotes and recall
-# questions from authorizing a save. A bare pointer asks for clarification.
-_COMMAND = re.compile(
+RememberRoute = Literal["note", "conversation", "clarify"]
+
+# A leading verb only supplies a search hint. The explicit note syntax
+# separates a literal body from instructions for the agent.
+_REMEMBER = re.compile(
     r"^(?:(?:请(?:你)?|麻烦你)?(?:帮我)?(?:记住|记一下|记下来)|"
-    r"(?:please\s+)?remember\b(?:\s+that\b)?)\s*",
+    r"(?:please\s+)?remember\b(?:\s+that(?=\s+\S))?)\s*",
     re.IGNORECASE,
 )
-_POINTER = re.compile(r"^(?:这件事|这一点|这个|这点|this(?: fact)?|that|it)[。.!！]?$", re.I)
-# Keep implicit, quoted, compound and reminder turns on the normal model path.
-# Free-form wording is accepted after a colon; otherwise require a self-statement.
-_SELF = re.compile(r"^(?:我|本人|my\b|I\b)", re.I)
-_NON_DECLARATIVE = re.compile(
-    r"^(?:如果|假设|要是|例如|据说|[他她]说|提醒|别忘|"
-    r"(?:if|suppose|imagine|when|how|what|to|remind)\b)|"
-    r"[?？\n“”‘’\"`>]|[吗么呢][。！!]?$|"
-    r"[,，。；;！!]\s*\S|[.]\s+\S|然后|顺便|另外|并帮我|请帮我|提醒我|\b(?:and|then|also)\b",
-    re.I,
-)
+_POINTER = re.compile(r"(?:这件事|这一点|这个|这点|this(?: fact)?|that|it)[。.!！]?", re.I)
+_LITERAL = re.compile(r"(?:这件事|这一点|这个|这点|this(?: fact)?)\s*[:：]", re.I)
 
 
 @dataclass(frozen=True, slots=True)
-class ExplicitMemoryRequest:
+class RememberInput:
     statement: str
+    verbatim: bool
 
 
-def explicit_memory_request(text: str) -> ExplicitMemoryRequest | None:
-    """Parse a direct command, with an empty statement for an unresolved pointer."""
-    match = _COMMAND.match(text.strip())
+def remember_input(text: str) -> RememberInput | None:
+    """Identify note syntax and unresolved pointers without classifying prose."""
+    text = text.strip()
+    match = _REMEMBER.match(text)
     if match is None:
         return None
-    remainder = text.strip()[match.end() :].strip()
-    remainder = re.sub(r"^(?:这件事|这一点|这个|this)\s*(?=[:：])", "", remainder, flags=re.I)
-    statement = remainder.lstrip("：:,， ").strip()
-    if not statement or _POINTER.fullmatch(statement):
-        return ExplicitMemoryRequest("")
-    if _NON_DECLARATIVE.search(statement) or not (
-        remainder.startswith((":", "：")) or _SELF.match(statement)
-    ):
-        return None
-    return ExplicitMemoryRequest(statement)
+    body = text[match.end():]
+    marker = _LITERAL.match(body)
+    if marker:
+        return RememberInput(body[marker.end():].strip(), verbatim=True)
+    body = body.lstrip("：:,， ").strip()
+    return RememberInput("" if _POINTER.fullmatch(body) else body, verbatim=False)
 
 
 FORGET_MEMORY_INTERACTION_KIND = "memory_withdrawal"

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from .first_context_projection import extract_chat_projection_metadata
+from .memory_commands import remember_route
 from ..events.domain_payloads import (
     AssistantResponseProduced,
     TaskContext,
     UserMessageReceived,
 )
-from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND, explicit_forget_topic, explicit_memory_request
+from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND, explicit_forget_topic
 from ..events.events import (
     Event,
     EventLevel,
@@ -45,13 +46,13 @@ class ChatProjector:
         event_metadata = extract_chat_projection_metadata(metadata or {})
         if "reply_feedback_scope" in event_metadata:
             standalone_text = False
-        command = explicit_memory_request(normalized_content) if standalone_text and not interaction_kind else None
+        command = remember_route(normalized_content) if standalone_text and not interaction_kind else None
         if standalone_text and not interaction_kind and explicit_forget_topic(normalized_content) is not None:
             interaction_kind = FORGET_MEMORY_INTERACTION_KIND
         payload = UserMessageReceived(
             message_id=message_id,
             standalone_owner_turn=standalone_text and not interaction_kind,
-            explicit_memory=bool(command and command.statement),
+            remember_route=command,
             content=normalized_content,
             context=TaskContext(
                 session_id=session_id,

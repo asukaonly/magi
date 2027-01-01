@@ -138,7 +138,7 @@ async def test_only_plain_remember_commands_own_the_explicit_marker(text, standa
         content=text, created_at_ms=1000, standalone_text=standalone, interaction_kind=interaction_kind,
         metadata={"explicit_memory": True},
     )
-    assert not bus.events[0].data.explicit_memory
+    assert bus.events[0].data.remember_route is None
 
 
 @pytest.mark.asyncio

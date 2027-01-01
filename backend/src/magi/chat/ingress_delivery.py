@@ -7,7 +7,7 @@ import time
 from magi.chat.provider import get_chat_message_notifier
 
 from ..core.logger import get_logger
-from ..events.explicit_memory import explicit_memory_request
+from ..events.explicit_memory import remember_input
 from ..events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from ..events.user_message_dispatch import (
     BOOTSTRAP_STATE_UPDATE_FAILED,
@@ -86,8 +86,8 @@ async def _project_user_message(
             if not await projection.confirmed(timeout_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS):
                 return False, _chat_projection_failed_outcome(submission, persisted)
             return True, None
-        save = explicit_memory_request(submission.message) is not None and projection.standalone_text
-        timeout = None if save else 0.0
+        note = remember_input(submission.message) if projection.standalone_text else None
+        timeout = None if note and note.statement else 0.0
         return await projection.confirmed(timeout_seconds=timeout), None
     except Exception as exc:
         logger.warning("Failed to project chat user message into L1: %s", exc)

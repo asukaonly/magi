@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from magi.agent.task_agents.common import ExecutionMode, ExecutionRequest, ExecutionResult
-from magi.chat.memory_commands import committed_memory_command
+from magi.chat.memory_commands import committed_memory_command, remember_route
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
-from magi.events.explicit_memory import explicit_memory_request
 from magi.i18n import t
 from magi.memory.hybrid_retrieval.models import RetrievalQuery
 from magi.memory.privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
@@ -27,15 +26,15 @@ class RememberHandler:
     async def execute(self, request: ExecutionRequest) -> ExecutionResult:
         ctx = request.context
         turn_id = getattr(ctx.latest_payload, "turn_id", None)
-        command = explicit_memory_request(ctx.latest_user_message)
+        command = remember_route(ctx.latest_user_message)
         result = ExecutionResult(
             mode=self.mode, root_user_message=ctx.latest_user_message, turn_id=turn_id
         )
-        if command is None or not command.statement:
+        if command == "clarify":
             result.response_text = t("chat.remember.clarify")
             return result
         try:
-            receipt = await self._confirm_source(request)
+            receipt = await self._confirm_source(request) if command == "note" else None
         except Exception:
             logger.warning(
                 "Explicit chat memory could not be verified", turn_id=turn_id, exc_info=True

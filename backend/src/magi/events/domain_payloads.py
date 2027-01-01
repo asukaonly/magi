@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
+from .explicit_memory import RememberRoute
+
 
 @dataclass(frozen=True)
 class ToolError:
@@ -31,7 +33,7 @@ class UserMessageReceived:
     context: TaskContext
     interaction_kind: Optional[str] = None
     standalone_owner_turn: bool = False
-    explicit_memory: bool = False
+    remember_route: RememberRoute | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
 

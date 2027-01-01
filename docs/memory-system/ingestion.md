@@ -19,8 +19,11 @@ work before closing the stores.
 The committed chat payload carries one message identifier. It supplies the
 source item and idempotency key. Its typed role, content, user, session, turn
 and committed timestamp survive retries. Only the user projection accepts
-context and feedback annotations, and a remember command has its own explicit
-flag. Only the typed projector can attest a standalone owner turn. Its
+context and feedback annotations. A leading remember verb can add search
+terms and request confirmation of the first projection. Only a direct note
+has the separate flag for a host-issued receipt. Conversational requests
+remain eligible for the ordinary L2 change receipt. Only the typed projector
+can attest a standalone owner turn. Its
 `standalone_owner_turn` marker is required for automatic topic withdrawal,
 including on archived copies. Older originals without this proof remain
 individually deletable. It grants no authority to derive a fact. Additional

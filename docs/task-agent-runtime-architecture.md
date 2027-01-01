@@ -667,16 +667,21 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   records, external targets and task continuations stay on their own paths.
   Projection and execution check the same scope. The handler requires one
   final, visible, unchanged user message from the selected session and turn;
-- a standalone Chinese or English “remember” request with stated content uses
-  the committed user chat message as its sole L1 source. The host confirms the
-  visible transcript identity and reads the source through local factual recall
-  before issuing a receipt with an original-record link. A local-only source
-  gets a separate acknowledgement when the active chat model is remote. An
-  unresolved “remember this” asks for the content. Search labels stay separate
-  from the quoted evidence. If an ordinary factual lookup comes up short,
-  chat can search the explicit-save label with the existing memory-only factual
-  query. L2 extraction remains asynchronous. Forgetting the source also retires
-  the saved memory;
+- standalone verbatim notes (for example `Remember this: …` or
+  `记住这件事：…`) use the committed message as their sole L1 source. Empty
+  pointers ask for the content. A leading remember request whose text the
+  privacy policy excludes from cloud recall is handled locally, even without
+  the literal delimiter. The handler checks the visible transcript and reads
+  back the L1 original before issuing a receipt and a source link. When the
+  active model is remote, local-only sources get a separate acknowledgement.
+  Forgetting the original also withdraws the saved note.
+- a leading remember verb in free prose keeps the original and a search hint.
+  It cannot end an ordinary turn or attest that the user intended a save. For
+  example, `记住我不吃香菜` and `记住我明早八点叫我起床` both enter the main loop.
+  A real reminder still requires a successful task action. If an ordinary
+  factual lookup comes up short, the agent can search `memory request` in
+  memory alone and verify the wording of each original. Search labels stay
+  out of quoted evidence. L2 extraction runs asynchronously.
 - for conversational memory requests, the reply can acknowledge what the
   user said. The host independently reports committed changes beneath the
   reply. The agent cannot conclude that a save succeeded or failed from the

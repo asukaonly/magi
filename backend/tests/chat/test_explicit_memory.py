@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from types import SimpleNamespace
@@ -27,7 +28,7 @@ from magi.i18n import t
 from magi.chat.task_agent.forget_handler import ForgetHandler
 from magi.chat.task_agent.remember_handler import RememberHandler
 from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
-from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
+from magi.events.explicit_memory import explicit_forget_topic
 from magi.memory.event_translation import translate
 from magi.memory.l2.corrections.models import CorrectionKind
 from magi.memory.l2.store import L2CognitionStore
@@ -43,6 +44,13 @@ from magi.memory.unified_store import MemoryStoreTuning
         "假如我说记住我不吃香菜",
         "你记住我不吃香菜了吗？",
         "记住明天提醒我订票",
+        "记住我明早八点叫我起床",
+        "记住：明天叫醒我。",
+        "记住我说的第一句话是什么",
+        "记住我明早出发再给我定个闹钟",
+        "记住我的车位再删除这段对话。",
+        "请记住我不吃香菜",
+        "Please remember that my parking spot is B27.",
         "记住我住在上海并帮我订票",
         "Remember my parking spot and remind me tomorrow",
         "记住如果我不吃香菜会怎么样？",
@@ -53,8 +61,8 @@ from magi.memory.unified_store import MemoryStoreTuning
         "请记住我叫林，然后帮我查机票",
     ],
 )
-def test_only_standalone_user_requests_are_admitted(text):
-    assert explicit_memory_request(text) is None
+def test_conversational_requests_keep_the_full_agent_loop(text):
+    make_request(text, mode=None)
 
 
 def make_request(text, *, user="owner", mode=ExecutionMode.REMEMBER):
@@ -94,17 +102,67 @@ class ChatRows:
 async def test_receipt_requires_a_concrete_subject_and_available_store():
     handler = RememberHandler(None, None)
     unclear = await handler.execute(make_request("记住这件事"))
-    absent = await handler.execute(make_request("记住我不吃香菜"))
+    assert (await handler.execute(make_request("Remember that."))).response_text == unclear.response_text
+    absent = await handler.execute(make_request("记住这件事：我不吃香菜"))
     assert not unclear.message_payload and not absent.message_payload
     assert unclear.response_text != absent.response_text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("text", "term"), [
+    ("请记住我不吃香菜", "香菜"),
+    ("Please remember that my parking spot is B27.", "B27"),
+])
+async def test_conversational_save_remains_searchable_and_gets_a_source_receipt(tmp_path, text, term):
+    from memory.journeys.test_chinese_memory_journey import memory_at, wait_for_projection
+    from memory.l2.test_llm_service import _FakeAdapter
+
+    make_request(text, mode=None)
+    await apply_memory_shared_schema(str(tmp_path / "memory.db"))
+    adapter = _FakeAdapter(json.dumps({
+        "entities": [], "fact_claims": [], "resolved_refs": [], "remember_refs": ["E1"],
+    }))
+    memory = memory_at(tmp_path, adapter)
+    await memory.initialize()
+
+    async def publish(event):
+        result = await memory.ingest_event(translate(event))
+        assert result["l2_job_enqueued"]
+        return True
+
+    try:
+        await ChatProjector(event_bus=SimpleNamespace(publish=publish)).project_user_message(
+            user_id="local_user", session_id="source", turn_id="first", message_id="note",
+            content=text, standalone_text=True, created_at_ms=int(time.time() * 1000),
+        )
+        await wait_for_projection(memory, timeout=12, poll_interval=0.05)
+        assert len(adapter.calls) == 1
+        await memory.shutdown()
+        memory = memory_at(tmp_path, adapter)
+        await memory.initialize(start_workers=False)
+        key = await memory.l1.find_event_id_by_idempotency(
+            source="chat", event_type="UserMessage", idempotency_key="note",
+        )
+        status, changes = await memory.l2.chat_changes.read(event_id=key, subject_id="user:local_user")
+        assert status == "ready" and [change.action for change in changes] == ["remember"]
+        for query in (term, "memory request"):
+            answer = await HybridRetrievalService(memory).query(
+                RetrievalQuery(query=query, user_id="local_user", query_mode="exact_fact", is_local_llm=True)
+            )
+            assert [(row["event_id"], row["content"]) for row in answer.l1_events] == [(key, text)]
+        assert await memory.forget_source_events([key], reason="user_request") == 1
+        assert not (await memory.l2.chat_changes.read(event_id=key, subject_id="user:local_user"))[1]
+    finally:
+        await memory.shutdown()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "text,term,local_only",
     [
-        ("请记住我不吃香菜", "香菜", False),
-        ("Please remember that my parking spot is B27.", "parking", False),
+        ("请记住这件事：我不吃香菜", "香菜", False),
+        ("Please remember this: my parking spot is B27.", "parking", False),
+        ("Remember this: my brand is Stone and Pine.", "Pine", False),
         ("Remember my portal is https://private.invalid/visit", "portal", True),
     ],
 )
@@ -175,13 +233,13 @@ async def test_chat_receipt_cross_session_read_and_retraction(
         assert (await handler.execute(make_request(text))).message_payload == result.message_payload
         assert await memory.l1.count_events(user_id="owner", event_type="UserMessage") == 1
 
-        # An index repair must preserve the same explicit-save search vocabulary.
+        # Index repair preserves the request hint independently of the original wording.
         with sqlite3.connect(l1_path) as db:
             db.execute("DELETE FROM l1_events_fts WHERE event_id=?", (event_id,))
         assert await memory.l1.backfill_fts() == 1
 
         retrieval = HybridRetrievalService(memory)
-        for query in (term, "explicitly saved memory"):
+        for query in (term, "memory request"):
             answer = await retrieval.query(
                 RetrievalQuery(
                     query=query, user_id="owner", query_mode="exact_fact", is_local_llm=True
@@ -201,7 +259,7 @@ async def test_chat_receipt_cross_session_read_and_retraction(
             )
             assert not cloud.l1_events
         other = await retrieval.query(
-            RetrievalQuery(query="explicitly saved memory", user_id="other")
+            RetrievalQuery(query="memory request", user_id="other")
         )
         assert not other.l1_events
         cognition = L2CognitionStore(db_path=db_path)
@@ -239,7 +297,7 @@ async def test_chat_receipt_cross_session_read_and_retraction(
         assert not (
             await retrieval.query(
                 RetrievalQuery(
-                    query="explicitly saved memory",
+                    query="memory request",
                     query_mode="exact_fact",
                     user_id="owner",
                 )

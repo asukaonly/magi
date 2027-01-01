@@ -23,15 +23,16 @@ def _from_user_message(event: Event) -> MemoryEvent:
             **message.metadata,
             "content": message.content,
             "interaction_kind": message.interaction_kind,
-            "explicit_memory": message.explicit_memory,
+            "explicit_memory": message.standalone_owner_turn and message.remember_route == "note",
         })
         if feedback:
             metadata.update(feedback)
         elif message.standalone_owner_turn and not message.interaction_kind:
             metadata["standalone_owner_turn"] = True
-            if message.explicit_memory:
+            if message.remember_route == "note":
                 metadata["explicit_memory"] = True
-                metadata["projection"] = {"retrieval_terms": ["明确记忆", "explicitly saved memory"]}
+            if message.remember_route in {"note", "conversation"}:
+                metadata["projection"] = {"retrieval_terms": ["记忆请求", "memory request"]}
     if message.interaction_kind:
         metadata["interaction_kind"] = message.interaction_kind
     return project_memory_event(

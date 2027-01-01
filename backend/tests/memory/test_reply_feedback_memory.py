@@ -42,7 +42,8 @@ def _event(scope="turn", *, content="以后请先给结论", kind=None, explicit
     for field in omit:
         metadata.pop(field)
     payload = UserMessageReceived(
-        message_id=key, explicit_memory=explicit, content=content, context=TaskContext("chat", key, None, "local_user"),
+        message_id=key, standalone_owner_turn=explicit, remember_route="note" if explicit else None,
+        content=content, context=TaskContext("chat", key, None, "local_user"),
         interaction_kind=kind, metadata=metadata,
     )
     event = translate(Event(

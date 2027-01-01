@@ -5,10 +5,24 @@ from __future__ import annotations
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import ExecutionRequest, IncomingFactKind, UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.events.explicit_memory import RememberRoute, remember_input
+from magi.memory.privacy_filter import should_exclude_event_from_llm
 from magi.memory.use_context import current_use
 
 from .contracts import ChatMessageRecord
 from .ports import ChatRepository
+
+
+def remember_route(text: str) -> RememberRoute | None:
+    """Reserve local handling for literal notes, unresolved pointers and protected content."""
+    note = remember_input(text)
+    if note is None:
+        return None
+    if not note.statement:
+        return "clarify"
+    if note.verbatim or should_exclude_event_from_llm({"source": "chat", "content": text}, is_local_provider=False):
+        return "note"
+    return "conversation"
 
 
 def standalone_owner_message(payload: UserMessagePayload) -> bool:

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from magi.events.events import EventTypes
-from magi.events.explicit_memory import explicit_memory_request
+from magi.events.explicit_memory import remember_input
 from magi.memory.archives.models import ArchivedL1Evidence
 from magi.memory.chat_turn_links import is_chat_original
 from magi.memory.use_context import current_use, native_chat, private_original
@@ -37,7 +37,7 @@ def _source_match(content: str, topic: str) -> Literal["owned", "update", "ambig
     """Require a literal field assignment to a single identifier containing a digit."""
     if topic.casefold() not in content.casefold():
         return "unrelated"
-    command = explicit_memory_request(content)
+    command = remember_input(content)
     statement = command.statement if command else content.strip()
     # The owner supplies the field, not an expression or a synonym. A bare
     # update still needs an earlier, explicitly owned assignment.

@@ -1854,7 +1854,13 @@ def _confirmation_memory(*, l1, l2):
 
 
 @pytest.mark.asyncio
-async def test_explicit_remember_waits_for_the_first_projection_before_queueing(monkeypatch, runtime_paths_with_schema):
+@pytest.mark.parametrize(("message", "receipt"), [
+    ("记住我不吃香菜", False),
+    ("记住这件事：我不吃香菜", True),
+])
+async def test_remember_waits_for_the_first_projection_before_queueing(
+    monkeypatch, runtime_paths_with_schema, message, receipt,
+):
     from magi.chat.projector import ChatProjector
     from magi.chat.storage.sqlite_store import SqliteChatRepository
     from magi.memory.event_translation import translate
@@ -1885,10 +1891,13 @@ async def test_explicit_remember_waits_for_the_first_projection_before_queueing(
     monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: layer == "l1")
     try:
         response = await service.dispatch_user_message(source="api", user_id="u1",
-            session_id="session-save", message="记住我不吃香菜")
+            session_id="session-save", message=message)
         assert response.success
         active = await l1.query_events(user_id="u1", source_item_id=response.message_id)
-        assert len(active) == 1 and active[0]["metadata_json"]["explicit_memory"] is True
+        assert len(active) == 1 and active[0]["content"] == message
+        metadata = active[0]["metadata_json"]
+        assert metadata.get("explicit_memory", False) is receipt
+        assert "memory request" in metadata["projection"]["retrieval_terms"]
     finally:
         await asyncio.gather(*writes)
         await chat.shutdown()
