@@ -174,10 +174,8 @@ def _format_timeline_summary(
         if not summary:
             continue
         date_prefix = f"{_format_date(timestamp)} " if timestamp else ""
-        event_date = item.get("event_date")
-        event_date_note = f" (event date: {event_date})" if event_date else ""
         timeline_blocks.append(
-            f"[{index}] {date_prefix}session={session_id} role={author_type} turn={turn_id}{event_date_note}\n{summary}"
+            f"[{index}] {date_prefix}session={session_id} role={author_type} turn={turn_id}\n{summary}"
         )
     return "\n\n".join(timeline_blocks) if timeline_blocks else "(no timeline summary available)"
 

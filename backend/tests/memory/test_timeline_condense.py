@@ -179,9 +179,7 @@ def test_prefers_first_service_anchor_over_generic_new_car_activity():
     assert "3/22" in summary[1]["summary"]
 
 
-def test_prefers_experiential_events_over_topic_discussion():
-    """First-person action statements should beat generic discussion events
-    with higher token overlap when building the timeline summary."""
+def test_exact_subjects_and_user_sources_outrank_generic_neighbors():
     bundles = [
         {
             "session_id": "session-train",
@@ -241,6 +239,47 @@ def test_prefers_experiential_events_over_topic_discussion():
     selected_ids = [item["supporting_event_ids"][0] for item in summary]
     assert "evt-bus-action" in selected_ids
     assert "evt-train-action" in selected_ids
-    # Discussion events should not be selected
     assert "evt-transport-discussion" not in selected_ids
     assert "evt-train-topic" not in selected_ids
+
+
+def test_short_correction_keeps_the_whole_source_and_no_inferred_event_date():
+    text = "March 1 was just the invitation. I didn't attend. My rank was 3/12."
+    row, = build_timeline_summary(question="When did I attend?", evidence_bundles=[{"events": [
+        {"event_id": "one", "content": text, "timestamp": 31, "author_type": "user"},
+    ]}])
+    assert row["summary"] == text
+    assert row["timestamp"] == 31
+    assert "event_date" not in row and "temporal_anchor" not in row["reason_codes"]
+
+
+def test_literal_anchor_uses_original_offsets_and_does_not_conflate_identifiers():
+    rows = build_timeline_summary(question='Find "C++" and "E-31"', evidence_bundles=[{"session_id": "s", "events": [
+        {"event_id": "first", "content": "I worked in C and E 31 today.", "timestamp": 1, "author_type": "user"},
+        {"event_id": "second", "content": "to be or not to be. " * 50 + "Learn C++ here.", "timestamp": 2},
+        {"event_id": "third", "content": "E-31\nwas cancelled.", "timestamp": 3},
+    ]}])
+    assert [row["supporting_event_ids"] for row in rows] == [["second"], ["third"]]
+    assert "Learn C++ here." in rows[0]["summary"]
+    assert rows[1]["summary"] == "E-31\nwas cancelled."
+
+
+def test_multi_quote_selection_spends_one_slot_per_original_and_respects_the_cap():
+    rows = build_timeline_summary(
+        question='Compare "Dew", "Mist" and "Sun".', max_items=2,
+        evidence_bundles=[{"events": [
+            {"event_id": "a", "content": "Dew and Mist", "timestamp": 3},
+            {"event_id": "b", "content": "Mist", "timestamp": 2},
+            {"event_id": "c", "content": "Sun", "timestamp": 1},
+        ]}],
+    )
+    assert [row["supporting_event_ids"] for row in rows] == [["c"], ["a"]]
+
+
+def test_independent_bundles_without_session_ids_do_not_collapse():
+    rows = build_timeline_summary(question="tickets", evidence_bundles=[
+        {"events": [{"event_id": key, "content": "tickets", "timestamp": ts}]}
+        for ts, key in enumerate(("a", "b"), 1)
+    ])
+    assert [row["supporting_event_ids"] for row in rows] == [["a"], ["b"]]
+    assert all(row["session_id"] == "" for row in rows)

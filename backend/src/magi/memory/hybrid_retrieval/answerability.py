@@ -53,19 +53,6 @@ _RERANK_STOP_WORDS = {
     "your",
 }
 
-_TEMPORAL_PATTERNS = (
-    re.compile(r"\b\d{1,2}[/-]\d{1,2}\b"),
-    re.compile(r"\b\d{1,2}:\d{2}\b"),
-    re.compile(
-        r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(last|yesterday|today|tomorrow|ago|week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
-        re.IGNORECASE,
-    ),
-)
-
 # Consonants that commonly appear doubled in base English words (call, miss, stuff)
 # and should NOT be de-duplicated when stripping -ed/-ing suffixes.
 _NATURAL_DOUBLE_CONSONANTS = frozenset("lsf")
@@ -192,37 +179,3 @@ def extract_query_phrases(tokens: Sequence[str]) -> list[str]:
 def extract_quoted_spans(text: str) -> list[str]:
     """Extract normalized quoted spans from a query."""
     return [" ".join(tokens) for span in quoted_literals(text) if (tokens := extract_query_tokens(span))]
-
-
-def has_temporal_anchor(content: str) -> bool:
-    """Check whether content contains concrete time anchors."""
-    return any(pattern.search(content) for pattern in _TEMPORAL_PATTERNS)
-
-
-# Richer regex for extracting human-readable event-date mentions from content.
-_EVENT_DATE_RE = re.compile(
-    r"(?:on\s+)?"
-    r"(?:"
-    # "March 3rd" / "January 15, 2024"
-    r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
-    r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?"
-    r")"
-    r"|"
-    # "3/15" / "03-15-2024"
-    r"\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?"
-    r"|"
-    # "last Monday" / "this Friday"
-    r"(?:last|this)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
-    r"|"
-    # "3 days ago" / "two weeks ago"
-    r"(?:\d+\s+(?:days?|weeks?|months?|years?)\s+ago)"
-    r"|"
-    # "yesterday" / "last week" / "last night"
-    r"(?:yesterday|today|last\s+(?:week|month|year|night))",
-    re.IGNORECASE,
-)
-
-
-def extract_event_dates(content: str) -> list[str]:
-    """Extract human-readable date mentions from content text."""
-    return [m.group(0).strip() for m in _EVENT_DATE_RE.finditer(str(content or ""))]

@@ -910,6 +910,13 @@ clear wait for reconciliation.
 
 Hybrid retrieval reads the selected core model's context and output limits on configuration refresh. Memory answering uses the profile attached to the adapter that receives the request. When the context length is unknown, both paths budget for a 4,096-token window. The [shared model budget](../../backend/src/magi/llm/window_budget.py) reserves up to one quarter of the window for output, capped by the model's output limit. The eval answer request also caps generation at 4,096 tokens.
 
+The L1 navigation timeline samples governed originals. Exact quoted references
+can select several originals from one session. Other entries favor distinct
+sessions, matching terms and user sources. A short entry retains the full text.
+A long one is an excerpt at original character offsets. Its timestamp orders
+records. A date, relative time or fraction in a message does not become event
+metadata. Resolve the event and its time from the attributed source in context.
+
 Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline for a recency question, fusion keeps the newest entries that fit and displays them in their original order.
 
 Answer synthesis measures the complete system and user messages with the shared multilingual token estimator. On overflow it retains the full instructions, question and highest-ranked hit, then admits complete timeline entries, bundled turns and other evidence that fit. An oversized source record can omit auxiliary metadata while retaining its full evidence text, source identity and privacy decision. If the question and first record still exceed the budget, raw retrieval reports `answer_anchor_exceeds_window`. Product recall reports partial coverage and the answering endpoint returns HTTP 422 before contacting the provider. The `answer_trace.window_budget` field records the window, estimated input, requested output, fallback status and retained evidence counts. The estimates are independent of provider-specific tokenizers.
