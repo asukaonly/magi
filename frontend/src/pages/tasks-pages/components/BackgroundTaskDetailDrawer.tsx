@@ -144,7 +144,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={cn(
-                    'rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide',
+                    'rounded-sm px-2 py-0.5 text-[11px] font-medium',
                     statusToneClass(task.status),
                   )}
                 >

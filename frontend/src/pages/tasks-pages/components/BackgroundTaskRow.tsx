@@ -9,19 +9,18 @@ import { formatUnixSeconds } from '../utils/scheduleFormatters';
 export const statusToneClass = (status: BackgroundTaskStatus): string => {
   switch (status) {
     case 'running':
-      return 'bg-emerald-500/15 text-emerald-500';
+      return 'status-info';
     case 'suspended_waiting_user':
     case 'partial':
     case 'pending':
-      return 'bg-amber-500/15 text-amber-500';
     case 'cancelling':
-      return 'bg-orange-500/15 text-orange-500';
+      return 'status-warning';
     case 'cancelled':
       return 'bg-muted text-muted-foreground';
     case 'succeeded':
-      return 'bg-primary/15 text-primary';
+      return 'status-success';
     case 'failed':
-      return 'bg-red-500/15 text-red-500';
+      return 'status-error';
     default:
       return 'bg-muted text-muted-foreground';
   }
@@ -47,7 +46,7 @@ export const BackgroundTaskRow: React.FC<BackgroundTaskRowProps> = ({ task, onSe
           </span>
           <span
             className={cn(
-              'rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide',
+              'shrink-0 rounded-sm px-1.5 py-0.5 text-[11px] font-medium',
               statusToneClass(task.status),
             )}
           >

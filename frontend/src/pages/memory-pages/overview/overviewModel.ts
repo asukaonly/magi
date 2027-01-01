@@ -228,15 +228,15 @@ export const buildRecentStories = (stories: StoryItem[], t: OverviewTranslateFn)
 export const sourceStatusDotClassName = (status: string): string => {
   switch (status) {
     case 'running':
-      return 'bg-blue-500';
+      return 'bg-status-info';
     case 'retrying':
     case 'stale':
-      return 'bg-amber-500';
+      return 'bg-status-warning';
     case 'error':
-      return 'bg-red-500';
+      return 'bg-status-error';
     case 'live':
     case 'ready':
-      return 'bg-emerald-500';
+      return 'bg-status-success';
     default:
       return 'bg-[hsl(var(--memory-muted))]';
   }

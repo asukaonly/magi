@@ -99,7 +99,13 @@ const PULSE_ROW_CLASS = 'grid grid-cols-[min(28%,180px)_minmax(0,1fr)] gap-x-6';
 // The six columns require 650px of fixed space plus room for the source identity.
 const LEDGER_COLUMNS = '@min-[53rem]:grid-cols-[minmax(12rem,1fr)_120px_150px_110px_110px_76px]';
 
-const PULSE_COLORS = ['#2f80d8', '#49b861', '#ef4b3f', '#9061d0', '#f39a2f', '#6f6a63'];
+const PULSE_COLORS = [
+  'hsl(var(--primary))',
+  'hsl(var(--status-info))',
+  'hsl(var(--status-success))',
+  'hsl(var(--status-warning))',
+  'hsl(var(--memory-muted))',
+];
 
 function SourceEmptyState({
   onSourceConnected,
@@ -259,17 +265,17 @@ function SourcePulseSection({
         <dl className="grid grid-cols-3 gap-x-8 gap-y-4 xl:min-w-88 xl:justify-end">
           <div>
             <dt className="text-xs text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.pulseStats.today')}</dt>
-            <dd className="mt-1.5 text-2xl font-semibold text-[hsl(var(--memory-title))]">{todayCount === null ? t('memory.sourcesPage.unknown') : formatInteger(todayCount)}</dd>
+            <dd className="mt-1.5 text-2xl font-semibold tabular-nums text-[hsl(var(--memory-title))]">{todayCount === null ? t('memory.sourcesPage.unknown') : formatInteger(todayCount)}</dd>
           </div>
           <div>
             <dt className="text-xs text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.pulseStats.backlog')}</dt>
-            <dd className="mt-1.5 text-2xl font-semibold text-[hsl(var(--memory-title))]">{backlogCount === null ? t('memory.sourcesPage.unknown') : formatInteger(backlogCount)}</dd>
+            <dd className="mt-1.5 text-2xl font-semibold tabular-nums text-[hsl(var(--memory-title))]">{backlogCount === null ? t('memory.sourcesPage.unknown') : formatInteger(backlogCount)}</dd>
           </div>
           <div>
             <dt className="text-xs text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.pulseStats.errors')}</dt>
             <dd className={cn(
-              'mt-1.5 text-2xl font-semibold',
-              (errorCount ?? 0) > 0 ? 'text-red-600' : 'text-[hsl(var(--memory-title))]'
+              'mt-1.5 text-2xl font-semibold tabular-nums',
+              (errorCount ?? 0) > 0 ? 'text-status-error' : 'text-[hsl(var(--memory-title))]'
             )}>
               {errorCount === null ? t('memory.sourcesPage.unknown') : formatInteger(errorCount)}
             </dd>
@@ -296,7 +302,7 @@ function SourcePulseSection({
           <div className="mt-4 space-y-4">
             {pulseRows.map((row, index) => {
               const sourceKey = normalizeSourceKey(row.key);
-              const color = row.status === 'error' ? '#ef3b2d' : PULSE_COLORS[index % PULSE_COLORS.length];
+              const color = row.status === 'error' ? 'hsl(var(--status-error))' : PULSE_COLORS[index % PULSE_COLORS.length];
               const marks = pulseMarks(eventGroups.get(sourceKey) ?? [], day, latestEventBySource.get(sourceKey));
               return (
                 <div
@@ -457,13 +463,13 @@ function SourceLedgerSection({
                 {row.coverage && <div className="whitespace-normal">{coverageLabel(row, t, i18n.language)}</div>}
               </div>
               <div>
-                <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">
+                <div className="text-sm font-semibold tabular-nums text-[hsl(var(--memory-title))]">
                   {todaySummary ? formatInteger(todayCounts.get(normalizeSourceKey(row.key)) || 0) : t('memory.sourcesPage.unknown')}
                 </div>
                 <div className="text-xs text-[hsl(var(--memory-muted))] @min-[53rem]:hidden">{t('memory.sourcesPage.columns.today')}</div>
               </div>
               <div>
-                <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">{row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount)}</div>
+                <div className="text-sm font-semibold tabular-nums text-[hsl(var(--memory-title))]">{row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount)}</div>
                 <div className="text-xs text-[hsl(var(--memory-muted))] @min-[53rem]:hidden">{t('memory.sourcesPage.columns.stored')}</div>
               </div>
               <div className="flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors group-hover:text-[hsl(var(--memory-title))] justify-end">

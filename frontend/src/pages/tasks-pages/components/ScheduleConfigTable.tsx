@@ -103,7 +103,7 @@ export const ScheduleConfigTable: React.FC<ScheduleConfigTableProps> = (props) =
               </span>
             ) : null}
             {scheduleRunning ? (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-status-info">
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
                 {t('tasks.scheduled.status.running')}
               </span>

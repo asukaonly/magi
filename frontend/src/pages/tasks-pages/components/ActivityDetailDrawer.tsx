@@ -34,11 +34,11 @@ const renderJsonPreview = (data: unknown): string => {
 
 const statusToneClass = (status: string): string => {
   switch (status) {
-    case 'running': return 'bg-emerald-500/15 text-emerald-500';
+    case 'running': return 'status-info';
     case 'queued':
-    case 'upcoming': return 'bg-amber-500/15 text-amber-500';
-    case 'succeeded': return 'bg-primary/15 text-primary';
-    case 'failed': return 'bg-destructive/15 text-destructive';
+    case 'upcoming': return 'status-warning';
+    case 'succeeded': return 'status-success';
+    case 'failed': return 'status-error';
     case 'cancelled': return 'bg-muted text-muted-foreground';
     default: return 'bg-muted text-muted-foreground';
   }
@@ -75,14 +75,14 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={cn(
-                  'rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide',
+                  'rounded-sm px-2 py-0.5 text-[11px] font-medium',
                   statusToneClass(String(activity.status)),
                 )}
               >
                 {t(`tasks.scheduled.activityStatus.${activity.status}`, { defaultValue: String(activity.status) })}
               </span>
               {activity.manual ? (
-                <span className="rounded-full bg-muted text-muted-foreground px-2 py-0.5 text-[10px] uppercase tracking-wide">
+                <span className="rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                   {t('tasks.scheduled.activity.manual', { defaultValue: 'Manual' })}
                 </span>
               ) : null}

@@ -38,17 +38,17 @@ const isInspectable = (activity: ScheduleActivityDTO): boolean => {
 
 const statusDotClass = (status: string): string => {
   switch (status) {
-    case 'running': return 'bg-primary';
-    case 'queued': return 'bg-amber-500';
-    case 'succeeded': return 'bg-emerald-500/70';
-    case 'failed': return 'bg-destructive';
+    case 'running': return 'bg-status-info';
+    case 'queued': return 'bg-status-warning';
+    case 'succeeded': return 'bg-status-success';
+    case 'failed': return 'bg-status-error';
     case 'cancelled': return 'bg-muted-foreground/45';
     default: return 'bg-muted-foreground/45';
   }
 };
 
 const statusTextClass = (status: string): string => {
-  if (status === 'failed') return 'text-destructive';
+  if (status === 'failed') return 'text-status-error';
   if (status === 'running') return 'font-medium text-foreground';
   return 'text-muted-foreground';
 };

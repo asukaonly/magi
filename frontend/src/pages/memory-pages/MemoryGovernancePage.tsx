@@ -419,9 +419,9 @@ export const MemoryGovernancePage = () => {
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 rounded-full ${
                     hasAttentionIssues
-                      ? 'bg-amber-500'
+                      ? 'bg-status-warning'
                       : hasMemoryData
-                        ? 'bg-emerald-500'
+                        ? 'bg-status-success'
                         : 'bg-[hsl(var(--memory-muted))]'
                   }`}
                 />
@@ -434,12 +434,12 @@ export const MemoryGovernancePage = () => {
               <span>{label('status.objects', '{{count}} 个对象', { count: formatCount(objectCount) })}</span>
               <span>{label('status.events', '{{count}} 条原始事件', { count: formatCount(l1EventCount) })}</span>
               {pendingAssertionCount > 0 ? (
-                <span className="font-medium text-amber-700 dark:text-amber-400">
+                <span className="font-medium text-status-warning">
                   {label('status.pending', '{{count}} 条待处理', { count: formatCount(pendingAssertionCount) })}
                 </span>
               ) : null}
               {openBreakerCount > 0 ? (
-                <span className="font-medium text-red-700 dark:text-red-400">
+                <span className="font-medium text-status-error">
                   {label('status.breakers', '{{count}} 个工具异常', { count: formatCount(openBreakerCount) })}
                 </span>
               ) : null}

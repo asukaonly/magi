@@ -120,7 +120,7 @@ export function LayerWorkspace({
                 <span className="ml-2 shrink-0 text-right">
                   <span className="block text-xs font-semibold tabular-nums text-[hsl(var(--memory-body))]">{formatCount(layer.count)}</span>{' '}
                   {layer.tone !== 'ok' ? (
-                    <span className={cn('mt-0.5 inline-flex rounded-sm px-1.5 py-0.5 text-[10px] ring-1', getStatusToneClass(layer.tone))}>
+                    <span className={cn('mt-0.5 inline-flex rounded-sm px-1.5 py-0.5 text-[10px] font-medium', getStatusToneClass(layer.tone))}>
                       {layer.status}
                     </span>
                   ) : null}
@@ -175,7 +175,7 @@ export function LayerWorkspace({
         {error ? (
           <div className="flex min-h-0 flex-1 items-start justify-center px-6 pt-[clamp(3.5rem,11vh,7rem)]" role="alert">
             <div className="max-w-sm text-center">
-              <AlertCircle className="mx-auto h-5 w-5 text-red-600" aria-hidden="true" />
+              <AlertCircle className="mx-auto h-5 w-5 text-status-error" aria-hidden="true" />
               <h3 className="mt-3 text-base font-semibold text-[hsl(var(--memory-title))]">
                 {label('objects.loadFailedTitle', '读取失败')}
               </h3>
@@ -244,16 +244,16 @@ export function LayerWorkspace({
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 overflow-x-auto scrollbar-thin [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[hsl(var(--memory-divider)/0.8)]">
-              <div style={{ minWidth: `${tableMinWidth}px` }}>
-                <div className="mx-2 grid rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.48)] px-3 py-2.5 text-xs font-medium text-[hsl(var(--memory-muted))]" style={{ gridTemplateColumns: tableGridTemplate }}>
+            <div className="flex min-h-0 flex-1 flex-col overflow-x-auto scrollbar-thin [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[hsl(var(--memory-divider)/0.8)]">
+              <div className="flex min-h-0 flex-1 flex-col" style={{ minWidth: `${tableMinWidth}px` }}>
+                <div className="mx-2 grid shrink-0 rounded-lg bg-[hsl(var(--memory-panel-subtle)/0.48)] px-3 py-2.5 text-xs font-medium text-[hsl(var(--memory-muted))]" style={{ gridTemplateColumns: tableGridTemplate }}>
                   <span>{label('fields.content', '内容')}</span>
                   {selectedLayer.tableColumns.map((column) => (
                     <span key={column.id} className={cn('pl-3', column.align === 'right' && 'text-right')}>{column.label}</span>
                   ))}
                   <span />
                 </div>
-                <div className="max-h-[390px] space-y-1 overflow-y-auto px-2 pb-2 pt-1 scrollbar-thin [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-sm [&::-webkit-scrollbar-thumb]:bg-[hsl(var(--memory-divider)/0.72)]">
+                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2 pt-1 scrollbar-thin [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-sm [&::-webkit-scrollbar-thumb]:bg-[hsl(var(--memory-divider)/0.72)]">
                   {visibleRecords.map((record) => {
                     const listCopy = getRecordListCopy(record, label);
                     return (

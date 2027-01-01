@@ -96,7 +96,7 @@ export function TaskMaintenancePanel({
               <div className="leading-6 text-[hsl(var(--memory-body))]">{description}</div>
               <div className="text-xs text-[hsl(var(--memory-muted))]">
                 <span className="inline-flex items-center gap-2">
-                  <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', status === 'enabled' ? 'bg-emerald-500' : status === 'partial' ? 'bg-amber-500' : 'bg-muted-foreground/50')} />
+                  <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', status === 'enabled' ? 'bg-status-success' : status === 'partial' ? 'bg-status-warning' : 'bg-muted-foreground/50')} />
                   {statuses[status] ?? statuses.unknown}
                 </span>
                 {task && !loading ? <p className="mt-1">{label('tasks.availableCount', '{{enabled}} / {{total}} 项可运行', { enabled: task.enabled_count, total: task.schedule_count })}</p> : null}
@@ -156,7 +156,7 @@ export function ManualMaintenancePanel({
         </div>
       ) : null}
       {reconsolidateError ? (
-        <div className="mx-1 mb-1 rounded-lg bg-red-50 px-4 py-3 text-sm leading-6 text-red-700 dark:bg-red-950/30 dark:text-red-300">{reconsolidateError}</div>
+        <div role="alert" className="status-error mx-1 mb-1 rounded-lg px-4 py-3 text-sm leading-6">{reconsolidateError}</div>
       ) : null}
     </section>
   );
@@ -181,7 +181,7 @@ function ActionRow({
         <h2 className="text-base font-semibold text-[hsl(var(--memory-title))]">{title}</h2>
         <p className="mt-1.5 text-sm leading-6 text-[hsl(var(--memory-body))]">{description}</p>
       </div>
-      <Button onClick={onClick} disabled={busy} className="h-9 w-fit rounded-lg px-4">
+      <Button variant="outline" onClick={onClick} disabled={busy} className="h-9 w-fit rounded-lg px-4">
         {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
         {buttonLabel}
       </Button>
@@ -241,7 +241,7 @@ export function DiagnosticsPanel({
       <div className="space-y-1">
         {diagnostics.map((item) => (
           <div key={item.id} className="flex items-start gap-3 rounded-lg px-3 py-3 transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.5)]">
-            {item.severity === 'ok' ? <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" /> : <AlertTriangle className={cn('mt-0.5 h-5 w-5', item.severity === 'danger' ? 'text-red-600' : 'text-amber-600')} />}
+            {item.severity === 'ok' ? <CheckCircle2 className="mt-0.5 h-5 w-5 text-status-success" /> : <AlertTriangle className={cn('mt-0.5 h-5 w-5', item.severity === 'danger' ? 'text-status-error' : 'text-status-warning')} />}
             <div className="min-w-0">
               <div className="font-semibold text-[hsl(var(--memory-title))]">{item.title}</div>
               <p className="mt-1 text-sm text-[hsl(var(--memory-body))]">{item.detail}</p>

@@ -329,23 +329,23 @@ function getSnapshotPreview(snapshot: L2Snapshot, label: GovernanceLabelFn): str
 
 export const getStatusToneClass = (tone: LayerSummary['tone']) => {
   if (tone === 'danger') {
-    return 'bg-red-50 text-red-700 ring-red-200';
+    return 'status-error';
   }
   if (tone === 'warn') {
-    return 'bg-amber-50 text-amber-700 ring-amber-200';
+    return 'status-warning';
   }
-  return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
+  return 'status-success';
 };
 
 export const getRowStatusClass = (status: string) => {
   const normalized = status.toLowerCase();
   if (normalized === 'contradicted' || normalized === 'conflicted' || normalized.includes('fail') || normalized.includes('error') || normalized.includes('异常') || normalized.includes('冲突')) {
-    return 'text-red-600';
+    return 'text-status-error';
   }
   if (normalized === 'tentative' || normalized === 'shadow' || normalized.includes('pending') || normalized.includes('待') || normalized.includes('queued')) {
-    return 'text-amber-600';
+    return 'text-status-warning';
   }
-  return 'text-emerald-600';
+  return 'text-status-success';
 };
 
 export function buildLayerSummaries(memory: GovernanceMemorySnapshot, label: GovernanceLabelFn, t: MemoryAssertionTranslateFn): LayerSummary[] {
