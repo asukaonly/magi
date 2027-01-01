@@ -15,9 +15,10 @@ import json
 import logging
 from typing import Any
 
+from .governed_l2_recall import GovernedL2RecallView
 from .grounding import L2GroundingPlan
 from .soft_edges import SEMANTIC_EDGE_PREDICATE
-from .temporal import build_knowledge_temporal_clause, compute_temporal_score
+from .temporal import compute_temporal_score
 from .traversal import HopSpec, TraversalPlan, execute_graph_traversal
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 async def retrieve_knowledge(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     embedding_service: Any = None,
     edge_vector_index: Any = None,
@@ -106,7 +107,7 @@ async def retrieve_knowledge(
 
 async def _filter_target_topology_constraints(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     edges: list[dict[str, Any]],
     *,
     limit: int,
@@ -134,7 +135,6 @@ async def _filter_target_topology_constraints(
                     entity_ids=sorted(identity_ids),
                     direction="incoming",
                     predicates=["PRESENCE_OF"],
-                    status_filters=["active"],
                     limit_per_entity=limit * 3,
                 )
                 target_ids.update(
@@ -148,7 +148,6 @@ async def _filter_target_topology_constraints(
             direction="outgoing",
             predicates=[predicate],
             target_object_id=str(constraint.value),
-            status_filters=["active"],
             limit_per_entity=1,
         )
         allowed = {entity_id for entity_id, rows in matches.items() if rows}
@@ -168,14 +167,11 @@ async def _filter_target_topology_constraints(
 
 async def _structured_graph_channel(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     """Traverse governed edges according to the resolved roles and evidence filters."""
-    tc_sql, tc_params = build_knowledge_temporal_clause(plan.temporal_context)
-    clause_arg = (tc_sql, tc_params) if tc_sql else None
-
     object_types = _extract_object_types(plan)
     object_ids = plan.object_entity_ids or None
 
@@ -201,7 +197,6 @@ async def _structured_graph_channel(
         traversal,
         store,
         relation_direction=plan.relation_direction,
-        temporal_clause=clause_arg,
         evidence_classes=_evidence_classes_for(plan),
         candidate_object_ids=object_ids,
     )
@@ -216,7 +211,7 @@ async def _structured_graph_channel(
 
 async def _edge_vector_channel(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     embedding_service: Any,
     edge_vector_index: Any,
     *,
@@ -280,7 +275,6 @@ async def _edge_vector_channel(
         vector_index=edge_vector_index,
         embedding=embedding,
         limit=limit * 2,
-        status_filters=["active"],
         filter_edges=filter_edges,
     )
     # RFC #65 P2: soft edges enter only via the deliberate traversal sparse-fallback,
@@ -297,7 +291,7 @@ async def _edge_vector_channel(
 
 async def _topology_channel(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
@@ -328,7 +322,7 @@ def _topology_traversal(plan: L2GroundingPlan, answer_kind: str, *, limit: int) 
 
 async def _topology_creator(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
@@ -346,7 +340,7 @@ async def _topology_creator(
 
 async def _topology_place(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
@@ -363,7 +357,6 @@ async def _topology_place(
     location_rels = await store.get_relationships(
         predicates=["LOCATED_IN"],
         object_id=str(location_constraint),
-        status_filters=["active"],
         limit=limit * 3,
     )
     candidate_ids = [r["subject_id"] for r in location_rels]

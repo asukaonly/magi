@@ -112,6 +112,7 @@ class L2StoreProtocol(Protocol):
 
     async def batch_get_tom_snapshots(
         self,
+        *,
         entities: List[Dict[str, str]],
     ) -> List[Dict[str, Any]]: ...
 
@@ -145,18 +146,6 @@ class L2StoreProtocol(Protocol):
         limit_per_entity: int = ...,
     ) -> Dict[str, List[Dict[str, Any]]]: ...
 
-    async def batch_get_relationships(
-        self,
-        entity_ids: List[str],
-        direction: str = ...,
-        status_filters: List[str] | None = ...,
-        predicates: List[str] | None = ...,
-        target_object_id: str | None = ...,
-        object_types: List[str] | None = ...,
-        limit_per_entity: int = ...,
-        evidence_classes: List[str] | None = ...,
-    ) -> Dict[str, List[Dict[str, Any]]]: ...
-
     async def batch_list_current_relationships(
         self,
         *,
@@ -174,26 +163,26 @@ class L2StoreProtocol(Protocol):
         limit_per_entity: int = ...,
     ) -> Dict[str, List[Dict[str, Any]]]: ...
 
-    async def get_relationships(
+    async def list_current_relationships(
         self,
+        *,
         subject_id: str | None = ...,
         object_id: str | None = ...,
         predicates: List[str] | None = ...,
-        status_filters: List[str] | None = ...,
         object_types: List[str] | None = ...,
-        limit: int = ...,
         evidence_classes: List[str] | None = ...,
+        triple_ids: List[str] | None = ...,
+        context_scope: Dict[str, Any] | None = ...,
+        effective_at: float | None = ...,
+        effective_range: tuple[float | None, float | None] | None = ...,
+        include_history: bool | None = ...,
+        committed_only: bool | None = ...,
+        limit: int = ...,
     ) -> List[Dict[str, Any]]: ...
-
-    async def filter_entity_ids_by_facet(
-        self,
-        entity_ids: List[str],
-        facet_name: str,
-        facet_values: List[str],
-    ) -> List[str]: ...
 
     async def search_edges_by_embedding(
         self,
+        *,
         vector_index: Any,
         embedding: Any,
         limit: int,

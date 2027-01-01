@@ -162,7 +162,6 @@ class GraphSpreader:
             return await relationship_store.batch_get_relationships(
                 entity_ids=batch_ids,
                 direction="both",
-                status="active",
                 limit_per_entity=self._max_neighbors,
             )
         except Exception as exc:

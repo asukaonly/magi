@@ -499,7 +499,9 @@ into one `L2GroundingPlan`. Location constraints keep their supplied scope.
 A phrase about an activity or mood cannot introduce a location. The knowledge
 retriever combines graph traversal and vector candidates. Relationship and
 assertion reads pass through `GovernedL2RecallView` with the same temporal
-bounds. The handler fuses the resulting candidates and projects the trace
+bounds. The view owns the lifecycle and history selection for every hop.
+Retrievers rank admitted evidence without constructing additional SQL time
+filters. The handler fuses the resulting candidates and projects the trace
 from that plan. The predicate trace identifies explicit inputs, a registered slot,
 an embedding match or a supplied predicate family. An unresolved request has no
 predicate source. Ranking and graph hop limits belong to the execution plan.

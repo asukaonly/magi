@@ -166,12 +166,10 @@ class TestStructuredChannelAbstain:
         store.batch_get_relationships.assert_awaited_once_with(
             entity_ids=["user:test"],
             direction="outgoing",
-            status_filters=["active"],
             predicates=None,
             object_types=["software"],
             limit_per_entity=7,
             evidence_classes=None,
-            temporal_clause=None,
         )
         store.get_relationships.assert_not_awaited()
         assert result == [edge | {"_channel": "structured_graph"}]

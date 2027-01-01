@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
+from .governed_l2_recall import GovernedL2RecallView
 from .soft_edges import SEMANTIC_EDGE_PREDICATE
 
 
@@ -23,7 +24,7 @@ class TraversalPlan:
 
     seed_entity_ids: list[str] = field(default_factory=list)
     hop1: HopSpec = field(default_factory=HopSpec)
-    hop2: Optional[HopSpec] = None
+    hop2: HopSpec | None = None
     max_hops: int = 1
     limit: int = 20
 
@@ -36,12 +37,11 @@ MAX_BRIDGES = 5
 
 async def execute_graph_traversal(
     traversal: TraversalPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     relation_direction: str = "outgoing",
-    temporal_clause: Optional[tuple[str, list[Any]]] = None,
-    evidence_classes: Optional[list[str]] = None,
-    candidate_object_ids: Optional[list[str]] = None,
+    evidence_classes: list[str] | None = None,
+    candidate_object_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Read only edges anchored to the requested subjects and direction."""
     if not traversal.seed_entity_ids:
@@ -54,7 +54,6 @@ async def execute_graph_traversal(
             predicates=predicates,
             candidate_object_ids=candidate_object_ids,
             relation_direction=relation_direction,
-            temporal_clause=temporal_clause,
             evidence_classes=evidence_classes,
         )
     elif predicates or types:
@@ -66,7 +65,6 @@ async def execute_graph_traversal(
             # Storage filters physical objects. Incoming targets are physical subjects.
             object_types=types if relation_direction == "outgoing" else None,
             limit=traversal.limit,
-            temporal_clause=temporal_clause,
             evidence_classes=evidence_classes,
         )
     else:
@@ -78,7 +76,6 @@ async def execute_graph_traversal(
                 traversal,
                 store,
                 relation_direction=relation_direction,
-                temporal_clause=temporal_clause,
             )
         )
 
@@ -90,13 +87,12 @@ async def execute_graph_traversal(
 
 async def _fetch_candidate_object_edges(
     traversal: TraversalPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     predicates: list[str] | None,
     candidate_object_ids: list[str],
     relation_direction: str,
-    temporal_clause: Optional[tuple[str, list[Any]]],
-    evidence_classes: Optional[list[str]],
+    evidence_classes: list[str] | None,
 ) -> list[dict[str, Any]]:
     """Read exact pairs in physical storage order, batching all sources per destination."""
     pairs = []
@@ -110,8 +106,8 @@ async def _fetch_candidate_object_edges(
         for destination in destinations:
             rows = await store.batch_get_relationships(
                 entity_ids=sources, direction="outgoing", target_object_id=destination,
-                predicates=predicates, status_filters=["active"],
-                temporal_clause=temporal_clause, evidence_classes=evidence_classes,
+                predicates=predicates,
+                evidence_classes=evidence_classes,
                 limit_per_entity=traversal.limit,
             )
             edges.extend(_flatten_batch_result(rows))
@@ -131,10 +127,9 @@ def target_side(
 
 async def _fetch_hop1_soft_edges(
     traversal: TraversalPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     relation_direction: str,
-    temporal_clause: Optional[tuple[str, list[Any]]],
 ) -> list[dict[str, Any]]:
     # RFC #65 P2: evidence_classes intentionally NOT forwarded. Co-occurrence
     # edges are mostly observed / lack evidence_class; forwarding
@@ -146,14 +141,13 @@ async def _fetch_hop1_soft_edges(
         predicates=[SEMANTIC_EDGE_PREDICATE],
         object_types=None,
         limit=traversal.limit,
-        temporal_clause=temporal_clause,
         evidence_classes=None,
     )
 
 
 async def _fetch_hop2_edges(
     traversal: TraversalPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     hop1_edges: list[dict[str, Any]],
     direction: str,
 ) -> list[dict[str, Any]]:
@@ -178,7 +172,6 @@ async def _fetch_hop2_edges(
         object_types=hop2_types,
         limit=traversal.limit,
         evidence_classes=None,
-        include_temporal_clause=False,
     )
     if hop2.include_soft_edges:
         results += await _batch_fetch_edges(
@@ -189,7 +182,6 @@ async def _fetch_hop2_edges(
             object_types=hop2_types,
             limit=traversal.limit,
             evidence_classes=None,
-            include_temporal_clause=False,
         )
 
     for edge in results:
@@ -198,29 +190,23 @@ async def _fetch_hop2_edges(
 
 
 async def _batch_fetch_edges(
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     entity_ids: list[str],
     direction: str,
-    predicates: Optional[list[str]],
-    object_types: Optional[list[str]],
+    predicates: list[str] | None,
+    object_types: list[str] | None,
     limit: int,
-    temporal_clause: Optional[tuple[str, list[Any]]] = None,
-    evidence_classes: Optional[list[str]] = None,
-    include_temporal_clause: bool = True,
+    evidence_classes: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    kwargs: dict[str, Any] = {
-        "entity_ids": entity_ids,
-        "direction": direction,
-        "status_filters": ["active"],
-        "predicates": predicates,
-        "object_types": object_types,
-        "limit_per_entity": limit,
-        "evidence_classes": evidence_classes,
-    }
-    if include_temporal_clause:
-        kwargs["temporal_clause"] = temporal_clause
-    batch_result = await store.batch_get_relationships(**kwargs)
+    batch_result = await store.batch_get_relationships(
+        entity_ids=entity_ids,
+        direction=direction,
+        predicates=predicates,
+        object_types=object_types,
+        limit_per_entity=limit,
+        evidence_classes=evidence_classes,
+    )
     return _flatten_batch_result(batch_result)
 
 

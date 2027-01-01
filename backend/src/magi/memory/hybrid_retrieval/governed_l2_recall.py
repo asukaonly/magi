@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .models import TimeRange
+from .protocols import L2StoreProtocol
 
 EdgeFilter = Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]]
 
@@ -57,7 +58,7 @@ class GovernedL2RecallView:
 
     def __init__(
         self,
-        store: Any,
+        store: L2StoreProtocol,
         *,
         context_scope: Mapping[str, Any] | None,
         effective_at: float,
@@ -73,7 +74,7 @@ class GovernedL2RecallView:
     async def iter_tom_assertions(
         self,
         *,
-        entity_ids: list[str] | None = None,
+        entity_ids: list[str],
         trait_families: list[str] | None = None,
         validation_states: list[str] | None = None,
         target_entity_id: str | None = None,
@@ -97,15 +98,10 @@ class GovernedL2RecallView:
         entity_type: str | None = None,
         trait_families: list[str] | None = None,
         validation_states: list[str] | None = None,
-        include_expired: bool = False,
-        include_inactive: bool = False,
-        include_superseded: bool = False,
         target_entity_id: str | None = None,
         limit_per_entity: int = 100,
-        temporal_clause: tuple[str, list[Any]] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         """Batch governed assertions and preserve per-entity result limits."""
-        del include_expired, include_inactive, include_superseded, temporal_clause
         unique_ids = list(dict.fromkeys(str(item) for item in entity_ids if item))
         if not unique_ids:
             return {}
@@ -131,18 +127,12 @@ class GovernedL2RecallView:
         *,
         subject_id: str | None = None,
         object_id: str | None = None,
-        status: str = "active",
-        status_filters: list[str] | None = None,
         predicates: list[str] | None = None,
         object_types: list[str] | None = None,
         limit: int = 100,
-        offset: int = 0,
-        temporal_clause: tuple[str, list[Any]] | None = None,
         evidence_classes: list[str] | None = None,
-        query: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Return governed relationships; raw status filters cannot widen recall."""
-        del status, status_filters, offset, temporal_clause, query
+        """Return relationships valid within the bound temporal and correction scope."""
         relationships = await self._store.list_current_relationships(
             subject_id=subject_id,
             object_id=object_id,
@@ -163,17 +153,13 @@ class GovernedL2RecallView:
         *,
         entity_ids: list[str],
         direction: str = "outgoing",
-        status: str = "active",
-        status_filters: list[str] | None = None,
         predicates: list[str] | None = None,
         target_object_id: str | None = None,
         object_types: list[str] | None = None,
         limit_per_entity: int = 100,
-        temporal_clause: tuple[str, list[Any]] | None = None,
         evidence_classes: list[str] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         """Batch governed relationships and preserve direction-aware buckets."""
-        del status, status_filters, temporal_clause
         unique_ids = list(dict.fromkeys(str(item) for item in entity_ids if item))
         if not unique_ids:
             return {}
@@ -201,12 +187,10 @@ class GovernedL2RecallView:
         vector_index: Any,
         embedding: Any,
         limit: int,
-        status_filters: list[str] | None = None,
         predicates: list[str] | None = None,
         filter_edges: EdgeFilter | None = None,
     ) -> list[dict[str, Any]]:
         """Apply lifecycle, time and ownership before scoring and recheck after."""
-        del status_filters
         if limit <= 0:
             return []
 

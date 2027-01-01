@@ -41,7 +41,6 @@ async def test_batch_mode_forwards_typed_filters_and_evidence():
     call = store.batch_get_relationships.await_args_list[0]
     assert call.kwargs["entity_ids"] == ["user:u1"]
     assert call.kwargs["direction"] == "outgoing"
-    assert call.kwargs["status_filters"] == ["active"]
     assert call.kwargs["predicates"] == ["LIKES", "DISLIKES"]
     assert call.kwargs["object_types"] == ["topic"]
     assert call.kwargs["limit_per_entity"] == 20
@@ -105,16 +104,13 @@ async def test_candidate_object_queries_preserve_each_object_filter_and_result()
         store,
         candidate_object_ids=["place:cafe1", "place:cafe2"],
         evidence_classes=["user_self_report"],
-        temporal_clause=("observed_at <= ?", [99]),
     )
     assert store.batch_get_relationships.await_args_list == [
         call(
             entity_ids=["user:u1"],
             direction="outgoing",
             target_object_id=f"place:cafe{i}",
-            temporal_clause=("observed_at <= ?", [99]),
             predicates=["VISITED", "LIKES", "DISLIKES"],
-            status_filters=["active"],
             limit_per_entity=20,
             evidence_classes=["user_self_report"],
         )
@@ -173,12 +169,10 @@ async def test_soft_fallback_is_not_queried_without_permission_or_with_enough_ha
     store.batch_get_relationships.assert_awaited_once_with(
         entity_ids=["user:u1"],
         direction="outgoing",
-        status_filters=["active"],
         predicates=["LISTENED"],
         object_types=None,
         limit_per_entity=20,
         evidence_classes=None,
-        temporal_clause=None,
     )
     store.get_relationships.assert_not_awaited()
 

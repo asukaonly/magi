@@ -17,14 +17,12 @@ from ..l2.assertions.state_machine import (
     ACTIVE_VALIDATION_STATES,
     HISTORICAL_VALIDATION_STATES,
 )
+from .governed_l2_recall import GovernedL2RecallView
 from .grounding import L2GroundingPlan
 from .assertion_relevance import ASSERTION_PAGE_SIZE, rank_assertions
 from .assertion_semantic import AssertionSemanticSelector, MAX_CANDIDATES, assertion_semantic_identity
 from .models import RetrievalConfig
-from .temporal import (
-    build_assertion_temporal_clause,
-    compute_temporal_score,
-)
+from .temporal import compute_temporal_score
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +38,7 @@ _MAX_SOURCE_EPISODES_PER_EXPERIENCE = 5
 
 async def retrieve_assertions(
     plan: L2GroundingPlan,
-    store: Any,
+    store: GovernedL2RecallView,
     *,
     limit: int = 20,
     config: RetrievalConfig | None = None,
@@ -49,11 +47,6 @@ async def retrieve_assertions(
 ) -> list[dict[str, Any]]:
     """Select global query top-K across every governed slot, page by page."""
     tc = plan.temporal_context
-    temporal_clause = build_assertion_temporal_clause(tc)
-    tc_sql, tc_params = temporal_clause
-    clause_arg = (tc_sql, tc_params) if tc_sql else None
-    include_superseded = tc is not None and tc.mode not in ("none", "current")
-
     trait_families = _infer_assertion_trait_families(plan)
     validation_states = _infer_assertion_states(tc)
 
@@ -150,9 +143,7 @@ async def retrieve_assertions(
     else:
         batch_result = await store.batch_list_tom_assertions(
             entity_ids=entity_ids, trait_families=trait_families,
-            validation_states=validation_states, include_expired=False,
-            include_superseded=include_superseded,
-            limit_per_entity=limit, temporal_clause=clause_arg,
+            validation_states=validation_states, limit_per_entity=limit,
         )
         assertions = [item for items in batch_result.values() for item in items][:limit]
 
