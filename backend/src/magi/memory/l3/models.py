@@ -42,6 +42,9 @@ class SummaryGenerationAttempt:
     skipped_for_privacy: bool = False
 
 
+TaskKind = Literal["user_goal_task", "orchestration_task", "system_task", "tool_task"]
+
+
 @dataclass(slots=True)
 class TaskOutcomePacket:
     """Normalized task completion facts for downstream L3 reflection."""
@@ -50,9 +53,7 @@ class TaskOutcomePacket:
     user_id: str
     task_title: str
     task_status: Literal["completed", "partial", "failed", "cancelled"]
-    task_kind: (
-        Literal["user_goal_task", "orchestration_task", "system_task", "tool_task"] | None
-    ) = None
+    task_kind: TaskKind
     user_goal: str | None = None
     evidence_event_ids: list[str] = field(default_factory=list)
     result_summary: str | None = None
@@ -118,7 +119,7 @@ class L3Candidate:
 class ValidationDecision:
     """Result of evaluating an L3 candidate for persistence."""
 
-    action: Literal["reject", "route_to_l4", "merge_existing", "accept"]
+    action: Literal["reject", "accept"]
     reason: str
 
 

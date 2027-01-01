@@ -6,16 +6,6 @@ from typing import Any, Iterable
 
 from .models import L3Candidate, TaskOutcomePacket, ValidationDecision
 
-_EXECUTION_TRACE_TERMS = (
-    "called ",
-    "retried",
-    "worker",
-    "tool",
-    "grep",
-    "rg",
-    "ripgrep",
-)
-
 
 def validate_candidate(
     candidate: L3Candidate,
@@ -35,26 +25,26 @@ def validate_candidate(
     if all(str(event.get("retention_class", "")) == "disposable" for event in evidence):
         return ValidationDecision(action="reject", reason="disposable_only")
 
-    if task_outcome is not None and _looks_like_execution_trace(candidate, task_outcome, evidence):
-        return ValidationDecision(action="route_to_l4", reason="execution_trace")
+    if candidate.summary_category == "task_reflection" or task_outcome is not None:
+        if (
+            candidate.summary_category != "task_reflection"
+            or task_outcome is None
+            or task_outcome.task_kind != "user_goal_task"
+        ):
+            return ValidationDecision(action="reject", reason="missing_user_task")
+        cited = set(candidate.source_event_ids)
+        if not cited.issubset(task_outcome.evidence_event_ids):
+            return ValidationDecision(action="reject", reason="unlinked_task_evidence")
+        sources = {row["event_id"]: row for row in evidence if row.get("event_id") in cited}
+        if cited != sources.keys() or any(
+            row.get("user_id") != task_outcome.user_id for row in sources.values()
+        ):
+            return ValidationDecision(action="reject", reason="missing_task_evidence")
+        if not any(
+            row.get("memory_domain") in {"user_authored", "external_activity", "interaction"}
+            and row.get("retention_class") in {"compressible", "permanent"}
+            for row in sources.values()
+        ):
+            return ValidationDecision(action="reject", reason="execution_only")
 
     return ValidationDecision(action="accept", reason="accepted")
-
-
-def _looks_like_execution_trace(
-    candidate: L3Candidate,
-    task_outcome: TaskOutcomePacket,
-    evidence_events: list[dict[str, Any]],
-) -> bool:
-    combined = " ".join(
-        part
-        for part in (
-            candidate.content.lower(),
-            str(task_outcome.result_summary or "").lower(),
-            str(task_outcome.task_title or "").lower(),
-        )
-        if part
-    )
-    if any(term in combined for term in _EXECUTION_TRACE_TERMS):
-        return True
-    return bool(evidence_events) and all(str(event.get("memory_domain", "")) == "runtime_telemetry" for event in evidence_events)

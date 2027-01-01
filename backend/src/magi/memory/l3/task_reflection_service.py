@@ -10,9 +10,7 @@ class TaskReflectionService:
 
     async def build_candidate(self, packet: TaskOutcomePacket) -> L3Candidate | None:
         """Convert a task outcome packet into an L3 candidate when it has user value."""
-        if packet.task_kind == "orchestration_task":
-            return None
-        if not packet.evidence_event_ids:
+        if packet.task_kind != "user_goal_task" or not packet.evidence_event_ids:
             return None
 
         content_parts: list[str] = []

@@ -50,6 +50,12 @@ The gate must be rule-based and inspect structured state such as:
 - evidence event count and time span
 - insight category policy, such as state change vs. trend shift
 
+Task reflections require a user-goal outcome and its original, owner-matched
+evidence. At least one cited record must be a retained user message,
+interaction or external activity. Control and runtime events alone do not
+qualify. Neither the wording of a title nor a tool name in the result decides
+eligibility. Rejecting a reflection creates no L4 procedure.
+
 State changes, trend shifts and contradictions use the accepted host fact descriptions directly. Their renderer joins complete descriptions in the active language and skips incomplete candidates. Trait labels, stored winning values and lifecycle states do not supply substitute wording.
 
 Each recurring insight carries a stable `insight_key`. State-change and trend-shift keys are scoped to the entity and reviewable trait group, not to every currently observed value or every exact low-level trait in the packet, so an accumulating preference signal updates one reviewable card instead of creating a new row every time another value or adjacent preference facet appears. Writes are upserts by that key: repeated reconciliation of the same state updates evidence metadata or returns the existing record instead of creating another row. User-review fields such as `review_state` and `insight_metadata` belong to the L3 record so the frontend can present insights as reviewable cards rather than raw debug logs.

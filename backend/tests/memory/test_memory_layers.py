@@ -595,7 +595,8 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
             task_outcome=TaskOutcomePacket(
                 task_id="task-1",
                 user_id="u1",
-                task_title="Plan job switch",
+                task_kind="user_goal_task",
+                task_title="Discuss salary target",
                 task_status="completed",
                 user_goal="Decide whether to start applying this month",
                 result_summary="Clarified priorities and next steps for a job switch.",
@@ -650,7 +651,7 @@ class TestUnifiedMemoryStore(unittest.IsolatedAsyncioTestCase):
                 task_id="task-2",
                 user_id="u1",
                 task_kind="user_goal_task",
-                task_title="Plan job switch",
+                task_title="Plan career change and salary targets",
                 task_status="completed",
                 user_goal="Decide whether to start applying this month",
                 result_summary="Clarified priorities and next steps for a job switch.",
