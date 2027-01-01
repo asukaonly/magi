@@ -27,10 +27,6 @@ _GUESS = re.compile(
     r"(?:别|不要|不许|不用|不希望).{0,12}(?:猜|揣测|推测|脑补|读心|下结论|分析.{0,6}心理)|"
     r"\b(?:never|don['’]t|do not|stop)\b.{0,24}\b(?:guess|assume|speculate|infer|mind.read)", re.I,
 )
-_REVISION = re.compile(
-    r"不(?:该|应|能|再)替|不该猜|不替|说得太|猜错|想当然|没有依据|没证据|"
-    r"\b(?:was wrong|shouldn['’]t have|assumed too much|had no evidence)\b", re.I,
-)
 _PRONOUN = re.compile(r"[他她]|\b(?:he|she|they|his|her|their)\b", re.I)
 _INFERENCE = re.compile(
     r"[他她](?:其实|可能|大概|一定|肯定|估计|多半|八成|是不是|会不会|到底|想|也许|更|怕|应该|心里|盼)|"
@@ -110,18 +106,6 @@ def select_norms(norms: list[dict], query: str, *, limit: int = 5) -> list[dict]
     return [item for _, item in selected[:limit]]
 
 
-def _infers_motive(draft: ReflectionDraft) -> bool:
-    # An admission of an earlier mistake cannot excuse a fresh claim later
-    # in the same entry. Inspect independent statements separately.
-    for statement in re.split(r"[。！？!?；;]|\.\s|但是|不过|\bbut\b", draft.content, flags=re.I):
-        if not _INFERENCE.search(statement):
-            continue
-        if draft.kind == "self_review" and _REVISION.search(statement):
-            continue
-        return True
-    return False
-
-
 @dataclass(frozen=True)
 class ReflectionPolicy:
     """Keep reversible usage restrictions independent of source invalidation."""
@@ -140,7 +124,8 @@ class ReflectionPolicy:
     ) -> bool:
         if use == "share" and self.unresolved_limit:
             return False
-        text = f"{draft.topic} {draft.content} {draft.applicability}"
+        fields = (draft.topic, draft.content, draft.applicability)
+        text = " ".join(fields)
         # A title or pronoun can omit the very subject named by the original.
         # Uncited neighbours are withdrawal dependencies, never topic evidence.
         cited = " ".join((material or {}).get(c.event_id, {}).get("content", c.quote)[:1800]
@@ -152,10 +137,9 @@ class ReflectionPolicy:
             rule = norm.content
             subject = _subject(rule)
             related = not subject or bool(subject.intersection(terms))
-            # A pronoun on its own cannot establish a safe different subject.
-            # Acknowledging uncertainty or reviewing a mistake remains possible.
-            if (_GUESS.search(rule) and (related or _PRONOUN.search(draft.content))
-                    and _infers_motive(draft)):
+            # Self-review can acknowledge a mistake without repeating a protected motive.
+            if (_GUESS.search(rule) and (related or _PRONOUN.search(text))
+                    and any(_INFERENCE.search(value) for value in fields)):
                 return False
             if not related:
                 continue

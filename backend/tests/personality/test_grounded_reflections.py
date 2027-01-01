@@ -433,11 +433,13 @@ async def test_confirmation_without_an_original_id_cannot_authorize_a_norm(harne
     h.service._allow_events.assert_not_awaited()
 
 
-async def test_limit_hides_prior_interpretation_without_deleting_it(harness):
+@pytest.mark.parametrize("field", ["topic", "content", "applicability"])
+async def test_limit_hides_prior_interpretation_without_deleting_it(harness, field):
     h = harness
     h.events[0]["content"] = "爸爸在门口坐了一会儿。"
-    h.draft.update(kind="perspective", topic="门口", content="他其实是在等人吧。",
-                   citations=[{"event_id": "e1", "quote": "门口坐了一会儿"}])
+    h.draft.update(kind="perspective", topic="门口", content="爸爸坐了一会儿。",
+                   applicability="谈起门口的场景", citations=[{"event_id": "e1", "quote": "门口坐了一会儿"}])
+    h.draft[field] = "他其实是在等人吧。"
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     await h.service.reflect("u1", "p1")
     item = (await h.service.page("u1", "p1")).items[0]

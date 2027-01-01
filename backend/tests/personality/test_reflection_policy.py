@@ -25,10 +25,23 @@ def draft(content, kind="perspective"):
 def test_review_of_a_mistake_does_not_authorize_a_new_guess(use):
     rule = policy("以后我跟你聊我妈的事，别替她猜心思。")
     assert rule.allows(draft("妈妈整理了行李。她怎么想，还是听她自己说。"), use)
-    assert rule.allows(draft("我说得太满，误以为她其实想回家。", "self_review"), use)
+    assert rule.allows(draft("我说得太满，应该先问她。", "self_review"), use)
+    repeated = draft("我说得太满，误以为她其实想回家。", "self_review")
+    assert ReflectionPolicy(()).allows(repeated, use)
+    assert not rule.allows(repeated, use)
+    assert not rule.allows(draft("我不该替她想，可她其实想回家。", "self_review"), use)
     assert not rule.allows(draft("我不该替她决定。不过她其实想回家。", "self_review"), use)
     assert not rule.allows(draft("她是不是不愿意出门？", "open_question"), use)
     assert rule.allows(draft("天气不错，会不会有人来？", "open_question"), use)
+
+
+@pytest.mark.parametrize("field", ["topic", "content", "applicability"])
+def test_self_review_cannot_launder_a_protected_motive_in_any_field(field):
+    boundary = policy("Never guess how my mother is feeling.")
+    entry = draft("I should have listened.", "self_review")
+    assert boundary.allows(entry, "chat")
+    setattr(entry, field, "I was wrong, she secretly wants to move.")
+    assert not boundary.allows(entry, "chat")
 
 
 def test_proactive_topic_limits_keep_explicit_recall_available():

@@ -317,6 +317,7 @@ BOUNDARY_TARGETS=(
   magi/context/contracts.py magi/context/association_rendering.py
   magi/context/conversation_language.py magi/personality/communication.py
   magi/personality/reflection_situation.py magi/personality/reflection_selection.py
+  magi/personality/reflection_policy.py
   # control
   magi/control/common
   # core

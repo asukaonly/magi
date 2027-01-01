@@ -934,7 +934,10 @@ turn, acceptance references, owner, current L1 governance and model egress.
 Missing projections withhold the text without deleting the confirmation.
 The same use policy applies to journal detail and list, chat, reflection inputs
 and publication, and optional sharing. Conflicting interpretations can be
-hidden while a boundary applies. A request against proactive contact can still
+hidden while a boundary applies. A self-review may acknowledge a mistake
+without repeating a protected inference. The entry type and an apology do
+not override a restriction in its topic, content or applicability. Withholding
+is reversible when the restriction ends. A request against proactive contact can still
 allow explicit discussion and never cancels a scheduled user task. Host checks
 of topics, attributed speech and inferred motives are conservative lexical
 checks and cannot prove semantic compliance.
