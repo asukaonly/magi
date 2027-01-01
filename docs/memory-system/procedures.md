@@ -21,10 +21,12 @@ These aggregates must be reconcilable with runtime trace.
 A recurring-task instruction has one active revision per owner, persona,
 task category, literal task name and named aspect. A statement without an
 aspect defines a task-wide default. The ordinary post-turn observer can locate
-literal names and propose a set or withdrawal. The host requires a complete
-user statement, future intent or explicit removal, a valid accepted turn and
-the matching persona. Quoted, temporary, critical and ambiguous instructions
-are ineligible. A worker update, a tool success and a relationship-only reply
+literal names and propose a set or withdrawal. It distinguishes a standing
+directive from a quotation, a past success, an opt-out or a temporary exception.
+A directive can contain a quoted value. The host requires a verbatim directive
+covering the complete accepted user statement, a literal task and any named
+aspect, and the matching persona. A possible removal cannot install a new
+default. A worker update, a tool success and a relationship-only reply
 cannot install defaults. The stored instruction is the user's exact statement,
 including negation. Matching normalizes width, case and word boundaries. A
 previously registered aspect named in the sentence can resolve an omitted

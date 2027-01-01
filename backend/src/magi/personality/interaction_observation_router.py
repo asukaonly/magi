@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
-from ..events.reply_feedback import excludes_durable_feedback, is_local_reply_critique
+from ..events.reply_feedback import is_local_reply_critique
 from ..memory.l2.profile_protection import requires_profile_confirmation
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
@@ -19,13 +19,6 @@ _PROFILE_FAMILIES = {
     "routine_profile",
     "state_profile",
 }
-
-_AMBIGUOUS_TASK_RULE = re.compile(
-    r"[?？“”「」『』\"]|(?<!\w)['‘]|['’](?!\w)|"
-    r"(?:假如|假设|比如|举例|不是让你|(?:他|她|别人|朋友|同事|我爸|我妈|老板)说|就这一次|仅限这次)|"
-    r"\b(?:what if|suppose|for example|just this once|(?:he|she|they) (?:said|says)|didn['’]t mean)\b",
-    re.IGNORECASE,
-)
 
 
 def select_turn_observations(
@@ -184,10 +177,6 @@ async def _apply_profile_signal(
     return True
 
 
-_TASK_DEFAULT = re.compile(
-    r"以后|今后|从现在起|每次|默认|我(?:更?喜欢|不喜欢|偏好|习惯|不希望)|别再|不要再|"
-    r"\b(?:always|never|whenever|from now on|in (?:the )?future|by default|i (?:prefer|like|dislike))\b", re.I,
-)
 _WITHDRAW_REQUEST = re.compile(
     r"撤回|撤销|取消|不再沿用|清除|重置|删除|不再要求|不再默认|"
     r"\b(?:withdraw|revoke|remove|clear|reset|drop|stop using|no longer apply)\b", re.I,
@@ -263,25 +252,23 @@ async def _apply_task_preference(
     operation, confidence = args.get("operation"), args.get("confidence")
     message = user_message.strip()
     if (
-        not isinstance(scope, str) or not _has_meaningful_evidence(_compact_for_match(scope))
+        not isinstance(scope, str) or sum(c.isalnum() for c in scope) < 2
         or not isinstance(aspect, str) or scope not in message or aspect not in message
         or not 0 < len(message) <= MAX_NORM_CONTENT_CHARS or args.get("evidence_text") != message
         or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
         or not 0.65 <= confidence <= 1
-        or _AMBIGUOUS_TASK_RULE.search(message) or excludes_durable_feedback(message)
         or _LEARNING_VETO.search(message)
     ):
         return False
     # The observer locates the task and aspect, never the new value or its sign.
     # Only a complete user statement can become a reusable instruction.
-    if _WITHDRAW_REQUEST.search(message):
-        if operation != "withdraw":
-            return False
+    if operation == "withdraw":
         withdrawal = _task_withdrawal(message, scope, aspect)
         if withdrawal is None:
             return False
         operation, aspect = withdrawal
-    elif operation != "set" or not _TASK_DEFAULT.search(message):
+    elif operation != "set" or _WITHDRAW_REQUEST.search(message):
+        # A possible removal cannot overwrite the current rule as a new default.
         return False
     return bool(
         await l4.record_task_preference(

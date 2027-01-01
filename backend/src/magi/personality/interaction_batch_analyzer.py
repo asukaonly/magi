@@ -74,15 +74,14 @@ Memory observations are optional explicit durable evidence from the user's own w
 - profile_signal arguments: trait_family, trait_name, trait_value, evidence_text, confidence.
   Only preference_profile, routine_profile and state_profile. Omit identity, sensitive
   facts and communication instructions (including names and reply style).
-- task_preference records a clear default for a recurring task or the explicit withdrawal of such a default.
-  Skip temporary exceptions, reported speech, examples, prior successes, permissions and requests not to remember.
-  Use these arguments: task_scope (short task name), dimension (only the name of the aspect explicitly
-  named by the user, such as language or template, or "" if no aspect is named), operation ("set" for both
-  positive and negative instructions, "withdraw" for explicit removal), evidence_text (entire user message),
-  confidence. Copy task_scope, dimension and evidence_text verbatim in the user's original language.
-  Use "withdraw" with an empty dimension for explicit removal of all defaults for one task.
-  Only a complete, explicit owner statement can establish that scope. Never infer it from a missing dimension.
-  Never invent or translate an aspect. A change of value does not change the aspect. Omit the attribute value.
+- task_preference must say what to do for future runs of a task or explicitly withdraw its default.
+  Return task_scope (the task name), dimension (the named aspect alone, or "" if unnamed or several),
+  operation ("set" for a positive or negative default, "withdraw" for explicit removal), evidence_text,
+  confidence. Quote just the standing instruction or withdrawal with its conditions and punctuation.
+  A prohibition can set a default. Rejecting defaults, praising past results, mixed, temporary,
+  reported or hypothetical requests, questions and opt-outs establish none. Never propose both
+  a task rule and a relationship convention.
+  Copy every phrase verbatim. Never supply an implied dimension, translation or value.
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"),
   evidence_text, confidence.

@@ -49,13 +49,31 @@ async def _render(memory, query="起草周报", *, allow=True, persona="one"):
 
 
 @pytest.mark.asyncio
-async def test_observer_cannot_create_or_delete_a_default_from_weak_evidence(memory):
+async def test_quoted_values_and_non_english_task_defaults_reach_only_matching_prompts(memory):
+    entries = [
+        ("周报", "我的周报模板固定用「简洁版」。", "模板"),
+        ("月报", "每一份月报开头用折线图。", "开头"),
+        ("週報", "今後は週報を必ず箇条書きにしてください。", ""),
+        ("bilan mensuel", "À chaque bilan mensuel, commence par le budget.", ""),
+    ]
+    for number, (scope, text, dimension) in enumerate(entries, 1):
+        assert await _observe(memory, text, number, task_scope=scope, dimension=dimension)
+    for scope, text, _ in entries:
+        context = (await _render(memory, query=scope)).working_context
+        assert [row[1] for row in entries if row[1] in context] == [text]
+
+
+@pytest.mark.asyncio
+async def test_task_rules_require_complete_evidence_and_literal_ownership(memory):
     for index, text in enumerate([
-        "这次周报先写风险。", "你觉得以后周报先写风险好吗？", "同事说以后周报先写风险。",
-        "“以后周报先写风险。”", "假设以后周报先写风险。", "上次周报先写风险挺好。",
-        "今后周报先写风险，今天这次先写结论。", "不要记住我喜欢周报先写风险。",
+        "你觉得以后周报先写风险好吗？", "同事说以后周报先写风险。", "“以后周报先写风险。”",
+        "假设以后周报先写风险。", "今后周报先写风险，今天这次先写结论。",
+        "这次周报先写风险。", "上次周报先写风险挺好。",
     ]):
-        assert not await _observe(memory, text, index + 1)
+        assert not await _observe(memory, text, index + 1, evidence_text="周报先写风险")
+    assert not await _observe(memory, "不要记住我喜欢周报先写风险。")
+    assert not await _observe(memory, "不要撤回周报的全部默认设置。")
+    assert not await _observe(memory, "只在这次周报先写风险。", evidence_text="每次周报先写风险。")
     for options in [
         {"confidence": True}, {"confidence": None}, {"confidence": float("nan")}, {"confidence": .5}, {"confidence": "0.9"},
         {"operation": "withdraw"}, {"operation": "delete"}, {"persona": None}, {"task_scope": "报"},
@@ -80,7 +98,7 @@ async def test_current_rule_is_a_default_and_inflight_correction_or_withdrawal_r
     assert yes not in (await _render(memory, persona="two")).working_context
     check = first.prompt_context.self_memory.before_dispatch
     await check()
-    assert not await _observe(memory, "这次周报不要写风险。", 2)
+    assert not await _observe(memory, "这次周报不要写风险。", 2, evidence_text="周报不要写风险。")
     await check()
     assert await _observe(memory, no, 3, preference="先写风险", polarity="prefer")
     with pytest.raises(RuntimeError, match="preferences changed"):
