@@ -116,6 +116,40 @@ async def test_original_read_continuation_uses_visible_principal_and_forget_stat
         await memory.shutdown()
 
 
+@pytest.mark.asyncio
+async def test_original_read_distinguishes_reviewable_speech_from_unverified_authors(tmp_path):
+    from dataclasses import replace
+
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
+    from magi.memory.recall_events import read_recall_event
+    from magi.memory.retrieval_projection import project_historical_recall
+
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    try:
+        for name, author, source, scope in [
+            ("question", "user", "chat", "review_required"),
+            ("reply", "assistant", "chat", "conversation_only"),
+            ("unattributed", "unknown", "chat", "audit_only"),
+            ("diagnostic", "system", "chat", "audit_only"),
+            ("profile", "user", "settings_profile", "source_backlink_only"),
+        ]:
+            event = _event(name, author_type=author, content="How about tomorrow?", session_id=name, turn_id=name)
+            await memory.l1.store(replace(event, source=source))
+            stored = await memory.l1.get_active_event(name)
+            assert stored["l1_retrieval_scope"] == scope
+            request = RetrievalQuery(query="Open original", user_id="u1", read_event_id=name)
+            payload = await read_recall_event(memory, request)
+            result = project_historical_recall(payload=payload, request=request)
+            visible = [name] if name in {"question", "reply"} else []
+            assert [row["event_id"] for row in payload.l1_events] == visible
+            assert [(f["memory_ref"], f["evidence_semantics"]) for f in result.findings] == [
+                (ref, "historical_record") for ref in visible
+            ]
+    finally:
+        await memory.shutdown()
+
+
 def _attention_action(
     *,
     summary: str,

@@ -546,7 +546,7 @@ def test_requesting_dialogue_preserves_the_exchange_without_granting_audit_acces
     assert not result.asset_refs
 
 
-def test_an_original_with_no_factual_authority_is_visible_only_as_history():
+def test_history_label_cannot_promote_an_unaudited_unknown_author():
     row = {
         "event_id": "entry", "content": "How about tomorrow?", "evidence_class": "unknown",
         "l1_retrieval_scope": "none", "evidence_semantics": "historical_record",
@@ -555,7 +555,8 @@ def test_an_original_with_no_factual_authority_is_visible_only_as_history():
         payload=RetrievalPayload(l1_events=[row]),
         request=RetrievalQuery(query="delivery", read_event_id="entry", query_mode="episode_recall"),
     )
-    assert result.findings[0]["evidence_semantics"] == "historical_record"
+    assert not result.findings
+    assert result.insufficient_evidence
 
 
 def test_attachments_belong_to_one_released_original_not_reused_ids():
