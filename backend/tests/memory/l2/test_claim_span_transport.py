@@ -9,7 +9,7 @@ from magi.config.memory_models import PrivacyFilterSettings
 from magi.memory import model_egress
 from magi.memory.l2.llm_service import L2LLMService
 from magi.memory.l2.models import L2BatchEvent, L2EventWindow, L2Phase1Result
-from magi.memory.l2.phase1_models import ChatInstruction
+from magi.memory.l2.phase1_models import ChatInstruction, L2FactKind
 from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
 
 
@@ -36,6 +36,7 @@ async def _extract(
     claims: list[dict[str, object]],
     *,
     directive_ref: str | None = None,
+    action: str = "change",
     context_messages: list[dict[str, str]] | None = None,
 ) -> tuple[L2Phase1Result, list[str]]:
     responses = [{"entities": [], "fact_claims": claims}]
@@ -43,7 +44,7 @@ async def _extract(
         responses.append({"reviews": [{
             "claim_index": 0,
             "verdict": "supported",
-            "chat_action": "change",
+            "chat_action": action,
             "directive_ref": directive_ref,
         }]})
     replies = [json.dumps(row, ensure_ascii=False) for row in responses]
@@ -139,3 +140,26 @@ async def test_review_cannot_borrow_a_directive_even_when_the_name_matches(direc
     claim, = result.fact_claims
     assert claim.evidence_text == "以后改叫我小周。"
     assert claim.chat_instruction is None
+
+
+@pytest.mark.parametrize(("action", "ref", "cue", "standing"), [
+    ("set", "E1.S2", "stable", True),
+    ("set", "E1.S1", "stable", False),
+    ("change", "E1.S2", "one_off", False),
+    ("suggest", "E1.S2", "stable", False),
+    ("none", "", "stable", False),
+])
+async def test_only_reviewed_standing_choices_can_override_generic_preference_kind(action, ref, cue, standing):
+    text = "我不喜欢你刚才这句。聊到我爸时，请等我说完。"
+    window = L2EventWindow(events=[L2BatchEvent("current", text, source="chat")])
+    candidate = {
+        **_address("E1.S2"), "predicate": "PREFERRED_COMMUNICATION_STYLE", "object_ref": "请等我说完",
+        "fact_kind": "stable_preference", "temporal_cue": cue,
+    }
+    result, prompts = await _extract(window, [candidate], directive_ref=ref, action=action)
+    ground_phase1_fact_claims(result, window)
+    claim, = result.fact_claims
+    expected = L2FactKind.EXPLICIT_FACT if standing else L2FactKind.STABLE_PREFERENCE
+    assert claim.fact_kind is expected
+    reviewed, = json.loads(prompts[-1])["candidates"]
+    assert reviewed["object_ref"] == claim.object_ref == "聊到我爸时，请等我说完"

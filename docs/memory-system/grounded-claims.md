@@ -56,17 +56,19 @@ recall corrections and withdrawal controls keep their own routes.
   suggestion or unrelated fact cannot become a profile choice through this
   channel. The original event remains conversation-only. The ordinary L2
   correction and source-withdrawal rules apply to an admitted choice.
-- For a style choice in this isolated `user` window, the extracted literal
-  must first occur in the authored text. Feedback is one evidence unit,
-  including qualifications in later sentences. Only a complete authored
-  span is eligible. The host submits it to the existing semantic reviewer.
-  Introductory wording stays intact in every language. Triggers, exceptions,
-  prohibitions and conditions for resuming advice stay together. The reviewer
-  must reject mixed or incomplete values. An instruction that cannot fit in
-  the profile literal is withheld rather than clipped. A reviewed, supported
-  standing directive labeled `stable_preference` becomes an explicit style
-  fact before Claim persistence. This does not expand the general router's
-  accepted fact kinds or give unreviewed Claims directive authority.
+- Ordinary user chat and isolated `user` feedback use the same evidence
+  rule for standing choices. A reviewed, supported address or style
+  directive bound to the exact cited span is an explicit fact about the
+  user's choice even if extraction labeled it `stable_preference`.
+  Proposals, missing references and recent or one-off requests do not
+  receive that authority. The general router's fact kinds do not change.
+- For a directly stated style, the extracted value must first occur in
+  the authored text. The host submits the complete cited instruction for
+  review, preserving conditions, exceptions and negations. Ordinary chat
+  uses the referenced sentence. Isolated feedback is one evidence unit,
+  including qualifications in later sentences. The reviewer must reject
+  mixed or incomplete values. An instruction that cannot fit in the
+  profile literal is withheld rather than clipped.
 - No reply evaluation is a procedural skill recording. The post-turn
   observer must honor the same learning scope independently.
 

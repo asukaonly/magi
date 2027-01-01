@@ -463,3 +463,32 @@ def test_prompt_selects_exact_prose_but_keeps_frozen_full_text(quote):
     assert "My name is Nora Vale." in prompt
     assert "source characters" in prompt
     assert window.events[0].content == content
+
+
+async def test_standing_chat_address_is_confirmed_even_when_classified_as_a_preference(tmp_path):
+    from memory.journeys.test_chinese_memory_journey import wait_for_projection
+    from memory.l2.test_llm_service import _preferred_address_phase1_response
+
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue="stable"))
+    payload["fact_claims"][0].update(evidence_ref="E1.S2", object_ref="Eva", fact_kind="stable_preference")
+    review = {"claim_index": 0, "verdict": "supported", "chat_action": "set", "directive_ref": "E1.S2"}
+    adapter = _FakeAdapter(
+        json.dumps(payload), review_responses=[json.dumps({"reviews": [review]})],
+    )
+    memory = await documents._memory(tmp_path, adapter)
+    try:
+        await memory.ingest_event(projected_event(
+            event_type=EventTypes.USER_MESSAGE, source="chat", author_type="user",
+            content="I liked your last reply. Please always refer to me as Eva.",
+            user_id="local_user", session_id="review", event_id="evt", timestamp=1790000000.0,
+        ))
+        await wait_for_projection(memory, timeout=20, poll_interval=0.02)
+        assert len(adapter.review_calls) == 1
+        choices = await memory.l2.list_current_assertions(entity_id="user:local_user")
+        assert [(row["trait_name"], row["trait_value"], row["user_feedback"]) for row in choices] == [
+            ("communication.address.preferred", "Eva", "confirmed"),
+        ]
+        assert await memory.forget_source_event("evt")
+        assert not await memory.l2.list_current_assertions(entity_id="user:local_user")
+    finally:
+        await memory.shutdown()

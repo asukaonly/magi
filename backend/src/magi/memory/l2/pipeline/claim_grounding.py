@@ -60,21 +60,20 @@ def ground_phase1_fact_claims(
             rejected_count += 1
             continue
         event, _ = selected
-        if event.event_id in feedback_ids:
-            if not _reviewed_communication_choice(claim, event):
-                rejected_count += 1
-                continue
-            if claim.predicate.upper() == _STYLE:
-                # Only a reviewed, direct standing instruction can establish this
-                # explicit profile fact. Leave generic preference routing alone.
-                if claim.object_ref != _feedback_style_value(claim):
-                    rejected_count += 1
-                    continue
-                if claim.fact_kind is L2FactKind.STABLE_PREFERENCE:
-                    claim.fact_kind = L2FactKind.EXPLICIT_FACT
+        choice = _reviewed_communication_choice(claim, event)
+        if event.event_id in feedback_ids and (chat_learning_scope(event.metadata_json) != "user" or not choice):
+            rejected_count += 1
+            continue
         if _claim_rejection_reason(claim, event, context_frame):
             rejected_count += 1
             continue
+        if choice:
+            if claim.predicate.upper() == _STYLE and claim.object_ref != _style_instruction(claim):
+                rejected_count += 1
+                continue
+            # The reviewed directive establishes a fact about the user's choice.
+            if claim.fact_kind is L2FactKind.STABLE_PREFERENCE:
+                claim.fact_kind = L2FactKind.EXPLICIT_FACT
         claim.claim_id = f"claim:{claim_index}"
         grounded_claims.append(claim)
 
@@ -85,7 +84,7 @@ def ground_phase1_fact_claims(
     }
 
 
-def _feedback_style_value(claim: L2Phase1FactClaim) -> str | None:
+def _style_instruction(claim: L2Phase1FactClaim) -> str | None:
     """Keep conditions, exceptions and negations in the literal sent for review."""
     instruction = claim.evidence_text.rstrip("。.!！;；").rstrip()
     # Profile normalization must never cut off a condition at the storage limit.
@@ -95,11 +94,11 @@ def _feedback_style_value(claim: L2Phase1FactClaim) -> str | None:
 
 
 def _reviewed_communication_choice(claim: L2Phase1FactClaim, event: L2BatchEvent) -> bool:
-    """A user scope permits review, never a standing instruction by itself."""
+    """Require a standing instruction bound to this claim and this chat event."""
     instruction = claim.chat_instruction
     return bool(
         instruction and instruction.action in {"set", "change", "correct", "stop", "remember"}
-        and instruction.event_id == event.event_id and chat_learning_scope(event.metadata_json) == "user"
+        and instruction.event_id == event.event_id
         and claim.predicate.upper() in {
             _STYLE, "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
         }
@@ -165,13 +164,15 @@ def normalize_phase1_claim_contract(
         if (
             not rejection_reason and selected
             and typed_claim.predicate.upper() == _STYLE
-            and chat_learning_scope(selected[0].metadata_json) == "user"
+            and typed_claim.evidence_mode is L2ClaimEvidenceMode.DIRECT
+            and typed_claim.subject_type == "user"
+            and selected[0].source == "chat" and selected[0].author_type == "user"
         ):
             # Check the original extraction first. Never repair an invented
             # value or expand a candidate after the reviewer has approved it.
-            value = _feedback_style_value(typed_claim)
+            value = _style_instruction(typed_claim)
             if value is None:
-                rejection_reason = "feedback instruction cannot be retained whole"
+                rejection_reason = "style instruction cannot be retained whole"
             else:
                 candidate["object_ref"] = value
         if rejection_reason:
