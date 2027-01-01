@@ -352,3 +352,64 @@ async def test_schedule_confirms_persisted_state_before_privacy_projection(tmp_p
         assert await get("agent-task:proof") is not None
     finally:
         await service.stop()
+
+
+@pytest.mark.asyncio
+async def test_schedule_tool_rejects_missing_workspace_for_active_mutations_but_allows_cleanup(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
+    await service.start(paused=True)
+    monkeypatch.setattr(schedule_context, "require_scheduler_service", lambda: service)
+    handler = AsyncMock(return_value=ScheduledExecutionResult(success=True, message="ran"))
+    service.register_handler(ScheduledTargetType.USER_AGENT_TASK, handler)
+    tool = ScheduleTool()
+    missing_workspace = tmp_path / "missing-workspace"
+    spec = {
+        "trigger": {"trigger_type": "once", "config": {"run_at": 4_000_000_000}},
+        "target": {"prompt": "Remind me to drink water."},
+    }
+    try:
+        rejected = await invoke_tool(
+            tool, {"action": "add", "schedule": spec}, _context(missing_workspace)
+        )
+        assert not rejected.success
+        assert rejected.error_code == ToolErrorCode.PERMISSION_DENIED.value
+        assert not await service.repository.list_schedules()
+
+        workspace = tmp_path / "project-workspace"
+        workspace.mkdir()
+        owner = _context(workspace)
+        created = await invoke_tool(
+            tool, {"action": "add", "schedule_id": "water", "schedule": spec}, owner
+        )
+        assert created.success
+        schedule_id = created.data["schedule"]["schedule_id"]
+
+        workspace.rmdir()
+
+        run_rejected = await invoke_tool(tool, {"action": "run", "schedule_id": schedule_id}, owner)
+        assert not run_rejected.success
+        assert run_rejected.error_code == ToolErrorCode.PERMISSION_DENIED.value
+        handler.assert_not_awaited()
+
+        enabled_update = await invoke_tool(
+            tool, {"action": "update", "schedule_id": schedule_id, "patch": {"title": "Updated"}}, owner
+        )
+        assert not enabled_update.success
+        assert enabled_update.error_code == ToolErrorCode.PERMISSION_DENIED.value
+
+        listed = await invoke_tool(tool, {"action": "list"}, owner)
+        assert listed.success and [item["schedule_id"] for item in listed.data["schedules"]] == [schedule_id]
+
+        paused = await invoke_tool(
+            tool, {"action": "update", "schedule_id": schedule_id, "patch": {"enabled": False}}, owner
+        )
+        assert paused.success and paused.data["schedule"]["enabled"] is False
+
+        removed = await invoke_tool(tool, {"action": "remove", "schedule_id": schedule_id}, owner)
+        assert removed.success and removed.data["removed"] is True
+    finally:
+        await service.stop()

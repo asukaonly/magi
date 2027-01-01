@@ -95,6 +95,7 @@ def test_runtime_paths_create_private_known_directories(tmp_path: Path) -> None:
         paths.config_dir,
         paths.mcp_config_dir,
         paths.chat_resources_dir,
+        paths.chat_workspace_dir,
     ):
         assert directory.is_dir()
         assert _mode(directory) == 0o700

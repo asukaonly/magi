@@ -1,6 +1,7 @@
 """Runtime directory management for durable and operational local storage."""
 
 import logging
+import os
 from pathlib import Path
 from magi_plugin_sdk.runtime_paths import DEFAULT_CHAT_WORKSPACE_DIRNAME, get_magi_home
 from typing import Optional
@@ -52,6 +53,7 @@ class RuntimePaths:
             self.memory_portability_dir,
             self.cache_dir,
             self.workspaces_dir,
+            self.chat_workspace_dir,
             self.models_cache_dir,
             self.reranker_models_dir,
             self.embedding_models_dir,
@@ -156,6 +158,11 @@ class RuntimePaths:
     def workspaces_dir(self) -> Path:
         """Private workspace-scoped runtime buckets."""
         return self.base_dir / "workspaces"
+
+    @property
+    def chat_workspace_dir(self) -> Path:
+        """Managed default workspace directory for desktop chat sessions."""
+        return self.base_dir / DEFAULT_CHAT_WORKSPACE_DIRNAME
 
     @property
     def plugins_cache_dir(self) -> Path:
@@ -366,6 +373,27 @@ def get_default_chat_workspace_path() -> str:
     workspace_path = (get_magi_home() / DEFAULT_CHAT_WORKSPACE_DIRNAME).expanduser()
     workspace_path.mkdir(parents=True, exist_ok=True)
     return str(workspace_path.resolve())
+
+
+def _is_managed_default_chat_workspace(path_text: str) -> bool:
+    managed = (get_magi_home() / DEFAULT_CHAT_WORKSPACE_DIRNAME).expanduser()
+    candidate = Path(path_text).expanduser()
+    if os.path.abspath(os.fspath(candidate)) == os.path.abspath(os.fspath(managed)):
+        return True
+    try:
+        return candidate.resolve() == managed.resolve()
+    except OSError:
+        return False
+
+
+def ensure_default_chat_workspace_path(configured_path: str | None) -> str | None:
+    """Materialize the managed default chat workspace without creating custom paths."""
+    normalized = str(configured_path or "").strip()
+    if not normalized:
+        return None
+    if _is_managed_default_chat_workspace(normalized):
+        return get_default_chat_workspace_path()
+    return normalized
 
 
 # Global instance

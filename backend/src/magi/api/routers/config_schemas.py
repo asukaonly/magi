@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from magi_plugin_sdk.runtime_paths import get_magi_home
+from magi_plugin_sdk.runtime_paths import DEFAULT_CHAT_WORKSPACE_DIRNAME, get_magi_home
 from magi_plugin_sdk.endpoints import EndpointRef
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -275,7 +275,9 @@ class UserPreferencesModel(BaseModel):
     scenario: Optional[str] = Field(default=None)
     language: str = Field(default="zh")
     communication_language: CommunicationLanguage = Field(default="auto")
-    default_chat_workspace_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "chat-workspace"))
+    default_chat_workspace_path: Optional[str] = Field(
+        default_factory=lambda: str(get_magi_home() / DEFAULT_CHAT_WORKSPACE_DIRNAME)
+    )
     streaming_chat_enabled: bool = Field(default=False)
     conversation_rhythm_enabled: bool = Field(default=True)
     allow_media_grounding_for_conversation: bool = Field(default=DEFAULT_ALLOW_MEDIA_GROUNDING)

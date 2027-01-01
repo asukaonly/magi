@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from ..identity import CANONICAL_LOCAL_USER
-from ..scheduler.management import AgentTaskTarget, ScheduleActorContext
+from ..scheduler.management import AgentTaskTarget, ScheduleActorContext, is_valid_scheduled_workspace
 
 from ..scheduler.contracts import (
     ScheduleConflictError,
@@ -51,8 +50,7 @@ async def verify_scheduled_scope(task: BackgroundTask, *, read_schedule: Schedul
         ):
             raise PermissionError("The scheduled instruction has changed or expired")
     if spec.workspace_path:
-        root = Path(spec.workspace_path)
-        if not await asyncio.to_thread(lambda: root.is_dir() and str(root.resolve()) == str(root)):
+        if not await asyncio.to_thread(is_valid_scheduled_workspace, spec.workspace_path):
             raise PermissionError("The scheduled workspace has changed")
 
 

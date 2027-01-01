@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from magi.utils.runtime import RuntimePaths
+from magi.utils.runtime import RuntimePaths, ensure_default_chat_workspace_path
 
 
 def test_runtime_paths_uses_split_storage_layout(tmp_path: Path) -> None:
@@ -12,6 +12,8 @@ def test_runtime_paths_uses_split_storage_layout(tmp_path: Path) -> None:
     assert runtime_paths.runtime_dir == tmp_path / ".magi" / "runtime"
     assert runtime_paths.cache_dir == tmp_path / ".magi" / "cache"
     assert runtime_paths.workspaces_dir == tmp_path / ".magi" / "workspaces"
+    assert runtime_paths.chat_workspace_dir == tmp_path / ".magi" / "chat-workspace"
+    assert runtime_paths.chat_workspace_dir.is_dir()
     assert runtime_paths.memory_dir == tmp_path / ".magi" / "data" / "memory"
     assert runtime_paths.chat_dir == tmp_path / ".magi" / "data" / "chat"
     assert runtime_paths.resources_dir == tmp_path / ".magi" / "data" / "resources"
@@ -30,3 +32,23 @@ def test_runtime_paths_uses_split_storage_layout(tmp_path: Path) -> None:
     assert runtime_paths.workspace_bucket_dir("repo:demo") == (
         tmp_path / ".magi" / "workspaces" / "repo_demo"
     )
+
+
+def test_ensure_default_chat_workspace_path_materializes_only_managed_default(
+    tmp_path: Path, monkeypatch
+) -> None:
+    magi_home = tmp_path / ".magi"
+    monkeypatch.setenv("MAGI_HOME", str(magi_home))
+    managed_default = magi_home / "chat-workspace"
+    assert not managed_default.exists()
+
+    resolved = ensure_default_chat_workspace_path(str(managed_default))
+    assert resolved == str(managed_default.resolve())
+    assert managed_default.is_dir()
+
+    custom_missing = tmp_path / "custom-missing"
+    assert ensure_default_chat_workspace_path(str(custom_missing)) == str(custom_missing)
+    assert not custom_missing.exists()
+
+    assert ensure_default_chat_workspace_path(None) is None
+    assert ensure_default_chat_workspace_path("   ") is None

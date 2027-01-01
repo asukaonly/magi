@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -36,6 +38,18 @@ class ScheduleManagementError(ValueError):
 
 class SchedulePermissionError(PermissionError):
     """Raised when a request tries to mutate a non-user schedule."""
+
+
+def is_valid_scheduled_workspace(workspace_path: str) -> bool:
+    """Return whether a canonical scheduled workspace directory exists unchanged."""
+    normalized = str(workspace_path or "").strip()
+    if not normalized:
+        return False
+    root = Path(normalized)
+    try:
+        return root.is_dir() and str(root.resolve()) == str(root)
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,7 +286,12 @@ class ScheduleManagementService:
         schedule = await self._owned(schedule_id)
         return serialize_schedule(schedule, await self.repository.get_schedule_runtime_state(schedule))
 
+    async def _require_valid_workspace(self) -> None:
+        if not await asyncio.to_thread(is_valid_scheduled_workspace, self._actor.workspace_path):
+            raise SchedulePermissionError("A valid existing workspace directory is required")
+
     async def create_user_agent_task_schedule(self, raw: dict[str, Any]) -> dict[str, Any]:
+        await self._require_valid_workspace()
         actor = self._actor
         title = _string_value(raw.get("title"), "Scheduled agent task")[:120]
         trigger = _normalize_trigger(raw)
@@ -317,13 +336,16 @@ class ScheduleManagementService:
         if title:
             metadata["display_name"] = title[:120]
             target_payload["title"] = title[:120]
+        next_enabled = bool(patch.get("enabled")) if patch.get("enabled") is not None else existing.enabled
+        if next_enabled:
+            await self._require_valid_workspace()
         next_schedule = ScheduleDefinition(
             schedule_id=existing.schedule_id,
             target_type=existing.target_type,
             target_key=existing.target_key,
             trigger=trigger,
             target_payload=target_payload,
-            enabled=bool(patch.get("enabled")) if patch.get("enabled") is not None else existing.enabled,
+            enabled=next_enabled,
             metadata=metadata,
             job_id=existing.job_id,
         )
@@ -339,6 +361,7 @@ class ScheduleManagementService:
 
     async def run_user_schedule(self, schedule_id: str) -> dict[str, Any]:
         existing = await self._owned(schedule_id)
+        await self._require_valid_workspace()
         result = await self._scheduler.execute_schedule(
             schedule_id, manual=True, expected_revision=existing.revision,
         )

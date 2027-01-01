@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from magi.api.runtime_dependencies import require_chat_attachment_ingestion_service
 from ...i18n import t
+from ...utils.runtime import ensure_default_chat_workspace_path
 
 
 def require_session_id(session_id: str | None) -> str:
@@ -19,8 +20,7 @@ def get_default_chat_workspace_path() -> str | None:
     from .config import _build_system_config
 
     config = _build_system_config()
-    normalized_workspace_path = str(config.preferences.default_chat_workspace_path or "").strip()
-    return normalized_workspace_path or None
+    return ensure_default_chat_workspace_path(config.preferences.default_chat_workspace_path)
 
 
 def get_chat_attachment_ingestion_service():

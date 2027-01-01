@@ -80,10 +80,11 @@ def schedule_service(
 ) -> CapabilityServices:
     scheduler = active_scheduler()
     user, session = host.caller_user_id, host.caller_session_id
-    if not (scheduler and host.execution_preset == "chat" and host.workspace and user and session):
+    workspace_raw = str(host.workspace or "").strip()
+    if not (scheduler and host.execution_preset == "chat" and workspace_raw and user and session):
         return CapabilityServices()
     command = parse_command(parameters)
-    workspace = Path(host.workspace)
+    workspace = Path(workspace_raw).expanduser()
 
     async def manage() -> ToolResult:
         try:
