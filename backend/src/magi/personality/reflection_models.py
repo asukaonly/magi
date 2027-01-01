@@ -26,7 +26,7 @@ class ReflectionBatch(BaseModel):
 
 
 class ReflectionReview(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     supported: list[bool] = Field(max_length=3)
 
 

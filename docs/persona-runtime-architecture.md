@@ -872,8 +872,10 @@ and turn numbers. A missing or ambiguous user turn cannot be paired with a
 nearby reply. A later message is evidence of what the user actually said,
 without implying approval, causality or a general convention. The independent
 reviewer sees each thought's attributed excerpts with the same order and
-turn numbers, never the other messages in the window. It still
-has to judge paraphrases and unsupported inferences. Its verdict is fallible.
+turn numbers, never the other messages in the window. It returns one
+JSON boolean per thought, in order. Coerced values and mismatched counts
+cannot authorize publication. The reviewer must judge paraphrases and
+unsupported inferences. Its verdict is fallible.
 
 Turn-only feedback and its reply stay outside the reflection window. For
 explicit relationship or general feedback, the chat owner verifies the scope

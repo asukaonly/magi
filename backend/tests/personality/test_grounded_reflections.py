@@ -287,6 +287,15 @@ async def test_semantic_rejection_and_empty_batch_are_valid_noops(harness):
     assert (await h.service.page("u1", "p1")).items == []
 
 
+@pytest.mark.parametrize("verdicts", [["yes"], ["on"], [1], [True, False], []])
+async def test_untyped_or_misaligned_review_cannot_publish_a_thought(harness, verdicts):
+    h = harness
+    h.service._verify.return_value = json.dumps({"supported": verdicts})
+    with pytest.raises(ValueError):
+        await h.service.reflect("u1", "p1")
+    assert (await h.service.page("u1", "p1")).items == []
+
+
 async def test_sharing_requires_opt_in_and_is_at_most_once_per_day(harness):
     h = harness
     await h.service.reflect("u1", "p1")
