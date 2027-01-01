@@ -682,13 +682,16 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   reply. The agent cannot conclude that a save succeeded or failed from the
   absence of a receipt. A provisional address is not a durable choice;
 - a standalone “forget my …” or “忘记我的…” request identifies a personal topic.
-  The handler verifies the committed user message and withdraws the matching
-  original chat evidence by event ID, including earlier values in other
-  sessions and retained archives. The command's timestamp bounds the search.
-  If a matching original contains multiple facts, the handler asks for
-  clarification before withdrawing any evidence. The receipt gives the count
-  only after durable withdrawal completes. Chat history has its own deletion
-  operation.
+  Automatic withdrawal is limited to standalone assignments of one identifier
+  containing digits to that literal field. A correction without a possessor
+  requires a strictly earlier owned assignment. This is a source selection
+  grammar, not a claim that the assigned value is true. Ambiguous ownership,
+  free text, replies, missing provenance and mixed records stop the entire
+  operation. The owner can delete individual originals in Memory.
+  Check original identities across sessions, hot and archived, before the
+  command's committed timestamp. No model receives the deletion candidates.
+  Issue the count only after durable withdrawal completes. Chat history has
+  its own deletion operation.
 - an explicit owner command to search retained records or a structured
   selection carries an `InitialRead`. The same admission decision controls
   query-only source access. An empty search or a follow-on command alone

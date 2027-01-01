@@ -145,6 +145,7 @@ async def test_chat_receipt_cross_session_read_and_retraction(
 
     async def project():
         await ChatProjector(event_bus=Bus()).project_user_message(
+            standalone_text=True,
             message_id="message-a",
             user_id="owner",
             session_id="session-a",
@@ -366,3 +367,4 @@ async def test_delivery_replay_does_not_mark_scoped_input_as_a_save(field, value
     await projection.publish(ChatProjector(event_bus=bus))
     event = translate(bus.publish.await_args.args[0])
     assert not (event.metadata_json or {}).get("explicit_memory")
+    assert not (event.metadata_json or {}).get("standalone_owner_turn")

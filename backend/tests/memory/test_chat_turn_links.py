@@ -45,7 +45,7 @@ async def _turn(memory, turn_id, start, *, owner=_OWNER, content=("周五分享"
     )):
         message = f"{owner['session_id']}:{turn_id}:{role}"
         await project(**owner, message_id=message, turn_id=turn_id, created_at_ms=(start + offset) * 1000,
-                      content=content[offset])
+                      content=content[offset], **({"standalone_text": True} if role == "user" else {}))
         event = translate(bus.publish.await_args.args[0])
         if private_role == role:
             event = replace(event, metadata_json={"exclude_from_llm": True})

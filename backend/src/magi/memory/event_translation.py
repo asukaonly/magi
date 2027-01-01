@@ -27,9 +27,11 @@ def _from_user_message(event: Event) -> MemoryEvent:
         })
         if feedback:
             metadata.update(feedback)
-        elif message.explicit_memory:
-            metadata["explicit_memory"] = True
-            metadata["projection"] = {"retrieval_terms": ["明确记忆", "explicitly saved memory"]}
+        elif message.standalone_owner_turn and not message.interaction_kind:
+            metadata["standalone_owner_turn"] = True
+            if message.explicit_memory:
+                metadata["explicit_memory"] = True
+                metadata["projection"] = {"retrieval_terms": ["明确记忆", "explicitly saved memory"]}
     if message.interaction_kind:
         metadata["interaction_kind"] = message.interaction_kind
     return project_memory_event(

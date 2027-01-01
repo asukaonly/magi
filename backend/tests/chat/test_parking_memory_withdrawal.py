@@ -60,6 +60,7 @@ async def test_forget_parking_spot_retracts_both_originals_after_restart(
                 created_at_ms=now_ms + offset,
             )).message
             await projector.project_user_message(
+                standalone_text=True,
                 user_id=user,
                 session_id=session,
                 turn_id=turn,

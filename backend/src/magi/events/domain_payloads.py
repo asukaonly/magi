@@ -30,6 +30,7 @@ class UserMessageReceived:
     content: str
     context: TaskContext
     interaction_kind: Optional[str] = None
+    standalone_owner_turn: bool = False
     explicit_memory: bool = False
     metadata: Mapping[str, Any] = field(default_factory=dict)
 

@@ -45,6 +45,7 @@ async def _project(memory, index, private=False):
             user_id="owner", session_id="session", turn_id=f"chat-{index}",
             message_id=f"message-{index}-{i}", created_at_ms=(100 + index * 10 + i) * 1000,
             content=f"{'question' if i == 0 else 'reply'} {index}",
+            **({"standalone_text": True} if i == 0 else {}),
         )
         event = translate(bus.publish.await_args.args[0])
         if private and i == 1:

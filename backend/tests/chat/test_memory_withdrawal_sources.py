@@ -35,13 +35,13 @@ async def sources(tmp_path):
 
     projector = ChatProjector(event_bus=SimpleNamespace(publish=publish))
 
-    async def add(key, text, *, user="owner", timestamp=1700000000):
+    async def add(key, text, *, user="owner", timestamp=1700000000, standalone=True):
         await projector.project_user_message(
             message_id=key,
             session_id=f"session-{key}",
             turn_id=f"turn-{key}",
             user_id=user,
-            content=text,
+            content=text, standalone_text=standalone,
             created_at_ms=int(timestamp * 1000),
         )
         return await store.l1.find_event_id_by_idempotency(
@@ -59,11 +59,11 @@ async def sources(tmp_path):
 @pytest.mark.asyncio
 async def test_archived_original_and_live_correction_share_one_scoped_withdrawal(sources):
     store, add = sources
-    old = await add("a", "记住，我的停车位是 B27。")
+    old = await add("a", "记住，我的停车位是 B27。", timestamp=1600000000)
     new = await add("b", "停车位换成 D16 了。")
     others = [
         await add("c", "我的停车位是 F44。", user="other"),
-        await add("d", "我朋友的停车位是 E22。"),
+        await add("d", "我朋友的储物柜是 E22。"),
         await add("e", "停车位换成 A19 了。", timestamp=1800000000),
     ]
     await store._archive_l1_event(await store.l1.get_active_event(old), archived_at=time.time())
@@ -92,7 +92,7 @@ async def test_mixed_message_aborts_all_sources_before_deletion(sources):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("modifier", ["我之前的", "新的", "小林的"])
+@pytest.mark.parametrize("modifier", ["我之前的", "新的", "小林的", "我朋友的"])
 async def test_uncertain_possessor_preserves_all_originals(sources, modifier):
     store, add = sources
     previous = await add("a", modifier + "停车位是 A16。")
@@ -109,16 +109,17 @@ def test_question_values_do_not_authorize_withdrawal(value):
 
 
 @pytest.mark.asyncio
-async def test_unverified_durable_identity_prevents_deletion(sources, monkeypatch):
+@pytest.mark.parametrize("field", ["user_id", "turn_id", "idempotency_key"])
+async def test_unverified_durable_identity_prevents_deletion(sources, monkeypatch, field):
     store, add = sources
-    event_id = await add("a", "我的城市是上海。")
+    event_id = await add("a", "我的门牌号是A18。")
     identities = await store.l1.get_raw_event_source_identities([event_id])
-    identities[event_id]["user_id"] = "another-owner"
+    identities[event_id][field] = "different"
     monkeypatch.setattr(
         store.l1, "get_raw_event_source_identities", AsyncMock(return_value=identities)
     )
     with pytest.raises(RuntimeError, match="identity could not be verified"):
-        await withdraw_chat_memory(store, user_id="owner", topic="城市", before=1800000000)
+        await withdraw_chat_memory(store, user_id="owner", topic="门牌号", before=1800000000)
     assert await store.l1.get_active_event(event_id)
 
 
@@ -153,3 +154,53 @@ async def test_archive_selection_requires_every_page_once(monkeypatch, sources):
     reader.side_effect = [first, last.model_copy(update={"items": rows[:1]})]
     with pytest.raises(RuntimeError, match="inconsistent identity"):
         await _archived_chat_sources(store, user_id="owner", topic="停车位", before=2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("topic,content", [
+    ("城市", "我的城市是假的"),
+    ("城市", "我的城市是上海。"),
+    ("locker", "My locker is unknown."),
+    ("parking spot", "My parking spot is undecided."),
+    ("车位", "我的车位是随便"),
+    ("停车位", "停车位换成 H27 了。"),
+])
+async def test_neither_free_text_nor_an_orphaned_correction_can_authorize_deletion(sources, topic, content):
+    store, add = sources
+    source = await add("original", content)
+    result = await withdraw_chat_memory(store, user_id="owner", topic=topic, before=1800000000)
+    assert result.status == "ambiguous" and not result.event_ids
+    assert await store.l1.get_active_event(source)
+
+
+@pytest.mark.asyncio
+async def test_reply_matching_an_assignment_blocks_the_entire_withdrawal(sources):
+    store, add = sources
+    standalone = await add("mine", "My locker is A-19.")
+    reply = await add("reply", "My locker is B-20.", standalone=False)
+    result = await withdraw_chat_memory(store, user_id="owner", topic="locker", before=1800000000)
+    assert result.status == "ambiguous" and not result.event_ids
+    for source in (standalone, reply):
+        assert await store.l1.get_active_event(source)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("time_of_change", [1500000000, 1700000000])
+async def test_unbound_correction_requires_an_earlier_owner(sources, time_of_change):
+    store, add = sources
+    orphan = await add("old", "车位换成 E9。", timestamp=time_of_change)
+    current = await add("current", "我的车位是A4。")
+    result = await withdraw_chat_memory(store, user_id="owner", topic="车位", before=1800000000)
+    assert result.status == "ambiguous"
+    for source in (orphan, current):
+        assert await store.l1.get_active_event(source)
+
+
+@pytest.mark.asyncio
+async def test_english_identifier_with_an_explicit_owner_can_be_withdrawn(sources):
+    store, add = sources
+    old = await add("owner", "Please remember that my parking spot is B27.", timestamp=1600000000)
+    new = await add("update", "My parking spot is now D-16.")
+    result = await withdraw_chat_memory(store, user_id="owner", topic="parking spot", before=1800000000)
+    assert result.status == "withdrawn" and set(result.event_ids) == {old, new}
+    assert not await store.l1.get_active_events([old, new])

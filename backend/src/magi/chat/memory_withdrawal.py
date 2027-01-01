@@ -10,6 +10,8 @@ from typing import Any, Literal
 from magi.events.events import EventTypes
 from magi.events.explicit_memory import explicit_memory_request
 from magi.memory.archives.models import ArchivedL1Evidence
+from magi.memory.chat_turn_links import is_chat_original
+from magi.memory.use_context import current_use, native_chat, private_original
 from magi.memory.evidence.policy import FACT_CANDIDATE_SCOPES, is_user_fact_candidate
 from magi.memory.unified_store import UnifiedMemoryStore
 
@@ -30,45 +32,26 @@ def _personal_source(event: dict[str, Any], user_id: str) -> bool:
     )
 
 
-def _source_match(content: str, topic: str) -> Literal["match", "ambiguous", "unrelated"]:
-    """Authorize a whole source only for an unambiguous, single fact."""
-    command = explicit_memory_request(content)
-    text = (command.statement if command else content).strip().rstrip("。.!！").strip()
-    name = re.escape(topic)
-    subject = rf"(?:我的\s*{name}|my\s+{name}\b)"
-    correction = r"(?:改为|改成|换为|换成|变为|变成|changed\s+to\b|is\s+now\b)"
-    head = rf"(?:{subject}\s*(?:{correction}|是|为|在|is\b|was\b)|{name}\s*{correction})"
-    match = re.match(head, text, re.I)
-    if match:
-        value = text[match.end() :].strip()
-        # Restrict automatic deletion to one value. Extra details in the same
-        # message need a narrower user decision before deleting the original.
-        if re.search(r"[哪几誰谁啥吗么呢嘛]|是否|何处|多久|多少|如何", value) or re.fullmatch(
-            r"(?:what|which|where|who|when|why|how)", value, re.I
-        ):
-            return "ambiguous"
-        if re.fullmatch(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*(?:\s*了)?", value):
-            return "match"
-        if re.fullmatch(r"[\u4e00-\u9fff]{1,4}", value) and not re.search(
-            r"[和或并且也还我他她是有想要能不没]|如果|然后", value
-        ):
-            return "match"
-        return "ambiguous"
-    if re.search(subject, text, re.I):
-        return "ambiguous"
-    # A modifier such as "我之前的" or "新的" can still describe the user's
-    # own value. Only explicit possession by another person excludes a row.
-    other_person = (
-        r"(?:[他她](?:们)?|(?:我的?|我家)?(?:朋友|同事|邻居|爸爸|妈妈|哥哥|姐姐|弟弟|妹妹))"
-    )
-    other_subject = rf"(?:{other_person}的|(?:his|her|their)\s+){name}"
-    if re.fullmatch(
-        rf"{other_subject}\s*(?:{correction}|是|为|在|is\b|was\b)\s*[\w-]+", text, re.I
-    ):
+def _source_match(content: str, topic: str) -> Literal["owned", "update", "ambiguous", "unrelated"]:
+    """Require a literal field assignment to a single identifier containing a digit."""
+    if topic.casefold() not in content.casefold():
         return "unrelated"
-    # An unrecognized description mentioning this subject might carry another
-    # value. Refuse the whole selection instead of withdrawing only its easy rows.
-    return "ambiguous" if topic.casefold() in text.casefold() else "unrelated"
+    command = explicit_memory_request(content)
+    statement = command.statement if command else content.strip()
+    # The owner supplies the field, not an expression or a synonym. A bare
+    # update still needs an earlier, explicitly owned assignment.
+    match = re.fullmatch(
+        rf"(?P<owner>我的[ \t]*|my[ \t]+)?{re.escape(topic)}"
+        r"(?:(?P<change>[ \t]*(?:改为|改成|换为|换成|变为|变成)|[ \t]+changed[ \t]+to\b)"
+        r"|[ \t]*(?:是|为|在)|[ \t]+(?:is(?:[ \t]+now)?|was)\b)"
+        r"[ \t]*(?P<code>[A-Z0-9]+(?:[-_][A-Z0-9]+)*)(?:[ \t]*了)?[。.!！]?",
+        statement, re.IGNORECASE | re.ASCII,
+    )
+    if not match or not any(char.isdecimal() for char in match["code"]):
+        return "ambiguous"
+    if match["owner"]:
+        return "owned"
+    return "update" if match["change"] else "ambiguous"
 
 
 async def _archived_chat_sources(
@@ -134,7 +117,6 @@ async def withdraw_chat_memory(
         events = await l1.query_events(
             **filters,
             limit=expected + 1,
-            include_metadata_json=False,
             include_embedding_fields=False,
         )
         if len(events) != expected:
@@ -144,34 +126,53 @@ async def withdraw_chat_memory(
             await _archived_chat_sources(memory, user_id=user_id, topic=topic, before=before)
         )
 
-        selected: dict[str, tuple[str, str]] = {}
+        selected: dict[str, tuple[str, str, str]] = {}
+        first_owner = math.inf
+        first_update = math.inf
         for event in events:
             if not _personal_source(event, user_id):
                 continue
             decision = _source_match(event["content"], topic)
-            if decision == "ambiguous":
+            if decision == "unrelated":
+                continue
+            if (
+                decision == "ambiguous" or not native_chat(event) or not private_original(event, user_id)
+                or not is_chat_original(event, role="user") or not event.get("turn_id") or not event.get("session_id")
+                or (event.get("metadata_json") or {}).get("standalone_owner_turn") is not True
+                or not math.isfinite(event["timestamp"]) or event["timestamp"] >= before
+            ):
                 return WithdrawalResult("ambiguous")
-            if decision == "match":
-                identity = (event["session_id"], event["source_item_id"])
-                if selected.setdefault(event["event_id"], identity) != identity:
-                    raise RuntimeError("Conflicting identities for a selected chat event")
+            if decision == "owned":
+                first_owner = min(first_owner, event["timestamp"])
+            else:
+                first_update = min(first_update, event["timestamp"])
+            identity = (event["session_id"], event["turn_id"], event["source_item_id"])
+            if selected.setdefault(event["event_id"], identity) != identity:
+                raise RuntimeError("Conflicting identities for a selected chat event")
         if not selected:
             return WithdrawalResult("not_found")
+        if first_update <= first_owner:
+            return WithdrawalResult("ambiguous")
 
         event_ids = tuple(sorted(selected))
         identities = await l1.get_raw_event_source_identities(list(event_ids))
-        for event_id, (session_id, source_item_id) in selected.items():
+        for event_id, (session_id, turn_id, source_item_id) in selected.items():
             identity = identities.get(event_id)
             if identity is None or (
                 identity["user_id"],
                 identity["session_id"],
+                identity["turn_id"],
                 identity["source_item_id"],
+                identity["idempotency_key"],
                 identity["source"],
                 identity["event_type"],
-            ) != (user_id, session_id, source_item_id, "chat", EventTypes.USER_MESSAGE):
+            ) != (user_id, session_id, turn_id, source_item_id, source_item_id, "chat", EventTypes.USER_MESSAGE):
                 raise RuntimeError(
                     "Source identity could not be verified for a selected chat event"
                 )
+        use = current_use()
+        if use is not None:
+            await use.recheck()
         # The durable runner returns after completing barriers and all cleanup.
         # Its numeric return counts hot rows only, so it cannot confirm cold IDs.
         await memory.forget_known_source_events(event_ids, reason="user_withdraw_chat_memory")

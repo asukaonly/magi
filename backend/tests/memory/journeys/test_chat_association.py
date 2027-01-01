@@ -83,6 +83,7 @@ async def _turn(store, turn, text, *, owner="u", private=False, reply="不可靠
         await project(
             user_id=owner, session_id="old", turn_id=str(turn), message_id=f"m-{turn}-{offset}",
             created_at_ms=(10 * turn + offset) * 1000, content=content,
+            **({"standalone_text": True} if offset == 0 else {}),
         )
         row = translate(bus.publish.await_args.args[0])
         if private and not offset:

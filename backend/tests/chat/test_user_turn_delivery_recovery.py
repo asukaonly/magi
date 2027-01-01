@@ -1177,6 +1177,7 @@ async def test_late_memory_receipt_completes_delivery_without_republishing(
         )
         assert receipt is not None and not receipt.created
         await projector.project_user_message(
+            standalone_text=True,
             message_id=record.message_id, user_id=record.user_id, session_id=record.session_id,
             turn_id=record.turn_id, content=envelope.message, created_at_ms=record.created_at_ms,
         )
@@ -1240,6 +1241,7 @@ async def test_forgotten_terminal_delivery_acknowledges_skip_without_replaying_a
     read_service = _read_service(paths.chat_db_path)
     try:
         await projector.project_user_message(
+            standalone_text=True,
             message_id=record.message_id, user_id=record.user_id, session_id=record.session_id,
             turn_id=record.turn_id, content="I love jazz.", created_at_ms=record.created_at_ms,
         )

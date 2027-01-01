@@ -59,6 +59,7 @@ async def project(memory, key, text, at):
         return True
 
     await ChatProjector(event_bus=SimpleNamespace(publish=capture)).project_user_message(
+        standalone_text=True,
         message_id=key,
         user_id=USER,
         session_id="source-conversation",

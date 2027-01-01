@@ -72,7 +72,8 @@ async def _seed_chat(chat, memory, pid):
                 replaces_message_id=None, replaced_by_message_id=None, persona_id=pid, created_at_ms=index * 10 + i,
             ))
             await project(user_id=OWNER, session_id="old", turn_id=turn, message_id=message_id,
-                          created_at_ms=1000 * (index * 10 + i), content=text)
+                          created_at_ms=1000 * (index * 10 + i), content=text,
+                          **({"standalone_text": True} if role == "user" else {}))
             await memory.ingest_event(translate(bus.publish.await_args.args[0]))
 
 

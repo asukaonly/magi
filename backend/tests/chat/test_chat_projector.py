@@ -21,6 +21,7 @@ async def test_chat_projector_publishes_canonical_user_and_assistant_events() ->
     projector = ChatProjector(event_bus=bus)
 
     await projector.project_user_message(
+        standalone_text=False,
         message_id="msg-user-1",
         user_id="u1",
         session_id="s1",
@@ -75,6 +76,7 @@ async def test_chat_projector_skips_empty_content() -> None:
     projector = ChatProjector(event_bus=bus)
 
     await projector.project_user_message(
+        standalone_text=True,
         message_id="msg-empty",
         user_id="u1",
         session_id="s1",
@@ -107,7 +109,7 @@ async def test_chat_projection_preserves_committed_time_against_metadata_overrid
     await project(
         message_id="committed-message", user_id="user", session_id="session", turn_id="turn",
         content="Saved prose", created_at_ms=1234000,
-        **({"metadata": {"created_at": 9999999999, "timestamp": 9999999999}} if role == "user" else {}),
+        **({"standalone_text": True, "metadata": {"created_at": 9999999999, "timestamp": 9999999999}} if role == "user" else {}),
     )
     event = bus.publish.await_args.args[0]
     event.metadata.update(user_id="other", session_id="other", source_item_id="other", content="forged")
@@ -146,6 +148,7 @@ async def test_forget_command_projects_as_an_interaction_without_factual_authori
 
     bus = _FakeEventBus()
     await ChatProjector(event_bus=bus).project_user_message(
+        standalone_text=True,
         message_id="user-message", session_id="session", turn_id="turn", user_id="user",
         content="忘记我的停车位", created_at_ms=1000,
     )
@@ -160,6 +163,7 @@ async def test_committed_user_message_owns_identity_content_and_author():
 
     bus = _FakeEventBus()
     await ChatProjector(event_bus=bus).project_user_message(
+        standalone_text=True,
         user_id="user", session_id="session", turn_id="turn", message_id="message",
         content="Committed row", created_at_ms=1234000,
         metadata={
@@ -173,4 +177,4 @@ async def test_committed_user_message_owns_identity_content_and_author():
     assert (row.session_id, row.turn_id, row.user_id, row.task_id) == ("session", "turn", "user", None)
     assert row.source_item_id == row.idempotency_key == "message"
     assert (row.author_type, row.content_type, row.content) == ("user", "text", "Committed row")
-    assert row.cognition_eligible and not row.metadata_json
+    assert row.cognition_eligible and row.metadata_json == {"standalone_owner_turn": True}

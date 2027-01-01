@@ -99,7 +99,7 @@ class UserMessageProjectorPort(Protocol):
         content: str,
         created_at_ms: int,
         interaction_kind: str | None = None,
-        standalone_text: bool = True,
+        standalone_text: bool,
         metadata: dict[str, object] | None = None,
     ) -> bool: ...
 

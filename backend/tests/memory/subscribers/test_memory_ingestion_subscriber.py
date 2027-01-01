@@ -298,7 +298,7 @@ async def test_pre_clear_queued_chat_projection_is_dropped_and_new_projection_is
             "created_at_ms": 1000,
         }
         if projection_kind == "user":
-            await projector.project_user_message(**common)
+            await projector.project_user_message(standalone_text=True, **common)
         else:
             await projector.project_assistant_message(**common)
 

@@ -79,7 +79,7 @@ async def _project(store, memory):
             await project(
                 message_id=row.message_id, user_id=row.user_id, session_id=row.session_id, turn_id=row.turn_id,
                 content=row.content_text, created_at_ms=row.created_at_ms,
-                **({"metadata": extract_chat_projection_metadata(json.loads(row.payload_json or "{}"))}
+                **({"standalone_text": False, "metadata": extract_chat_projection_metadata(json.loads(row.payload_json or "{}"))}
                    if row.role == "user" else {}),
             )
             event = translate(bus.publish.await_args.args[0])

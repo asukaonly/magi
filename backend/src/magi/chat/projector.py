@@ -36,7 +36,7 @@ class ChatProjector:
         content: str,
         created_at_ms: int,
         interaction_kind: str | None = None,
-        standalone_text: bool = True,
+        standalone_text: bool,
         metadata: dict[str, object] | None = None,
     ) -> bool:
         normalized_content = str(content or "").strip()
@@ -50,6 +50,7 @@ class ChatProjector:
             interaction_kind = FORGET_MEMORY_INTERACTION_KIND
         payload = UserMessageReceived(
             message_id=message_id,
+            standalone_owner_turn=standalone_text and not interaction_kind,
             explicit_memory=bool(command and command.statement),
             content=normalized_content,
             context=TaskContext(

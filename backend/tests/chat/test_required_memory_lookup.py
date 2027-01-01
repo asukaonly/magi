@@ -527,6 +527,7 @@ async def test_registered_query_finds_a_real_record_in_another_session(
                 notes.append(("我的相机放在蓝色背包里。", 1796817610000))
         for index, (note, timestamp) in enumerate(notes):
             await ChatProjector(event_bus=Bus()).project_user_message(
+                standalone_text=True,
                 message_id=f"ferry-note-{index}", session_id="earlier", turn_id=f"turn-{index}",
                 user_id="owner", created_at_ms=timestamp, content=note,
             )

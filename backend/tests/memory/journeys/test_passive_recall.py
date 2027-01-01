@@ -533,6 +533,7 @@ async def test_review_and_action_share_the_released_owner_original(tmp_path, con
             messages.append(("old", qualification))
         for i, (session, content) in enumerate(messages):
             await projector.project_user_message(
+                standalone_text=True,
                 message_id=f"m{i}", user_id="local_user", session_id=session, turn_id=f"turn{i}",
                 content=content, created_at_ms=int((time.time() - 200 + i * 10) * 1000),
             )

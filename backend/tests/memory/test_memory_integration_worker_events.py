@@ -57,6 +57,7 @@ async def test_one_typed_chat_event_is_counted_once_and_raw_runtime_events_are_i
                 type=kind, data={"content": "raw", "user_id": "u", "session_id": "s"}, source="runtime",
             ))
         await projector.project_user_message(
+            standalone_text=True,
             message_id="m", user_id="u", session_id="s", turn_id="t", content="Canary",
             created_at_ms=1710000000123,
         )

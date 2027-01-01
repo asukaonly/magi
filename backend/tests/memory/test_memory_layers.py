@@ -1257,6 +1257,7 @@ class TestPublishedChatMemory(unittest.IsolatedAsyncioTestCase):
 
     async def _project_user(self, key: str) -> None:
         await self.projector.project_user_message(
+            standalone_text=True,
             message_id=key, session_id="s1", user_id="u1", turn_id=key,
             content="I have been really stressed about work lately.",
             created_at_ms=int(time.time() * 1000),
