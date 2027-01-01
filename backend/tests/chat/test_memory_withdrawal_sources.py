@@ -87,6 +87,7 @@ async def test_mixed_message_aborts_all_sources_before_deletion(sources):
     mixed = await add("b", "我的停车位是 D16，储物柜是 F44。")
     result = await withdraw_chat_memory(store, user_id="owner", topic="停车位", before=1800000000)
     assert result.status == "ambiguous" and not result.event_ids
+    assert {ref for ref, _ in result.review_sources} == {original, mixed}
     for event_id in (original, mixed):
         assert await store.l1.get_active_event(event_id)
 
@@ -170,6 +171,7 @@ async def test_neither_free_text_nor_an_orphaned_correction_can_authorize_deleti
     source = await add("original", content)
     result = await withdraw_chat_memory(store, user_id="owner", topic=topic, before=1800000000)
     assert result.status == "ambiguous" and not result.event_ids
+    assert result.review_sources == ((source, 1700000000),)
     assert await store.l1.get_active_event(source)
 
 

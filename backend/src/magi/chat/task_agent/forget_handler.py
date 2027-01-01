@@ -13,6 +13,7 @@ from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
 from magi.events.explicit_memory import explicit_forget_topic
 from magi.i18n import t
+from magi.memory.recall_citations import visible_citations
 from magi.memory.unified_store import UnifiedMemoryStore
 
 logger = get_logger(__name__)
@@ -47,6 +48,22 @@ class ForgetHandler:
                 topic=topic,
                 before=message.created_at_ms / 1000.0,
             )
+            if outcome.status == "ambiguous" and outcome.review_sources:
+                # Match the chat citation display budget. Selection above always checks the full set.
+                links = await visible_citations(
+                    self._memory,
+                    [
+                        {
+                            "kind": "event", "source_layer": "L1", "source": "chat",
+                            "statement": t("chat.forget.source"), "occurred_at": timestamp,
+                            "record_ref": {"kind": "event", "id": key}, "evidence_event_ids": [key],
+                        }
+                        for key, timestamp in outcome.review_sources[:6]
+                    ],
+                    user_id=message.user_id, is_local=True,
+                )
+                if links:
+                    result.message_payload["recalled_memories"] = links
         except Exception:
             logger.warning(
                 "Chat memory withdrawal could not be verified",

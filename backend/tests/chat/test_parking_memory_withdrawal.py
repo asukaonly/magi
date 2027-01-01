@@ -23,9 +23,10 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("manual", [False, True], ids=["withdraw", "review"])
 @pytest.mark.usefixtures("bound_chat_reader")
-async def test_forget_parking_spot_retracts_both_originals_after_restart(
-    tmp_path, ensure_db_schema
+async def test_forget_parking_spot_withdraws_both_or_links_the_sources_for_review(
+    tmp_path, ensure_db_schema, manual
 ):
     shared_db = str(tmp_path / "memory.db")
     chat_db = tmp_path / "chat.db"
@@ -85,6 +86,8 @@ async def test_forget_parking_spot_retracts_both_originals_after_restart(
             content="你后来换到了 D16，之前是 B27。",
             created_at_ms=now_ms - 800,
         )
+        if manual:
+            mixed = await add_turn("first", "mixed", "我的停车位是X82，储物柜是E44。", -400)
         command = "忘记我的停车位"
         await add_turn("third", "withdraw", command, 0)
         context = ChatRuntimeContext(
@@ -116,6 +119,19 @@ async def test_forget_parking_spot_retracts_both_originals_after_restart(
         request = await agent.build_execution_request(context, admission, capabilities)
         with language_context("zh-CN"):
             receipt = await agent.execute_request(context, request)
+            if manual:
+                from magi.memory.recall_citations import visible_citations
+
+                assert receipt.response_text == t("chat.forget.ambiguous")
+                links = receipt.message_payload["recalled_memories"]
+                assert [item["record_ref"]["id"] for item in links] == [mixed, correction, original]
+                assert all(item["evidence_event_ids"] == [item["record_ref"]["id"]] for item in links)
+                assert all(token not in json.dumps(links) for token in ("B27", "D16", "X82", "E44"))
+                assert await visible_citations(memory, links, user_id="another", is_local=True) == []
+                assert await visible_citations(memory, links, user_id=user, is_local=True) == links
+                assert await memory.forget_source_events([mixed], reason="user_request") == 1
+                assert await visible_citations(memory, links, user_id=user, is_local=True) == links[1:]
+                return
             assert receipt.response_text == t("chat.forget.withdrawn", count=2)
         await memory.shutdown()
         memory = await open_memory()

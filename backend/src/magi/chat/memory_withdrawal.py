@@ -20,6 +20,7 @@ from magi.memory.unified_store import UnifiedMemoryStore
 class WithdrawalResult:
     status: Literal["withdrawn", "not_found", "ambiguous"]
     event_ids: tuple[str, ...] = ()
+    review_sources: tuple[tuple[str, float], ...] = ()
 
 
 def _personal_source(event: dict[str, Any], user_id: str) -> bool:
@@ -122,11 +123,13 @@ async def withdraw_chat_memory(
         if len(events) != expected:
             raise RuntimeError("The chat evidence selection changed during withdrawal")
 
+        active = {row["event_id"]: row["timestamp"] for row in events}
         events.extend(
             await _archived_chat_sources(memory, user_id=user_id, topic=topic, before=before)
         )
 
         selected: dict[str, tuple[str, str, str]] = {}
+        review = False
         first_owner = math.inf
         first_update = math.inf
         for event in events:
@@ -136,13 +139,14 @@ async def withdraw_chat_memory(
             if decision == "unrelated":
                 continue
             if (
-                decision == "ambiguous" or not native_chat(event) or not private_original(event, user_id)
+                not native_chat(event) or not private_original(event, user_id)
                 or not is_chat_original(event, role="user") or not event.get("turn_id") or not event.get("session_id")
-                or (event.get("metadata_json") or {}).get("standalone_owner_turn") is not True
                 or not math.isfinite(event["timestamp"]) or event["timestamp"] >= before
             ):
                 return WithdrawalResult("ambiguous")
-            if decision == "owned":
+            if decision == "ambiguous" or (event.get("metadata_json") or {}).get("standalone_owner_turn") is not True:
+                review = True
+            elif decision == "owned":
                 first_owner = min(first_owner, event["timestamp"])
             else:
                 first_update = min(first_update, event["timestamp"])
@@ -151,8 +155,6 @@ async def withdraw_chat_memory(
                 raise RuntimeError("Conflicting identities for a selected chat event")
         if not selected:
             return WithdrawalResult("not_found")
-        if first_update <= first_owner:
-            return WithdrawalResult("ambiguous")
 
         event_ids = tuple(sorted(selected))
         identities = await l1.get_raw_event_source_identities(list(event_ids))
@@ -173,6 +175,11 @@ async def withdraw_chat_memory(
         use = current_use()
         if use is not None:
             await use.recheck()
+        if review or first_update <= first_owner:
+            # Individual record actions are available only for active originals.
+            refs = [(key, active[key]) for key in event_ids if key in active]
+            refs.sort(key=lambda ref: ref[1], reverse=True)
+            return WithdrawalResult("ambiguous", review_sources=tuple(refs))
         # The durable runner returns after completing barriers and all cleanup.
         # Its numeric return counts hot rows only, so it cannot confirm cold IDs.
         await memory.forget_known_source_events(event_ids, reason="user_withdraw_chat_memory")

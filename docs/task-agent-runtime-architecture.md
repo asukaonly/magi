@@ -687,7 +687,10 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   requires a strictly earlier owned assignment. This is a source selection
   grammar, not a claim that the assigned value is true. Ambiguous ownership,
   free text, replies, missing provenance and mixed records stop the entire
-  operation. The owner can delete individual originals in Memory.
+  operation. The owner can delete individual originals in Memory. An
+  ambiguous receipt may also link recent active candidates through the
+  standard local citation check. Links carry identities and dates only.
+  Each record still requires its own confirmation before deletion.
   Check original identities across sessions, hot and archived, before the
   command's committed timestamp. No model receives the deletion candidates.
   Issue the count only after durable withdrawal completes. Chat history has

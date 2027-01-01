@@ -18,6 +18,7 @@ from magi.agent.task_agents.common import (
     ExecutionMode,
     UserMessagePayload,
 )
+from magi.chat.memory_withdrawal import WithdrawalResult
 from magi.chat.projector import ChatProjector
 from magi.chat.user_turn_delivery.envelope import UserTurnRuntimeEnvelope
 from magi.chat.user_turn_delivery.projection import UserTurnProjection
@@ -286,9 +287,11 @@ def test_forget_only_admits_a_direct_single_topic(text, topic):
 ])
 async def test_forget_receipt_follows_the_completed_operation(monkeypatch, status, ids, expected):
     text = "忘记我的停车位"
-    service = AsyncMock(return_value=SimpleNamespace(status=status, event_ids=ids))
+    service = AsyncMock()
     if status == "failed":
         service.side_effect = RuntimeError("Withdrawal failed")
+    else:
+        service.return_value = WithdrawalResult(status, ids)
     monkeypatch.setattr("magi.chat.task_agent.forget_handler.withdraw_chat_memory", service)
     memory = object()
     request = make_request(text, mode=ExecutionMode.FORGET)
