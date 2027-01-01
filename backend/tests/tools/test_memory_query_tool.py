@@ -67,6 +67,7 @@ class TestMemoryQueryTool:
             "archive_cursor": "string",
             "read_event_id": "string",
             "read_offset": "integer",
+            "read_reply": "boolean",
         }
         assert "conversation_context" not in props
         assert props["summary_categories"]["items"] == {"type": "string"}
@@ -279,7 +280,6 @@ async def test_lookup_is_single_use_and_cannot_change_authority_or_selectors(mon
     from types import SimpleNamespace
 
     from magi_plugin_sdk.runtime import InvocationIdentity
-    from magi.core.recall_dialogue import ConversationTurn
     from magi.core.tool_context import ToolExecutionContext
     from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
@@ -295,7 +295,6 @@ async def test_lookup_is_single_use_and_cannot_change_authority_or_selectors(mon
             personal_retrieval=SimpleNamespace(retrieve=lookup),
         ),
         env_vars={"user_id": "other", "current_user_text": "current question"},
-        recall_dialogue=(ConversationTurn("user", "private anchor", 1.0),),
     )
     assert "private anchor" not in host.model_dump_json() and "private anchor" not in repr(host)
     observed = []
@@ -320,7 +319,6 @@ async def test_lookup_is_single_use_and_cannot_change_authority_or_selectors(mon
     request, = lookup.await_args.args
     assert request.user_id == "owner" and request.session_id is None
     assert request.exclude_user_text == "current question"
-    assert request.conversation_context == list(host.recall_dialogue)
     assert lookup.await_args.kwargs == {
         "context": host, "source_scope": {"account": "work"}, "retrieval_policy": "memory_only",
     }

@@ -8,12 +8,6 @@ from magi.events.literals import QUOTED
 from .query_temporal import ROLLING_UNIT_SECONDS, QueryTemporalJudgment
 
 _QUOTES = re.compile(rf"{QUOTED.pattern}|《[^》\n]*》")
-_NEGATED = re.compile(
-    r"\b(?:not|never|don['’]t|do not|without|excluding|except|ignore)\b[^,;.!?，；。！？]*?"
-    r"(?=\b(?:but|instead)\b|[,;.!?，；。！？]|$)"
-    r"|(?:不要|不用|不需要|无需|不必|并非|没(?:有)?(?:在)?问|别看|不包括|排除|不是|而非)[^,;.!?，；。！？]*?(?=而是|改为|[,;.!?，；。！？]|$)",
-    re.I,
-)
 _NUMBER_WORDS = {
     word: count
     for words in ("one two three four five six seven eight nine ten", "一 二 三 四 五 六 七 八 九 十")
@@ -37,11 +31,6 @@ def _spaces(match: re.Match[str]) -> str:
 def unquoted_text(text: str) -> str:
     """Keep corrections and cancellations visible when reading candidate evidence."""
     return _QUOTES.sub(_spaces, text)
-
-
-def visible_request(query: str) -> str:
-    """Mask literal spans and rejected clauses without moving the other characters."""
-    return _NEGATED.sub(_spaces, unquoted_text(query))
 
 
 def supported_browse_time(judgment: QueryTemporalJudgment | None) -> QueryTemporalJudgment | None:

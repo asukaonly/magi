@@ -16,9 +16,9 @@ def test_log_emits_when_trace_populated(caplog) -> None:
     payload = RetrievalPayload(
         trace={
             "resolved_query_mode": "episode_recall",
-            "mode_source": "indexical_override",
-            "indexical_resolved": True,
-            "indexical_cue": "当时",
+            "mode_source": "semantic",
+            "dialogue_target": "exchange",
+            "private_cue": "当时",
             "dropped_unresolved_entity_count": 3,
             "irrelevant_key": "should_not_appear",
         }
@@ -29,9 +29,9 @@ def test_log_emits_when_trace_populated(caplog) -> None:
     msgs = [r.getMessage() for r in caplog.records]
     assert any("retrieval trace:" in m for m in msgs), msgs
     line = next(m for m in msgs if "retrieval trace:" in m)
-    assert "mode_source='indexical_override'" in line
-    assert "indexical_cue='当时'" in line
-    assert "indexical_resolved=True" in line
+    assert "mode_source='semantic'" in line
+    assert "当时" not in line
+    assert "dialogue_target='exchange'" in line
     assert "dropped_unresolved_entity_count=3" in line
     assert "resolved_query_mode='episode_recall'" in line
     # Keys not in the allowlist must NOT leak.
@@ -45,7 +45,7 @@ def test_log_emits_when_trace_populated(caplog) -> None:
         (
             {
                 "resolved_query_mode": "",
-                "indexical_resolved": False,
+                "dialogue_target": None,
                 "l1_retrieval_scopes": [],
                 "dropped_unresolved_entity_count": 0,
             },
@@ -54,8 +54,8 @@ def test_log_emits_when_trace_populated(caplog) -> None:
         (
             {
                 "resolved_query_mode": "exact_fact",
-                "indexical_resolved": False,
-                "indexical_cue": "",
+                "dialogue_target": None,
+                "private_cue": "",
                 "l1_retrieval_scopes": [],
                 "dropped_unresolved_entity_count": 0,
             },

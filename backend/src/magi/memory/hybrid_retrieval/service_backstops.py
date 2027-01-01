@@ -7,7 +7,7 @@ from typing import Any, Optional, cast
 
 from ..archives.models import ArchivedL1Evidence
 from ..archives.progress import ArchiveCursorExpired, ArchiveScan, ArchiveScanTimeout, fingerprint
-from ..evidence.recall import is_conversation_only, requests_conversation
+from ..evidence.recall import is_conversation_only
 from ..privacy_filter import is_active_chat_llm_local, resolve_privacy_filter_settings
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ..recall_events import recall_event_filter
@@ -174,7 +174,7 @@ class HybridRetrievalBackstopMixin(HybridRetrievalPlanExecutionMixin):
 
         has_historical_range = start_time is not None or end_time is not None
         scopes = payload.trace.get("l1_retrieval_scopes") or USER_VISIBLE_L1_RETRIEVAL_SCOPES
-        conversations = request.include_conversation or requests_conversation(request.query)
+        conversations = request.include_conversation
         if conversations:
             scopes = USER_VISIBLE_L1_RETRIEVAL_SCOPES
         allowed = recall_event_filter(request, scopes)

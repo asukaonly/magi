@@ -752,13 +752,19 @@ async def test_owner_lookup_distinguishes_an_archive_read_from_your_own_reply(me
         explicit_lookup=True, chat_receipt=partial(original_participation, previous_chat),
     )
     request = RetrievalQuery(
-        query="我去北门修相机那次，你当时怎么回我的？", user_id="u", read_event_id=key, is_local_llm=True,
+        query="我去北门修相机那次，你当时怎么回我的？", user_id="u", read_event_id=key, read_reply=True, is_local_llm=True,
     )
 
-    async def read(holder, query=request):
+    async def read(holder, query=request, restrict=None):
         with bind_use(holder):
             async with model_lookup("u"):
                 payload = await service.query(query)
+                if restrict:
+                    from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope
+                    payload = await RetainedSourceScope(("test",), restrict).restrict_verified(
+                        payload, memory=memory, request=query,
+                    )
+                    payload.trace.clear()
                 records = project_historical_recall(payload=payload, request=query).findings
                 text, _ = pack_historical_recall(
                     {"findings": records, "status": "found"}, max_items=8, max_text_chars=1000, max_encoded_chars=8000,
@@ -771,14 +777,20 @@ async def test_owner_lookup_distinguishes_an_archive_read_from_your_own_reply(me
     assert reply["chat_relation"] == "same_turn_reply" and reply["statement"] == "不可靠的助手假设。"
     assert "verified reply to this message" in text and '"current_persona"' in text
     assert "不可靠的助手假设。" in text
+    scoped, _ = await read(use, restrict=lambda row: row["session_id"] == "old")
+    assert scoped[0]["conversation_context"] == [reply]
+    narrow, suppressed = await read(use, restrict=lambda row: row["author_type"] == "user")
+    assert narrow and not narrow[0].get("conversation_context")
+    assert reply["statement"] not in suppressed
     other = replace(use, persona_id="two")
     assert not (await read(other))[0]
     assert not (await read(replace(use, chat_receipt=None)))[0]
-    history = replace(request, query="找出之前的聊天记录")
+    history = replace(request, query="找出之前的聊天记录", read_reply=False)
     assert not (await read(replace(other, explicit_lookup=False), history))[0]
     items, text = await read(other, history)
     assert items and '"archive_only"' in text and '"current_persona"' not in text
-    assert not (await read(use, replace(request, query="你当时怎么回的？", read_event_id=None)))[0]
+    with pytest.raises(ValueError, match="specific original"):
+        replace(request, read_event_id=None)
     # A hidden message cannot come back as an archive-only fallback.
     await previous_chat.hide_message(session_id="old", message_id="m-1-1")
     for actor in (use, other):

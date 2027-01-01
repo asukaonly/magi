@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from .evidence.recall import requests_conversation
 from .fact_literals import literal_span, original_revision
 
 if TYPE_CHECKING:
@@ -61,9 +60,8 @@ def needs_fact_review(request: RetrievalQuery, trace: dict[str, Any]) -> bool:
     return (
         request.for_finding_projection and not request.read_event_id and not request.include_conversation
         and shape.get("operation", "search") == "search" and shape.get("desired_coverage") != "exhaustive"
-        and shape.get("freshness") != "current" and not trace.get("indexical_resolved")
-        and not trace.get("planned_for_day") and not requests_conversation(request.query)
-        and not (request.exclude_user_text and requests_conversation(request.exclude_user_text))
+        and shape.get("freshness") != "current"
+        and not trace.get("planned_for_day")
     )
 
 

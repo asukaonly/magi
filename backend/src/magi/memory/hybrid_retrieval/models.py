@@ -7,12 +7,11 @@ from typing import Any, Dict, List, Literal, Optional
 
 from magi_plugin_sdk.capabilities import RecallStatus
 
-from magi.core.recall_dialogue import ConversationTurn
 from magi.llm.model_context import ModelContextProfile
 
 from ..context_scope.models import ContextResolutionSignals
 from .mode_registry import LayerName, require_query_mode
-from .recall_shape import RecallShape
+from .recall_shape import DialogueTarget, RecallShape
 
 
 # ---------------------------------------------------------------------------
@@ -42,13 +41,11 @@ class RetrievalQuery:
     page_offset: int = 0
     read_event_id: str | None = None
     read_offset: int = 0
+    read_reply: bool = False
     # Original user message text for the current turn. Used by echo filtering
     # so the L1 event of the just-typed user message is suppressed even when
     # the LLM rephrases ``query``. Empty/None disables the extra filter.
     exclude_user_text: Optional[str] = None
-    # Recent chat history used to resolve indexical references ("that game",
-    # "the one we talked about"). None means no context available.
-    conversation_context: Optional[list[ConversationTurn]] = None
     # Explicit provider locality override for cloud LLM privacy egress filtering.
     # None resolves from the active chat LLM provider configuration.
     is_local_llm: Optional[bool] = None
@@ -62,6 +59,8 @@ class RetrievalQuery:
     fallback_deadline: float | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if type(self.read_reply) is not bool or (self.read_reply and not self.read_event_id):
+            raise ValueError("A reply read needs a specific original")
         if self.query_mode is not None:
             require_query_mode(self.query_mode)
 
@@ -87,8 +86,11 @@ class RetrievalPayload:
     structured_results: List[Dict[str, Any]] = field(default_factory=list)
     trace: Dict[str, Any] = field(default_factory=dict)
     resolved_mode: str | None = None
+    dialogue: DialogueTarget | None = None
 
     def __post_init__(self) -> None:
+        if self.dialogue:
+            self.trace["dialogue_target"] = self.dialogue
         if self.resolved_mode is not None:
             self.trace["resolved_query_mode"] = require_query_mode(self.resolved_mode)
 
@@ -317,6 +319,7 @@ class IntentDecision:
     reasoning: Optional[str] = None
     source: str = "llm"  # "llm" | "rule_fallback"
     recall_shape: RecallShape = field(default_factory=RecallShape)
+    dialogue: DialogueTarget | None = None
     planned_day: str | None = None  # ISO civil day derived by the host
     expanded_queries: List[str] = field(default_factory=list)
     # Diagnostic only. A failed refinement leaves the rule decision intact.

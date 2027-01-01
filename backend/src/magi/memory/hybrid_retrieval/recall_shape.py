@@ -3,9 +3,32 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal, cast
 
+DialogueTarget = Literal["exchange", "reply", "unanchored_reply"]
 RecallDomain = Literal["photo", "browser", "music", "mail", "calendar", "notes", "unknown"]
 RecallOperation = Literal["search", "existence", "count", "enumerate", "aggregate", "latest_observation"]
 RecallCoverage = Literal["sample", "exhaustive", "unknown"]
+
+
+def dialogue_target(shape: object, query: str) -> DialogueTarget | None:
+    """Bind the proposed speech request to visible wording, never to quoted instructions."""
+    from .explicit_intent import unquoted_text
+
+    dialogue = shape.get("dialogue") if isinstance(shape, dict) else None
+    if not isinstance(dialogue, dict):
+        return None
+    cue = dialogue.get("request")
+    if not isinstance(cue, str) or not cue.strip() or cue.strip().casefold() not in unquoted_text(query).casefold():
+        return None
+    if dialogue.get("target") == "exchange":
+        return "exchange"
+    if dialogue.get("target") != "reply":
+        return None
+    topic = dialogue.get("topic")
+    anchor = topic.strip().casefold() if isinstance(topic, str) else ""
+    if not anchor or anchor == query.strip().casefold() or anchor not in query.casefold():
+        return "unanchored_reply"
+    return "reply"
+
 
 @dataclass(frozen=True)
 class RecallShape:

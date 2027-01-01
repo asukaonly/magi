@@ -9,7 +9,6 @@ from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.events.literals import mask_quoted, quoted_literal
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, restricts_to_chat
-from magi.memory.evidence.recall import requests_prior_reply
 
 from .record_answer import render_record_answer
 
@@ -126,8 +125,6 @@ def _standalone(operand: str, *, nominal: bool) -> bool:
         parts.append(operand[start:boundary.start()].strip())
         start = boundary.end()
     parts.append(operand[start:].strip())
-    if len(parts) == 2 and requests_prior_reply(operand):
-        return bool(_INTERROGATIVE.fullmatch(parts[-1]))
     return all(_INTERROGATIVE.fullmatch(part) for part in parts)
 
 

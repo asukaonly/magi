@@ -46,9 +46,9 @@ def memory_service(
             page_offset=payload.get("page_offset", 0),
             archive_cursor=payload.get("archive_cursor"),
             read_event_id=payload.get("read_event_id"),
+            read_reply=payload.get("read_reply", False),
             read_offset=payload.get("read_offset", 0),
             exclude_user_text=current,
-            conversation_context=list(host.recall_dialogue) or None,
         )
         return await personal.retrieve(
             request, source_scope=payload.get("source_scope", {}),

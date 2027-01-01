@@ -282,7 +282,7 @@ async def _still_authorized(
             return False
         if quotes and not await quotes.accepts(rows):
             return False
-        if _sources(select_evidence(rows, "", include_conversation=False), egress) != expected:
+        if _sources(select_evidence(rows, include_conversation=False), egress) != expected:
             return False
         allowed, current_generation = await _authorization(memory, rows)
         return (generation == current_generation and not memory.memory_clear_in_progress()
@@ -359,7 +359,7 @@ async def related_user_quotes(
             (row for row in candidates if math.isfinite(row["cosine"]) and eligible(row)),
             key=lambda row: row["cosine"], reverse=True,
         )
-        ranked = select_evidence(ranked, "", include_conversation=False)
+        ranked = select_evidence(ranked, include_conversation=False)
         if not ranked or ranked[0]["cosine"] < _MIN_COSINE:
             if use and use.allows_external:
                 return await _match_record(memory, use, query, candidates, egress)
@@ -378,7 +378,7 @@ async def related_user_quotes(
             return None
         related = [row for row in pair
                    if row.get("session_id") == anchor["session_id"] and eligible(row)]
-        group = [anchor, *select_evidence(related, "", include_conversation=False)[:1]]
+        group = [anchor, *select_evidence(related, include_conversation=False)[:1]]
         identities = {_identity(row["content"]) for row in group}
         if any(anchor["cosine"] - row["cosine"] < _MIN_LEAD
                and _identity(row["content"]) not in identities for row in ranked[1:]):

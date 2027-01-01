@@ -69,7 +69,9 @@ class RetainedSourceScope:
         """Release only originals in scope and derivatives with fully covered lineage."""
         events = [event for event in payload.l1_events if self.allows(event)]
         allowed = verified if verified is not None else {str(event["event_id"]) for event in events if event.get("event_id")}
-        result = RetrievalPayload(l1_events=events, resolved_mode=payload.resolved_mode, trace=dict(payload.trace))
+        result = RetrievalPayload(
+            l1_events=events, resolved_mode=payload.resolved_mode, dialogue=payload.dialogue, trace=dict(payload.trace),
+        )
         for name in ("l2_assertions", "l2_relationships", "l2_episodes", "l2_experiences", "l3_reflections", "l4_procedures"):
             accepted = []
             for item in getattr(payload, name):
@@ -77,6 +79,15 @@ class RetainedSourceScope:
                 if lineage and set(lineage) <= allowed:
                     accepted.append(item)
             setattr(result, name, accepted)
+        if payload.dialogue == "reply":
+            anchors = {row["event_id"] for row in events}
+            result.l1_evidence_bundles = [
+                bundle for bundle in payload.l1_evidence_bundles
+                if bundle.get("hit_event_ids") and anchors.issuperset(bundle["hit_event_ids"])
+                and not bundle.get("events") and len(bundle.get("answer_events", [])) == 1
+                and bundle["answer_events"][0].get("chat_relation") == "same_turn_reply"
+                and self.allows(bundle["answer_events"][0])
+            ]
         if len(events) != len(payload.l1_events):
             # A changed connection or a further restriction invalidates earlier judgments.
             for name in ("fact_verification", "grounding_filter"):

@@ -47,6 +47,14 @@ def project_historical_recall(
     Callers resolve untrusted query fields at intake. Projection reads the
     original controls, including exact reads and conversation constraints.
     """
+    if payload.dialogue == "unanchored_reply":
+        return HistoricalRecallPayload(
+            status="ambiguous", query_mode=payload.mode_for(request),
+            summary="No search was run. Ask which conversation, topic or date identifies the reply.",
+            insufficient_evidence=True,
+            coverage={"kind": "partial", "reason": "missing_conversation_anchor", "can_claim_total": False},
+            answering_hints={"must_not_claim_absence": True, "prefer_direct_findings": False},
+        )
     if payload.trace.get(PERSON_CHECK_INCOMPLETE):
         return HistoricalRecallPayload(
             status="incomplete", query_mode=payload.mode_for(request),
@@ -87,7 +95,7 @@ def project_historical_recall(
         canonical_names=canonical_names or {},
     )
 
-    assessment = None if parts.structured_results else assess_recall(
+    assessment = None if payload.dialogue or parts.structured_results else assess_recall(
         request, payload.trace, parts.findings, events=payload.l1_events, order=True,
     )
     rejection = assessment.limit if assessment else None
@@ -133,6 +141,8 @@ def project_historical_recall(
         coverage.update(kind="partial", can_claim_total=False, total_count=None, reason="local_retrieval_timeout")
         summary = "Local memory search timed out. Retry the search before inferring absence."
     hints = _answering_hints(coverage)
+    if dialogue := payload.dialogue:
+        hints["dialogue_target"] = dialogue
     if any(item.get("evidence_semantics") == "stated_plan" for item in parts.findings):
         hints["stated_plan_scope"] = (
             "Report only the plans the user mentioned. Do not infer that they are still current, "

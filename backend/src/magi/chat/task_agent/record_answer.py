@@ -8,7 +8,6 @@ from typing import Any
 
 from magi.agent.execution.initial_read import ReadAnswer
 from magi.i18n import t
-from magi.memory.evidence.recall import requests_prior_reply
 from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
 
 _PROTOCOL_TEXT = re.compile(
@@ -97,7 +96,8 @@ def render_record_answer(query: str, recall: dict[str, Any]) -> ReadAnswer:
         and recall.get("insufficient_evidence") is False
         and not limit
     )
-    if requests_prior_reply(query):
+    hints = recall.get("answering_hints")
+    if isinstance(hints, dict) and hints.get("dialogue_target") == "reply":
         # A matching user message alone never answers "what did you say?".
         reply = verified_reply_original(findings) if enough and guidance is None else None
         if reply is None:

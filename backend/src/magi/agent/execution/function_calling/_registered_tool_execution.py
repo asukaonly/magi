@@ -167,7 +167,6 @@ class _RegisteredToolExecutor:
             bind_plan_target=request.bind_plan_target,
             before_dispatch=self._host.dispatch_check,
             allow_memory_lookup=request.allow_memory_lookup,
-            recall_dialogue=request.recall_dialogue,
             permissions=permissions,
             cancellation=request.token,
             capabilities=build_tool_capabilities(),

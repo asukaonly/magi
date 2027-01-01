@@ -15,6 +15,7 @@ from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from magi_plugin_sdk.deadline import Deadline
 from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, PERSON_CHECK_INCOMPLETE
+from ...memory.fact_delivery import verified_reply_original
 from ...memory.fact_guidance import FactLimit, assess_recall
 from ...memory.source_read_governance import EvidenceRead
 from ...memory.retrieval_budget import retained_read_deadline
@@ -245,6 +246,10 @@ class PersonalRetrievalService:
                 payload.trace["timing_ms"] = dict(durations)
         if use:
             await use.recheck()
+        if payload.dialogue or request.read_reply:
+            local_request = replace(local_request, include_conversation=True)
+            native_only = True
+            retrieval_policy = "memory_only"
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
         scope = explicit if records or native_only else SourceScope(
             domain=explicit.domain or (shape.domain_hint if shape.domain_hint != "unknown" else ""),
@@ -275,7 +280,7 @@ class PersonalRetrievalService:
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
         ))
-        if payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
+        if payload.dialogue == "unanchored_reply" or payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
             return {"recall": recall, "debug": {"retrieval_trace": payload.trace}}
         annotate_local_findings(recall, payload)
         fields = list(shape.required_fields)
@@ -487,6 +492,8 @@ class PersonalRetrievalService:
             verified = enough = False
         unresolved = recall["status"] in {"conflicted", "ambiguous"}
         if unresolved or (latest_observation and not latest_resolved):
+            enough = False
+        if payload.dialogue == "reply" and verified_reply_original(page) is None:
             enough = False
         if eligible is not None and not needs_source and page and page[0].get("memory_ref") not in eligible:
             enough = False

@@ -6,11 +6,8 @@ from magi.events.events import EventTypes
 from magi.memory.evidence.recall import (
     is_conversation_only,
     is_echo_finding,
-    requests_conversation,
-    requests_prior_reply,
     select_evidence,
 )
-from magi.core.recall_dialogue import ConversationTurn
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalQuery
 from magi.memory.retrieval_projection import project_historical_recall
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
@@ -31,20 +28,19 @@ async def test_fact_recall_and_question_history_have_distinct_authority(historic
     async def search(query, **extra):
         request = RetrievalQuery(query=query, query_mode=mode, user_id="u1", **extra)
         result = await service.query(request)
-        if extra or requests_conversation(query):
+        if extra:
             projected = project_historical_recall(payload=result, request=request)
             assert any(row["statement"] == question for row in projected.findings)
         return [event["event_id"] for event in result.l1_events if event["event_id"].startswith("island-")]
 
     assert await search("南栖岛 冬季 坐船") == ["island-0"]
-    assert "island-1" in await search("我之前怎么问南栖岛冬季轮渡的？")
+    assert "island-1" in await search("我之前怎么问南栖岛冬季轮渡的？", include_conversation=True)
     assert "island-2" in await search("南栖岛", include_conversation=True)
     request = RetrievalQuery(
         query="我上次在南栖岛从哪里坐船？", user_id="u1", query_mode=mode,
-        conversation_context=[ConversationTurn(role="user", content=question, timestamp=1700003000.0)],
     )
     result = await service.query(request)
-    assert "indexical_resolved" not in result.trace
+    assert "dialogue_target" not in result.trace
     assert [item["event_id"] for item in result.l1_events if item["event_id"].startswith("island-")] == ["island-0"]
 
 
@@ -54,18 +50,9 @@ def test_read_old_self_report_rechecks_chat_but_preserves_authored_documents():
     assert not is_conversation_only({**prior, "source": "history_import", "event_type": "history_import.document",
                                      "content": "How did I learn pottery?"})
     mixed = {**prior, "content": "我上周搬去了南京，还记得是哪天吗？"}
-    facts = select_evidence([mixed], "搬家", include_conversation=False)
+    facts = select_evidence([mixed], include_conversation=False)
     assert facts[0]["content"] == "我上周搬去了南京"
     assert mixed["content"].endswith("吗？")
-    assert not requests_conversation("不要看我之前怎么问的，查日记")
-    assert not requests_conversation("翻译“我以前怎么问的？”")
-    assert requests_conversation("What did I ask about the ferry?")
-
-
-def test_dialogue_request_can_follow_a_long_context():
-    context = "我把之前的记录发给你。" * 120
-    assert requests_conversation(context + "我上次问过什么？")
-    assert requests_prior_reply(context + "你当时是怎么回答我的？", personal_anchor=True)
 
 
 @pytest.mark.parametrize("text", [
@@ -78,8 +65,11 @@ def test_dialogue_request_can_follow_a_long_context():
 ])
 def test_literal_questions_do_not_request_access_to_dialogue(text):
     query = "帮我翻译" + text
-    assert not requests_conversation(query)
-    assert not requests_prior_reply(query, personal_anchor=True)
+    from magi.memory.hybrid_retrieval.recall_shape import dialogue_target
+
+    for target in ("exchange", "reply"):
+        cue = text[1:-1].strip()
+        assert dialogue_target({"dialogue": {"target": target, "request": cue}}, query) is None
 
 
 async def test_retrieval_timing_is_scoped_and_never_includes_terms(historical_memory):

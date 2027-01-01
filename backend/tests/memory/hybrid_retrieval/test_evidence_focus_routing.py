@@ -66,7 +66,7 @@ def test_llm_evidence_focus_directly_sets_allowed_evidence_classes():
     ],
 )
 def test_evidence_focus_response_boundary_preserves_valid_focus(response, expected):
-    parsed = LLMIntentDecider(provider_bridge=None)._parse_response(response)
+    parsed = LLMIntentDecider(provider_bridge=None)._parse_response(response, query="q")
     assert parsed is not None
     assert parsed.content_query == "q"
     assert parsed.evidence_focus == expected

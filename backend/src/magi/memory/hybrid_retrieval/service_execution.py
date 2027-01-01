@@ -38,7 +38,7 @@ def _can_omit_redundant_expansion(
         len(payload.l1_events) == 1 and count_payload_results(payload) == 1
         and not payload.l0_workbench and not payload.structured_results
         and config.fallback_trigger_threshold <= 1 and not config.confidence_fallback_enabled
-        and not payload.trace.get("indexical_resolved")
+        and not payload.dialogue
         and not decision.planned_day
         and shape.operation == "search" and shape.desired_coverage != "exhaustive"
         and shape.time_basis == "recorded" and shape.freshness == "retained"
@@ -121,7 +121,7 @@ class HybridRetrievalExecutionMixin(
                 is_single_fact(payload) or needs_question_expansion(request, decision, payload)
             )
         )
-        if not check_evidence:
+        if not check_evidence and not decision.dialogue:
             await measure("expansion", self._maybe_run_query_expansion(host, decision, request, payload, l1=l1))
         await measure("backstops", self._run_retrieval_backstops(
             decision,
@@ -271,6 +271,8 @@ class HybridRetrievalExecutionMixin(
         request: RetrievalQuery,
         primary_plans: list[Any],
     ) -> None:
+        if decision.dialogue:
+            return
         await self._run_backstops(
             request,
             decision,

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .entity_display import catalog_name_for, parse_entity_id, resolve_entity_label
-from .evidence.recall import event_role, is_echo_finding, requests_conversation
+from .evidence.recall import event_role, is_echo_finding
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.result_fusion import preserve_l1_rerank_window
@@ -56,8 +56,8 @@ class _ProjectedFindings:
         return self.relationship_dropped + self.assertion_dropped
 
 
-def _chat_requested(request: RetrievalQuery) -> bool:
-    return request.include_conversation or requests_conversation(request.query)
+def _chat_requested(request: RetrievalQuery, payload: RetrievalPayload) -> bool:
+    return request.include_conversation or payload.dialogue is not None
 
 
 def build_findings(
@@ -117,7 +117,7 @@ def _attach_conversation_evidence(
                       for row in bundle.get("answer_events", []) if row.get("event_id")}
             rows = sorted(unique.values(), key=lambda row: float(row.get("timestamp") or 0))
         context = _drop_echo_findings(_project_events(
-            rows, mode=mode, include_conversation=_chat_requested(request),
+            rows, mode=mode, include_conversation=_chat_requested(request, payload),
         ), request=request)
         if context:
             finding["conversation_context"] = context
@@ -137,7 +137,7 @@ def _project_payload_findings(
     candidates = _project_events(
         payload.l1_events,
         mode=mode,
-        include_conversation=_chat_requested(request),
+        include_conversation=_chat_requested(request, payload),
         dropped_sink=projection_dropped,
     )
     rel_findings, rel_dropped = _project_relationships(

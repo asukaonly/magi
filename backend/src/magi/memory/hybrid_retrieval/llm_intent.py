@@ -16,7 +16,7 @@ from magi.llm.output_limit import OutputLimitReached
 from .assertion_query import assertion_query_catalog
 from .evidence_routing import classes_from_focus
 from .mode_registry import VALID_MODES
-from .recall_shape import RecallShape, parse_recall_shape
+from .recall_shape import DialogueTarget, RecallShape, dialogue_target, parse_recall_shape
 from .query_temporal import QueryTemporalJudgment
 from .l2_intent import _parse_semantic_frame, enrich_l2_conditions
 from .model_egress import prepare_model_prompt
@@ -39,6 +39,7 @@ Return one JSON object describing the requested memory lookup. It never chooses 
 query_mode: event_stream (records), exact_fact (specific answer), current_state (present state), episode_recall (past event), experience_recall (experience), temporal_compare (compare periods), summary (synthesis), strategy (reusable guidance), activity_summary (activity over time), cross_session (across chats), or null.
 recall_shape: domain_hint=photo|browser|music|mail|calendar|notes|unknown and operation=search|existence|count|enumerate|aggregate|latest_observation. Use latest_observation for one most recent recorded event or value, including the last reading. Use retained exact_fact without an implicit time window. Use enumerate for lists, count for counts and aggregate for calculations. Comparisons, titles and the newest of several requested items do not ask for a single latest value. Mark freshness=current only for live changes or present mailbox labels/thread state; historical content is retained. A requested mail provider implies mail. provider_hint/account_hint only when explicit. search_query is a short literal phrase in the user's language, without vendor operators. required_fields: content, labels (unread), thread (replies), attachments (metadata), attachment_content (read attachment). Quoting a source/operation does not request it. Coverage is a request, never proof.
 Inside recall_shape always give time_basis=recorded|planned_for. Use planned_for with exact_fact when the requested date is WHEN the user's own stated plans were meant to happen, even if they mentioned them earlier. A plan mentioned in conversation alone has domain_hint=unknown. Use recorded for when something was said or happened, source-only/calendar lookups, suggestions, or uncertain scope. Keep the requested date in query_temporal.
+Optional recall_shape.dialogue: {"target":"exchange|reply","request":"verbatim words asking for the transcript","topic":"verbatim identifying detail"}. Only for retrieving what the user asked or said to this assistant (exchange), or what this assistant replied to the user (reply). Copy request from outside quotes. Omit topic for a generic reference to an unspecified previous message. Omit dialogue for ordinary facts, activities or plans even if learned in chat, translations, hypothetical or rejected requests, and correspondence with others.
 
 content_query: concise same-language retrieval phrase. Keep names, quoted titles and both comparison candidates. expanded_queries: 0–2 faithful variants. relation_intent: English first-hop relation phrase, e.g. "works with", or null. hop2_target_type: person|place|media|software|topic ONLY when an intermediate identity must be resolved, including exact facts ("my colleague's boss"). evidence_focus for self: declared for stated facts/preferences, observed for recorded behavior, both for mixed; otherwise null.
 
@@ -72,6 +73,7 @@ class LLMRefinement:
 
     query_mode: str | None = None
     recall_shape: RecallShape = field(default_factory=RecallShape)
+    dialogue: DialogueTarget | None = None
     query_temporal: QueryTemporalJudgment | None = None
     content_query: str = ""
     expanded_queries: list[str] = field(default_factory=list)
@@ -179,7 +181,7 @@ class LLMIntentDecider:
                     "prompt_cache_scope": "magi-retrieval-intent-v1",
                 },
             )
-            result = self._parse_response(raw) or IntentFallback("invalid_output")
+            result = self._parse_response(raw, query=inp.query) or IntentFallback("invalid_output")
         except OutputLimitReached:
             result = IntentFallback("output_limit")
         except Exception as exc:
@@ -194,13 +196,14 @@ class LLMIntentDecider:
         return result
 
     @staticmethod
-    def _parse_response(raw: str) -> LLMRefinement | None:
+    def _parse_response(raw: str, *, query: str) -> LLMRefinement | None:
         data = _response_dict(raw)
         if not data:
             return None
         content_query = _parse_optional_string(data.get("content_query")) or ""
         refinement = LLMRefinement(
             query_mode=_parse_valid_string(data.get("query_mode"), VALID_MODES),
+            dialogue=dialogue_target(data.get("recall_shape"), query),
             recall_shape=parse_recall_shape(data.get("recall_shape")),
             query_temporal=QueryTemporalJudgment.from_dict(data.get("query_temporal")),
             content_query=content_query,
@@ -230,7 +233,9 @@ class LLMIntentDecider:
                 enrich_l2_conditions(conditions)
                 _apply_l2_evidence_refinement(conditions, refinement)
 
-        rule_decision.recall_shape = refinement.recall_shape
+        rule_decision.dialogue = refinement.dialogue
+        # A transcript cannot be a provider operation or an assertion.
+        rule_decision.recall_shape = RecallShape() if refinement.dialogue else refinement.recall_shape
         rule_decision.expanded_queries = list(refinement.expanded_queries)
         rule_decision.source = "llm"
         return rule_decision

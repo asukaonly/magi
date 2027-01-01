@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import logging
 from contextlib import nullcontext
-from dataclasses import dataclass, replace as dc_replace
-from typing import Any, Awaitable, Callable, Dict, Optional
+from dataclasses import replace as dc_replace
+from typing import Any, Awaitable, Callable, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
@@ -25,12 +25,10 @@ from .l3_handler import L3Handler
 from .l4_handler import L4Handler
 from .grounding import mentions_fact_subject, named_fact_subject, subject_event_ids
 from .evidence.session_bundles import EvidenceBundleMixin
-from .indexical_resolver import IndexicalResolution, resolve as resolve_indexical
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
 from .intent_time import parse_raw_time_range
 from .mode_registry import MODE_REGISTRY, QueryModePlan
 from .recall_shape import RecallShape
-from ..evidence.recall import requests_conversation
 from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope, within_selection
 from .models import (
     IntentDeciderInput,
@@ -54,9 +52,7 @@ logger = logging.getLogger(__name__)
 _TRACE_KEYS_LOGGED: tuple[str, ...] = (
     "resolved_query_mode",
     "mode_source",
-    "indexical_resolved",
-    "indexical_cue",
-    "indexical_cue_orphaned",
+    "dialogue_target",
     "mode_rrf_applied",
     "l1_retrieval_scopes",
     "intent_degraded_reason",
@@ -69,16 +65,15 @@ _TRACE_KEYS_LOGGED: tuple[str, ...] = (
 )
 
 
-@dataclass(frozen=True)
-class _QueryModeContext:
-    request: RetrievalQuery
-    indexical: IndexicalResolution
-    indexical_trace: Dict[str, Any]
-    requested_mode: str | None
-
-    @property
-    def mode_explicit(self) -> bool:
-        return self.request.query_mode is not None
+def _chat_scope(parent: RetainedSourceScope | None) -> RetainedSourceScope:
+    """A dialogue request can only narrow the current principal's retained search."""
+    use = current_use()
+    return RetainedSourceScope(
+        ("chat", use.cache_partition if use else "owner", *(parent.key if parent else ())),
+        lambda row: (
+            native_chat(row) and (use is None or use.allows_event(row)) and (parent is None or parent.allows(row))
+        ),
+    )
 
 
 def _log_retrieval_trace(payload: "RetrievalPayload") -> None:
@@ -204,16 +199,11 @@ class HybridRetrievalService(
         return await self._timed_query(request, preview=True)
 
     async def _timed_query(self, request: RetrievalQuery, *, preview: bool) -> RetrievalPayload:
-        from ..evidence.recall import missing_reply_anchor, requests_prior_reply
-
         use = current_use()
         if use and not use.permits_private(request.user_id):
             return RetrievalPayload()
         if use:
             await use.recheck()
-            if (not request.read_event_id and not request.time_range and not request.conversation_context
-                    and missing_reply_anchor(request.query)):
-                return RetrievalPayload(trace={"missing_conversation_anchor": True})
         scope = current_retained_scope()
         if use and use.records:
             selected = within_selection(request, use.records.selection)
@@ -225,15 +215,11 @@ class HybridRetrievalService(
                 ("selection", use.cache_partition, *(prior.key if prior else ())),
                 lambda row: use.allows_event(row) and (prior is None or prior.allows(row)),
             )
-        if use and (not use.allows_external or requests_prior_reply(request.query)):
+        if request.read_reply or (use and not use.allows_external):
             if request.source_filters and "chat" not in request.source_filters:
                 return RetrievalPayload()
             request = dc_replace(request, source_filters=["chat"])
-            inherited = scope
-            scope = RetainedSourceScope(
-                ("chat", use.cache_partition, *(inherited.key if inherited else ())),
-                lambda row: native_chat(row) and use.allows_event(row) and (inherited is None or inherited.allows(row)),
-            )
+            scope = _chat_scope(scope)
         seals = await snapshot(self._memory)
         scope = exclude_sealed(seals, scope)
         with bind_retained_scope(scope), timing_scope() as durations, capture_search_coverage() as coverage:
@@ -259,13 +245,10 @@ class HybridRetrievalService(
             return empty
         self._refresh_handlers()
         request = await self._resolve_context_scope(request)
-        ctx = self._resolve_query_mode_context(request)
-        if ctx.indexical.is_indexical:
-            return empty
         plan = MODE_REGISTRY["exact_fact"]
-        payload = self._build_initial_payload(ctx, plan)
+        payload = self._build_initial_payload(request, plan)
         payload.trace["provisional"] = True
-        handler = self._effective_l1_for_mode(mode_context=ctx, mode_plan=plan, payload=payload)
+        handler = self._effective_l1_for_mode(request=request, mode_plan=plan, payload=payload)
         if handler is None:
             return payload
         scope = current_retained_scope()
@@ -296,13 +279,26 @@ class HybridRetrievalService(
         self._refresh_handlers()
         request = await self._resolve_context_scope(request)
 
-        mode_context = self._resolve_query_mode_context(request)
-        request = mode_context.request
         intent_input = self._build_intent_input(request)
         decision = await measure("intent", self._intent_decider.decide(intent_input))
+        if not decision.dialogue:
+            return await self._retrieve_decision(request, intent_input, decision)
+        if decision.dialogue == "unanchored_reply":
+            if not decision.time_range:
+                return RetrievalPayload(dialogue="unanchored_reply")
+            decision.dialogue = "reply"
+        if request.source_filters and "chat" not in request.source_filters:
+            return RetrievalPayload(dialogue=decision.dialogue, trace={"outside_record_selection": True})
+        request = dc_replace(request, include_conversation=True, source_filters=["chat"])
+        with bind_retained_scope(_chat_scope(current_retained_scope())):
+            return await self._retrieve_decision(request, intent_input, decision)
+
+    async def _retrieve_decision(
+        self, request: RetrievalQuery, intent_input: IntentDeciderInput, decision: IntentDecision,
+    ) -> RetrievalPayload:
         mode_plan = MODE_REGISTRY[decision.query_mode]
-        payload = self._build_initial_payload(mode_context, mode_plan)
-        self._record_intent(payload, mode_context, decision)
+        payload = self._build_initial_payload(request, mode_plan, decision)
+        self._record_intent(payload, request, decision)
         if current_retained_scope() is None:
             await self._load_l0_workbench_if_available(request, payload)
 
@@ -313,7 +309,7 @@ class HybridRetrievalService(
             if decision.time_range else {}
         )
         effective_l1 = self._effective_l1_for_mode(
-            mode_context=mode_context,
+            request=request,
             mode_plan=mode_plan,
             payload=payload,
         )
@@ -334,7 +330,7 @@ class HybridRetrievalService(
             request=request,
             recall_shape=decision.recall_shape,
             payload=result,
-            fact_subject=named_fact_subject(decision, mode_plan.mode),
+            fact_subject=None if decision.dialogue else named_fact_subject(decision, mode_plan.mode),
         )
 
     async def _resolve_context_scope(self, request: RetrievalQuery) -> RetrievalQuery:
@@ -367,51 +363,21 @@ class HybridRetrievalService(
             ),
         )
 
-    def _resolve_query_mode_context(self, request: RetrievalQuery) -> _QueryModeContext:
-        requested_mode = request.query_mode
-        request, indexical, trace = self._apply_indexical_resolution(request)
-        trace["mode_source"] = (
-            "indexical_override" if indexical.is_indexical
-            else "caller" if requested_mode is not None else "unresolved"
-        )
-        return _QueryModeContext(
-            request=request,
-            indexical=indexical,
-            indexical_trace=trace,
-            requested_mode=requested_mode,
-        )
-
     @staticmethod
-    def _apply_indexical_resolution(
-        request: RetrievalQuery,
-    ) -> tuple[RetrievalQuery, IndexicalResolution, Dict[str, Any]]:
-        indexical = resolve_indexical(
-            query=request.query,
-            conversation_context=request.conversation_context,
-        )
-        indexical_trace: Dict[str, Any] = {}
-        if indexical.is_indexical:
-            request = dc_replace(request, query_mode=indexical.force_mode)
-            indexical_trace["indexical_resolved"] = True
-            indexical_trace["indexical_cue"] = indexical.cue_matched
-        elif indexical.cue_matched:
-            indexical_trace["indexical_cue_orphaned"] = indexical.cue_matched
-        return request, indexical, indexical_trace
-
-    @staticmethod
-    def _build_initial_payload(mode_context: _QueryModeContext, plan: QueryModePlan) -> RetrievalPayload:
-        request = mode_context.request
+    def _build_initial_payload(
+        request: RetrievalQuery, plan: QueryModePlan, decision: IntentDecision | None = None,
+    ) -> RetrievalPayload:
         if request.query_mode is not None and plan.mode != request.query_mode:
             raise ValueError("Intent decision contradicts the resolved query mode")
         return RetrievalPayload(
-            resolved_mode=plan.mode,
+            resolved_mode=plan.mode, dialogue=decision.dialogue if decision else None,
             trace={
                 "query": request.query,
-                "requested_query_mode": mode_context.requested_mode,
+                "requested_query_mode": request.query_mode,
                 "sources": request.source_filters,
                 "domains": request.domain_filters,
                 "context_scope": dict(request.context_scope or {}),
-                **mode_context.indexical_trace,
+                "mode_source": "caller" if request.query_mode else "unresolved",
             },
         )
 
@@ -444,9 +410,9 @@ class HybridRetrievalService(
 
     @staticmethod
     def _record_intent(
-        payload: RetrievalPayload, mode_context: _QueryModeContext, decision: IntentDecision,
+        payload: RetrievalPayload, request: RetrievalQuery, decision: IntentDecision,
     ) -> None:
-        if not mode_context.mode_explicit:
+        if request.query_mode is None:
             payload.trace["mode_source"] = "semantic" if decision.source == "llm" else "default"
             if decision.query_mode != "exact_fact":
                 payload.trace["mode_auto_inferred"] = True
@@ -461,13 +427,13 @@ class HybridRetrievalService(
     def _effective_l1_for_mode(
         self,
         *,
-        mode_context: _QueryModeContext,
+        request: RetrievalQuery,
         mode_plan: QueryModePlan,
         payload: RetrievalPayload,
     ) -> L1Handler | None:
         effective_l1 = self._l1
         if (
-            mode_context.mode_explicit
+            request.query_mode is not None
             and mode_plan.rrf_profile
             and self._l1 is not None
         ):
@@ -479,17 +445,12 @@ class HybridRetrievalService(
                 effective_l1 = self._l1.with_config(adapted_config)
                 payload.trace["mode_rrf_applied"] = True
         scopes = mode_plan.l1_retrieval_scopes
-        if mode_context.request.include_conversation or requests_conversation(mode_context.request.query):
+        if request.include_conversation:
             scopes = ["fact_authoritative", "conversation_only"]
         if effective_l1 is not None and scopes is not None:
             effective_l1 = effective_l1.with_l1_retrieval_scopes(scopes)
             payload.trace["l1_retrieval_scopes"] = list(scopes)
-        if mode_context.indexical.is_indexical and mode_context.indexical.l1_retrieval_scope:
-            indexical_scopes = [mode_context.indexical.l1_retrieval_scope]
-            if effective_l1 is not None:
-                effective_l1 = effective_l1.with_l1_retrieval_scopes(indexical_scopes)
-            payload.trace["l1_retrieval_scopes"] = list(indexical_scopes)
-        payload.trace["mode_explicit"] = mode_context.mode_explicit
+        payload.trace["mode_explicit"] = request.query_mode is not None
         return effective_l1
 
     async def _finalize_query_result(

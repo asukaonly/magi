@@ -97,12 +97,18 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
         {**chat, "memory_domain": "external_activity"}, {**chat, "source": "diary"},
     ]
     request = RetrievalQuery(user_id="u", query="old records")
+    class Intent:
+        async def chat(self, **kwargs):
+            if "lost my key" in kwargs["messages"][0]["content"]:
+                return '{"recall_shape":{"dialogue":{"target":"reply","request":"what did you reply","topic":"lost my key"}}}'
+            return '{"query_mode":"exact_fact"}'
+
     service = HybridRetrievalService(SimpleNamespace(
         l1=None, l2=None, l3=None, l4=None, memory_db_path=runtime_paths_with_schema.memory_db_path,
-    ))
+    ), llm_provider_bridge=Intent())
     prior = replace(request, query="When I lost my key, what did you reply?")
 
-    async def search(q):
+    async def search(q, intent, decision):
         scope = current_retained_scope()
         if current_use().allows_external and q.query != prior.query:
             assert scope is None
@@ -113,7 +119,7 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
             assert q.source_filters == ["chat"]
         return RetrievalPayload()
 
-    service._query = AsyncMock(side_effect=search)
+    service._retrieve_decision = AsyncMock(side_effect=search)
     with pytest.raises(PermissionError):
         async with model_lookup("u"):
             pytest.fail("Unbound tool")
@@ -129,7 +135,7 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
                 assert active.allows_external == explicit
                 await service.query(request)
             assert current_use().purpose == "chat" and not current_use().allows_external
-    assert service._query.await_count == 4
+    assert service._retrieve_decision.await_count == 4
     assert not request.source_filters
     monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "chat_association")
     automatic = _private()
@@ -141,7 +147,7 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
             await service.query(request)
             await service.query(prior)
             assert not (await service.query(replace(prior, source_filters=["diary"]))).l1_events
-    assert service._query.await_count == 6
+    assert service._retrieve_decision.await_count == 6
 
 
 @pytest.mark.asyncio
@@ -171,21 +177,3 @@ async def test_profile_checks_every_original_before_mixing_assertions(monkeypatc
         with bind_use(replace(use, purpose="thread")):
             assert not await authorized_assertions(memory, "u")
     assert memory.l1.fetch_events.await_count == 2
-
-
-@pytest.mark.parametrize(("query", "requested", "bare"), [
-    ("你当时怎么回的？", True, True),
-    ("你当时怎么回我的？", True, True),
-    ("我说面试没过，你当时回了什么？", True, False),
-    ("上次我说卡住的时候你是怎么回答我的？", True, False),
-    ("What did you reply?", True, True),
-    ("How did you respond to my last message?", True, False),
-    ("你是怎么回家的？", False, False),
-    ("别看你当时怎么回我的，先看日记。", False, False),
-    ("把「你当时怎么回我的」翻译成英文。", False, False),
-])
-def test_reply_questions_cannot_be_inferred_from_quoted_or_unrelated_text(query, requested, bare):
-    from magi.memory.evidence.recall import missing_reply_anchor, requests_prior_reply
-
-    assert requests_prior_reply(query) is requested
-    assert missing_reply_anchor(query) is bare

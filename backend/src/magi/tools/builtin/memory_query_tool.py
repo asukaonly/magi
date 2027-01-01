@@ -159,6 +159,8 @@ def _memory_query_parameters(
             description="Search the next window of older local archives with pagination.next_archive_cursor and the same query and filters. Reset page_offset for a new window. Never invent a cursor or combine it with read_event_id or verify_source."),
         ToolParameter(name="read_event_id", type=ParameterType.STRING, required=False,
             description="Read a retained event and its neighboring conversation using a returned memory_ref. Never invent a reference. Source objects still use source_scope.object_id."),
+        ToolParameter(name="read_reply", type=ParameterType.BOOLEAN, required=False,
+            description="With read_event_id only, request this assistant's verified reply to that user message."),
         ToolParameter(name="read_offset", type=ParameterType.INTEGER, required=False, default=0, min_value=0,
             description="Continue a long original record using its read.next_offset, with the same read_event_id."),
     ]
@@ -218,6 +220,8 @@ class MemoryQueryTool(CapabilityTool):
         valid, error = await super().validate_parameters(parameters)
         if not valid:
             return False, error
+        if parameters.get("read_reply") and not parameters.get("read_event_id"):
+            return False, "A reply read needs a specific original."
         if any(not isinstance(item, str) for item in parameters.get("summary_categories", ())):
             return False, "Summary categories must be strings."
         try:

@@ -152,8 +152,8 @@ class HybridRetrievalPostProcessingMixin:
         ]
         payload.trace["profile_audit_excluded"] = len(payload.l1_events) - len(originals)
         payload.l1_events = select_evidence(
-            [with_source_details(event) for event in originals], request.query,
-            include_conversation=request.include_conversation or bool(payload.trace.get("indexical_resolved")),
+            [with_source_details(event) for event in originals],
+            include_conversation=request.include_conversation,
         )
         payload.trace["dialogue_excluded"] = len(originals) - len(payload.l1_events)
         payload.trace["l1_before_fusion"] = len(payload.l1_events)
@@ -169,7 +169,9 @@ class HybridRetrievalPostProcessingMixin:
         )
         self._apply_l1_egress_privacy_filter(payload, request=request)
         await annotate_statements(host._memory, payload.l1_events, owner_id=request.user_id)
-        payload.l1_events = await scope_chat_originals(payload.l1_events, request.query)
+        payload.l1_events = await scope_chat_originals(
+            payload.l1_events, prior_reply=payload.dialogue == "reply",
+        )
 
     async def _apply_post_processing(
         self, payload: RetrievalPayload, *, request: RetrievalQuery,
@@ -212,7 +214,7 @@ class HybridRetrievalPostProcessingMixin:
         host: _HybridRetrievalPostProcessingHostProtocol,
     ) -> None:
         """Mark narrative L1 evidence as a historical record, not a current fact."""
-        if not mode_plan.historical_events or not payload.l1_events:
+        if not (mode_plan.historical_events or payload.dialogue) or not payload.l1_events:
             return
         decision = await decide_l1_correction_evidence(
             host._memory,

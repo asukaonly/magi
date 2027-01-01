@@ -161,7 +161,7 @@ async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, d
     retrieve.assert_awaited_once()
     req = retrieve.await_args.args[0]
     assert req.user_id == "owner" and req.session_id is None
-    assert req.conversation_context is None
+    assert not hasattr(req, "conversation_context")
     assert req.exclude_user_text == question and req.query == admit(question)[1].initial_read.query
     assert retrieve.await_args.kwargs["retrieval_policy"] == "memory_only"
     assert result.message_payload["recalled_memories"][0]["record_ref"] == {"kind": "event", "id": "note-1"}
@@ -203,8 +203,9 @@ async def test_reply_lookup_can_only_quote_and_cite_the_speakers_paired_original
     elif case == "hidden":
         answer["status"] = "hidden"
 
-    retrieve.return_value = recall(findings=[anchor], insufficient_evidence=case == "partial")
-    result = await run(runtime, "查一下我的记录，我面试时卡住那次，你当时怎么回我的？")
+    retrieve.return_value = recall(findings=[anchor], insufficient_evidence=case == "partial",
+                                   answering_hints={"dialogue_target": "reply"})
+    result = await run(runtime, "查一下我的记录，我面试时卡住那次你当时怎么回我的？")
     assert result.succeeded
     assert "面试时我卡住了" not in result.content and "memory_query" not in result.content
     if case in ("verified", "tool_text"):

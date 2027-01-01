@@ -14,7 +14,6 @@ from ..evidence import ToolExecutionEvidence
 from ..reasoning import ReasoningPolicy, ReasoningState
 from ..tool_invocation_service import ToolInvocationService
 from .types import ToolCall, ToolCallResult
-from magi.core.recall_dialogue import ConversationTurn
 from magi.core.tool_context import PlanTargetBinder, ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule
 from magi.tools.registry_index import SKILL_TOOL_PREFIX
@@ -96,7 +95,6 @@ class _RegisteredToolExecutionRequest:
     skill_preapproval_rules: tuple[ToolRule, ...]
     input_source: object = None
     evidence: tuple[ToolExecutionEvidence, ...] = ()
-    recall_dialogue: tuple[ConversationTurn, ...] = ()
     parent_dialogue: str = ""
     allow_memory_lookup: bool = False
     discovery_exclusions: frozenset[str] = frozenset()

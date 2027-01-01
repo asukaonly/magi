@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from magi.core.recall_dialogue import ConversationTurn
 from magi.core.tool_scope import run_allows_tool
 
 import json
 import logging
-import math
 import time
 from typing import Any, cast
 
@@ -32,18 +30,12 @@ from magi.utils.model_context_messages import is_dialogue_message
 logger = logging.getLogger(__name__)
 
 
-_MEMORY_QUERY_CONTEXT_TURNS = 4
 _PARENT_DIALOGUE_MAX_MESSAGES = 20
 _PARENT_DIALOGUE_MAX_CHARS = 12_000
 
 
 def _coerce_message_text(content: Any) -> str:
-    """Best-effort flatten LLM message content into a plain string.
-
-    Conversation history may carry either ``str`` content or a list of
-    structured blocks (text / image). The indexical resolver only needs
-    the textual portion so we join text blocks and drop the rest.
-    """
+    """Extract only the text blocks of a parent dialogue message."""
     if isinstance(content, str):
         return content.strip()
     if isinstance(content, list):
@@ -58,33 +50,6 @@ def _coerce_message_text(content: Any) -> str:
                 parts.append(text_value)
         return "\n".join(parts).strip()
     return str(content or "").strip()
-
-
-def _recall_dialogue(recent_messages: list[dict[str, Any]] | None) -> tuple[ConversationTurn, ...]:
-    """Resolve prior references from host dialogue only, outside model arguments."""
-    found_current_turn = False
-    turns: list[ConversationTurn] = []
-    for message in reversed(recent_messages or []):
-        if not isinstance(message, dict) or not is_dialogue_message(message):
-            continue
-        # Runtime layers and tool output can follow the current question on a retry.
-        role = message["role"]
-        if not found_current_turn:
-            found_current_turn = role == "user"
-            continue
-        text = _coerce_message_text(message.get("content"))
-        if not text:
-            continue
-        try:
-            timestamp = float(message.get("timestamp", 0.0))
-        except (TypeError, ValueError, OverflowError):
-            timestamp = 0.0
-        turns.append(ConversationTurn(
-            role=role, content=text, timestamp=timestamp if math.isfinite(timestamp) else 0.0,
-        ))
-        if len(turns) == _MEMORY_QUERY_CONTEXT_TURNS:
-            break
-    return tuple(reversed(turns))
 
 
 def _parent_dialogue(messages: list[dict[str, Any]] | None) -> str:
@@ -149,7 +114,6 @@ def _prepare_registered_tool_execution_request(
         input_source=source,
         evidence=evidence,
         bind_plan_target=plan_evidence.bind_target if plan_evidence is not None else None,
-        recall_dialogue=_recall_dialogue(recent_messages) if tool_name == "memory_query" else (),
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
         tool_name=tool_name,

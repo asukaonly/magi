@@ -13,7 +13,7 @@ from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .statements import annotate_statements, scope_chat_originals
 from .use_context import current_use, private_original
 from .evidence.policy import is_profile_audit_source
-from .evidence.recall import requests_prior_reply, select_evidence
+from .evidence.recall import select_evidence
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.intent_time import event_bounds
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
@@ -135,18 +135,19 @@ async def govern_recall_events(
         for event in selected if historical or event["event_id"] not in decision.blocked_event_ids
     ]
     await annotate_statements(memory, governed, owner_id=request.user_id)
-    return await scope_chat_originals(governed, request.query)
+    return await scope_chat_originals(governed, prior_reply=request.read_reply)
 
 
 async def attach_linked_chat_context(
     memory: Any, payload: RetrievalPayload, request: RetrievalQuery,
 ) -> None:
     """Expand only ranked originals, once. Keep inferred links scoped to their own hit."""
-    requested = current_use() is not None and requests_prior_reply(request.query)
+    requested = payload.dialogue == "reply"
     if requested:
         # Failure to establish authorship cannot fall back to adjacent messages.
         payload.l1_evidence_bundles = []
         payload.l1_timeline_summary = []
+        payload.l1_events = [row for row in payload.l1_events if row.get("author_type") == "user"]
     elif not callable(getattr(memory, "linked_chat_events", None)):
         return
     if not request.user_id or not payload.l1_events:
@@ -217,7 +218,7 @@ async def _expand_chat_hits(
             )
         ]
         if not historical:
-            rows = select_evidence(rows, "", include_conversation=False)
+            rows = select_evidence(rows, include_conversation=False)
         if rows:
             payload.l1_evidence_bundles.append({
                 "session_id": anchors[key]["session_id"], "hit_event_ids": [key],
@@ -321,7 +322,9 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
         for event in rows
         if not should_exclude_event_from_llm(event, is_local_provider=is_local)
     ]
-    payload = RetrievalPayload(resolved_mode=mode, trace={"resolved_time_range": time_range})
+    payload = RetrievalPayload(
+        resolved_mode=mode, dialogue="reply" if request.read_reply else None, trace={"resolved_time_range": time_range},
+    )
     if not rows:
         return payload
     event = rows[0]
@@ -336,7 +339,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
                         "total_chars": len(content)}}
     payload.l1_events = [primary]
     neighbors = []
-    if event.get("session_id") and event.get("session_seq") is not None:
+    if not request.read_reply and event.get("session_id") and event.get("session_seq") is not None:
         neighbors = await memory.l1.query_session_event_window(
             session_id=event["session_id"], center_session_seq=event["session_seq"], window=1,
             user_id=request.user_id, include_embedding_fields=False,

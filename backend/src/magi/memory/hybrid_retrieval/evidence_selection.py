@@ -23,7 +23,7 @@ def is_single_fact(payload: RetrievalPayload) -> bool:
         and shape.get("operation", "search") == "search"
         and shape.get("desired_coverage") != "exhaustive"
         and shape.get("freshness") != "current"
-        and not trace.get("indexical_resolved")
+        and not payload.dialogue
     )
 
 

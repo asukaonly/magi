@@ -66,7 +66,7 @@ class IntentDecider:
             resolved_input = inp
             if inp.query_mode_hint is None and llm_refinement.query_mode in VALID_MODES:
                 resolved_input = replace(inp, query_mode_hint=llm_refinement.query_mode)
-            routed_decision = self._rule_engine.evaluate(resolved_input)
+            routed_decision = self._rule_engine.evaluate(resolved_input, dialogue=bool(llm_refinement.dialogue))
             final_decision = self._llm_decider.apply(
                 rule_decision=routed_decision,
                 refinement=llm_refinement,

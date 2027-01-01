@@ -22,18 +22,18 @@ from .models import (
 class RuleBasedIntentDecider:
     """Host-owned plan construction from typed intent and caller constraints."""
 
-    def evaluate(self, inp: IntentDeciderInput) -> IntentDecision:
+    def evaluate(self, inp: IntentDeciderInput, *, dialogue: bool = False) -> IntentDecision:
         """Produce a full intent decision from rules alone."""
         time_range = parse_raw_time_range(inp.raw_time_range) if inp.raw_time_range is not None else None
         mode = inp.query_mode_hint if inp.query_mode_hint is not None else "exact_fact"
         definition = MODE_REGISTRY[mode]
-        plans = [
-            self._make_plan(layer, inp, is_fallback=False, mode=mode) for layer in definition.primary_layers
-        ]
-        plans.extend(
-            self._make_plan(layer, inp, is_fallback=True, mode=mode) for layer in definition.fallback_layers
-            if layer not in definition.primary_layers
-        )
+        primary: tuple[LayerName, ...] = ("L1",) if dialogue else tuple(definition.primary_layers)
+        plans = [self._make_plan(layer, inp, is_fallback=False, mode=mode) for layer in primary]
+        if not dialogue:
+            plans.extend(
+                self._make_plan(layer, inp, is_fallback=True, mode=mode)
+                for layer in definition.fallback_layers if layer not in primary
+            )
         for plan in plans:
             plan.time_range = time_range
 

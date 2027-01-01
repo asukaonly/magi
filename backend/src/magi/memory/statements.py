@@ -240,14 +240,12 @@ def visible_thread_input(
     } for item in ordered[-max(1, min(limit, 80)):]]
 
 
-async def scope_chat_originals(rows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+async def scope_chat_originals(rows: list[dict[str, Any]], *, prior_reply: bool) -> list[dict[str, Any]]:
     """Keep private exchanges personal. An explicit archive read conveys no participation."""
-    from .evidence.recall import requests_prior_reply
-
     use = current_use()
     if use is None or use.purpose not in {"chat", "lookup"}:
         return rows
-    historical = use.purpose == "lookup" and not requests_prior_reply(query)
+    historical = use.purpose == "lookup" and not prior_reply
     admitted = []
     for row in rows:
         if not native_chat(row):

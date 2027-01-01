@@ -9,7 +9,6 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
     from types import SimpleNamespace
     from unittest.mock import Mock, AsyncMock
     from magi.bootstrap.tool_capabilities import build_tool_capabilities, reset_tool_capabilities
-    from magi.core.recall_dialogue import ConversationTurn
     from magi.memory.hybrid_retrieval.models import RetrievalQuery
 
     payload = {"l1_events": [{"event_id": "event-1", "content": "evidence"}]}
@@ -21,14 +20,12 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
     reset_tool_capabilities()
     try:
         port = build_tool_capabilities().memory_query
-        turn = ConversationTurn(role="user", content="previous message", timestamp=100.0)
         request = port.build_query(
             query="follow-up",
             user_id="user-1",
             session_id="session-1",
             query_mode="exact_fact",
             limit=3,
-            conversation_context=[turn],
         )
         assert isinstance(request, RetrievalQuery)
         assert (
@@ -37,8 +34,7 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
             request.session_id,
             request.query_mode,
             request.limit,
-            request.conversation_context,
-        ) == ("follow-up", "user-1", "session-1", "exact_fact", 3, [turn])
+        ) == ("follow-up", "user-1", "session-1", "exact_fact", 3)
         from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 
         with pytest.raises(PermissionError):

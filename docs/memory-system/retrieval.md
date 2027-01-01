@@ -124,16 +124,22 @@ A verified record of another persona carries the archive_only attribution.
 A missing or hidden original cannot fall back to that label. With relationship
 memory disabled, a lookup conveys no claim of shared history.
 
-The model can request the original exchange when asked about this
-persona's earlier reply.
-That question alone grants no additional external lookup authority. A request
-for the persona's own reply narrows the search to native chat even when
-other material is available for different purposes. The tool may
-attach the original answer for up to four ranked user hits. One bounded
-read selects unique same-turn pairs. Authorization, source scope, corrections,
-timestamps and privacy still apply to both halves. A neighboring answer
-cannot substitute for the original. A bare reply question without a reference,
-time range or supplied conversation context yields no speculative lookup.
+The query planner can request the original exchange or the current persona's
+own reply. It cites the unquoted request and, for a reply, copies the topic
+from the question. Literal containment checks bind this decision to the query.
+They cannot establish who said anything. The caller's explicit mode and
+bounds remain authoritative. The presence of recent messages is not a
+conversation anchor. Retrieval does not copy the parent's conversation.
+Without a topic, a specific event reference or a time range, a reply request
+returns a clarification before searching.
+
+A dialogue search is restricted to retained native chat originals within
+the authorized selection. It cannot trigger provider follow-up. For an
+exact read, `read_reply=true` with `read_event_id` requests the response
+to a specific user message. A reply lookup can attach up to four ranked
+pairs. One bounded read selects unique same-turn pairs. Both halves must
+survive recipient, persona, source, time, correction, privacy and subsequent
+scope checks. A neighboring answer cannot substitute for the original.
 Screening a reply question never grants access to new sources. The compact
 model result keeps speaker attribution and same-turn links attached to the text.
 For an explicit lookup with no generation, a sufficient top user finding
@@ -910,10 +916,9 @@ an exhaustive claim.
 Event, episode and experience searches default to fact-authoritative L1
 records. Questions, ungrounded assistant text and requests are evidence of an
 exchange only. Explicit searches for past wording and the workbench dialogue
-option can include those messages. Resolved conversational references retain
-their narrower conversation scope only for speech or an echoed short prior
-fragment. A time phrase such as “last time” does not by itself switch an
-ordinary fact request to dialogue, even when prior turns exist. The host rechecks previously classified
+option can include those messages. Neither a time expression nor the
+presence of dialogue in the working context can override an explicit route.
+The host rechecks previously classified
 chat messages and presents only the declarative part of a mixed question
 during ordinary recall. Reading the original remains a separate operation.
 
