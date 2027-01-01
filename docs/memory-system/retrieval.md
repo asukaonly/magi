@@ -837,8 +837,11 @@ together. Unknown ownership fails closed. Known unloaded connections can still
 match retained metadata. Archive reads apply the same check, with continuation
 bound to the requested scope.
 
-The planner's domain hint selects possible follow-up reads. Only an
-explicit domain constrains ownership. Live-query registrations never
+The planner identifies the source the user wants to read. A topic or output
+destination leaves the read domain unspecified. The domain hint selects
+possible follow-up reads. Only an explicit domain constrains ownership.
+For requested source fields each supported detail must cite a retained
+object version with those fields. A neighboring record cannot supply them. Live-query registrations never
 enumerate the entire retained corpus. A timeline original can establish
 a narrower domain through its exact source type or validated browser,
 music or photo facets. This requires the host-recorded plugin ID to match

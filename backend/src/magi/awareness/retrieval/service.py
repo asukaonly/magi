@@ -35,7 +35,7 @@ from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
     retrieval_access,
     annotate_local_findings, event_metadata, event_source_ref, merge_findings, retained_reads,
-    limit_structured_claims, structured_reads,
+    limit_structured_claims, structured_reads, supplies_fields,
 )
 from ..coverage_windows import coverage_reports
 from .executor import SourceQueryExecutor, check_cancellation
@@ -329,10 +329,10 @@ class PersonalRetrievalService:
         )
         eligible: set[str] | None = None
         # Historical source content must expose the requested fields, not only a summary.
-        if scope.domain and scope.domain in {"mail", "notes", "calendar"} and local_answer:
+        if local_answer and (scope.domain in {"mail", "notes", "calendar"} or fields != ["content"]):
             eligible = {
                 str(event["event_id"]) for event in payload.l1_events
-                if event.get("event_id") and set(fields) <= set(event_metadata(event).get("source_content_fields") or [])
+                if event.get("event_id") and supplies_fields(event, fields)
             }
             # A guessed follow-up domain is not the provenance of a standalone retained observation.
             if (shape.operation == "latest_observation" and not restricted and not current and fields == ["content"]):
@@ -495,8 +495,10 @@ class PersonalRetrievalService:
             enough = False
         if payload.dialogue == "reply" and verified_reply_original(page) is None:
             enough = False
-        if eligible is not None and not needs_source and page and page[0].get("memory_ref") not in eligible:
-            enough = False
+        if eligible is not None and not needs_source:
+            supports = assessment.facts if assessment and assessment.facts else page[:1]
+            if any(item.get("memory_ref") not in eligible for item in supports):
+                enough = False
         if rejection or leads_only:
             enough = total_allowed = False
         if not page and not (exhaustive or recall.get("structured_results") or total_allowed):

@@ -30,6 +30,16 @@ def event_source_ref(event: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def supplies_fields(event: dict[str, Any], fields: list[str]) -> bool:
+    """A summary can only attest fields retained for this source object version."""
+    retained = event_metadata(event).get("source_content_fields")
+    return (
+        event_source_ref(event) is not None and isinstance(retained, list)
+        and all(isinstance(field, str) for field in retained)
+        and all(field in retained for field in fields)
+    )
+
+
 def annotate_local_findings(recall: dict[str, Any], payload: RetrievalPayload) -> None:
     refs = {str(event.get("event_id")): event_source_ref(event) for event in payload.l1_events}
     for finding in recall["findings"]:

@@ -315,6 +315,29 @@ async def test_source_range_preserves_memory_inclusive_endpoint(tmp_path):
     assert recall["answerability"] == "sufficient" and len(recall["findings"]) == 1
 
 
+@pytest.mark.parametrize(("fields", "expected"), [
+    (["content"], "sufficient"), (["labels"], "partial"), ({"content": True}, "partial"),
+])
+async def test_each_reviewed_detail_requires_its_own_source_fields(tmp_path, fields, expected):
+    events = [local_event("a", "The entrance is South."), local_event("b", "The exit is North.")]
+    events[1]["metadata"]["source_content_fields"] = fields
+    payload = local_payload(events)
+    payload.trace["fact_verification"] = bind_details({
+        "complete": True, "usable": False,
+        "support": [
+            {"idx": i, "slot": i, "value": v, "format": "text", "relation": "direct"}
+            for i, v in enumerate(("South", "North"), 1)
+        ],
+    }, events, content_cap=4000)
+    service, _, _ = setup_service(tmp_path, payload)
+    request = RetrievalQuery(query="Which entrance and exit were confirmed in the mail?")
+    recall = (await service.retrieve(request, retrieval_policy="memory_only"))["recall"]
+    assert recall["answerability"] == expected
+    assert recall["answering_hints"]["fact_guidance"]["strategy"] == (
+        "answer" if expected == "sufficient" else "qualify"
+    )
+
+
 @pytest.mark.asyncio
 async def test_only_subject_support_on_the_visible_page_can_answer_a_named_fact(tmp_path):
     rows = [local_event("a", "Nora's coat was blue."), local_event("b", "Mina's coat was red.")]
