@@ -174,8 +174,9 @@ batches. A retry never derives authority from a model response.
 
 - `turn` affects the current exchange. The transcript remains visible. Neither
   the feedback nor its acknowledgement can train the observer or journal.
-  A narrow check also excludes unmistakably local evaluations in ordinary
-  speech, leaving unrelated statements about recent events eligible.
+  Only the committed receipt selects this scope. A reaction in ordinary
+  conversation can affect satisfaction while independent evidence in the
+  same message remains available for review.
 - `relationship` permits only an explicit, self-contained shared norm from the
   complete user message. Ambiguous references cannot borrow a meaning from the
   assistant. Session and date qualifiers still apply. The observer cannot project

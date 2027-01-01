@@ -703,10 +703,10 @@ async def test_claim_reads_scopes_from_committed_user_messages_on_retry(runtime)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("scope", ["turn", "user", "unrecognized", None])
+@pytest.mark.parametrize("scope", ["turn", "user", "unrecognized"])
 async def test_local_and_global_feedback_cannot_teach_the_post_turn_observer(runtime, scope):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
-    text = "以后请先给结论" if scope else "我不喜欢你刚才那句话"
+    text = "我不喜欢你刚才这句。我平时最爱喝乌龙茶。"
     await accept_chat_outcome(store, suffix="feedback", text=text, feedback_scope=scope)
     await _drain(runtime.service(store))
     assert not runtime.calls
@@ -715,6 +715,15 @@ async def test_local_and_global_feedback_cannot_teach_the_post_turn_observer(run
     assert await _sql(runtime.paths.growth_db_path, "SELECT COUNT(*) FROM relationship_norms") == [(0,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM tom_trait_assertions") == [(0,)]
     assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM procedural_skills") == [(0,)]
+
+
+@pytest.mark.asyncio
+async def test_ordinary_critique_does_not_hide_independent_statements_from_review(runtime):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    key = await accept_chat_outcome(store, text="我不喜欢你刚才这句。我平时最爱喝乌龙茶。")
+    await _drain(runtime.service(store))
+    assert runtime.calls == [(key,)]
+    assert not await _sql(runtime.paths.memory_db_path, "SELECT * FROM tom_trait_assertions")
 
 
 @pytest.mark.asyncio

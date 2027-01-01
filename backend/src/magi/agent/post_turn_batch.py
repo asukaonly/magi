@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 from magi.events.explicit_memory import declines_learning
-from magi.events.reply_feedback import MAX_FEEDBACK_LENGTH, is_local_reply_critique
+from magi.events.reply_feedback import MAX_FEEDBACK_LENGTH
 from magi.core.logger import get_logger
 from magi.core.sqlite import sqlite_connection_async
 from magi.llm.background_budget import BackgroundBudgetExceededError
@@ -80,8 +80,6 @@ def _eligible_learning_pairs(
                 outcome, relationship_feedback=True,
                 source_message_ids=(*outcome.source_message_ids, receipt.message_id),
             )
-        elif outcome.incoming_fact_kind == "user_message" and is_local_reply_critique(outcome.user_message):
-            continue
         pairs.append((turn, outcome))
     return tuple(pairs)
 

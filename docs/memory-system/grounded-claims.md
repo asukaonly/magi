@@ -38,9 +38,11 @@ For native reply feedback, the chat receipt owns the selected scope. L1 retains
 the effective scope and the target message and turn IDs without copying the
 target reply. Incomplete receipts remain local. For a user-wide receipt,
 the host preserves the selected ceiling even if the message refers to the
-current reply. Only reviewed choices can change a profile. Private feedback
-and ordinary critiques also have observer-specific restrictions. Ordinary
-explicit saves, recall corrections and withdrawal controls keep their own routes.
+current reply. Only reviewed choices can change a profile. Without a receipt,
+an ordinary message about a reply stays eligible for per-Claim review.
+A reaction to one occurrence cannot establish a general preference. A separate
+self-report in the same turn can still supply evidence. Explicit saves,
+recall corrections and withdrawal controls keep their own routes.
 
 - `turn` and `relationship` are conversation-only user requests in the
   interaction domain. They are ineligible for general cognition, even when a

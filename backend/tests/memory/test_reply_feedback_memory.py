@@ -71,10 +71,8 @@ def test_one_off_and_relationship_are_conversation_only_even_in_forced_batches(s
     assert not L4Layer(object()).accepts(event, ctx)
 
 
-def test_ordinary_local_critique_and_broken_receipts_grant_no_preference_or_memory_authority():
+def test_broken_or_ineligible_receipts_grant_no_preference_or_memory_authority():
     for event in (
-        _event(None, content="我不喜欢你刚才这句"),
-        _event(None, content="I disliked your last reply"),
         _event("user", omit=("feedback_target_turn_id",)),
         _event("relationship", omit=("feedback_target_message_id",)),
         _event("user", content="x" * 1601),
@@ -346,11 +344,16 @@ async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_prefere
 @pytest.mark.parametrize("text", [
     "我喜欢刚才那道菜", "我不喜欢刚才那家餐厅", "我不喜欢你刚才说的那家餐厅",
     "我喜欢上面的房子", "我不喜欢你刚才这句，以后别叫我老板",
+    "我不喜欢你刚才这句。", "I disliked your last reply.",
+    "我不喜欢你刚才这句。我平时最爱喝乌龙茶。", "I disliked your last reply. I love orchids.",
 ])
-def test_recent_reference_alone_does_not_turn_ordinary_preferences_into_feedback(text):
+def test_ordinary_words_cannot_assign_feedback_scope_or_grant_fact_authority(text):
     event = _event(None, content=text)
     assert "reply_feedback_scope" not in (event.metadata_json or {})
     assert event_allows_l2_projection(event)
+    policy = resolve_l2_policy(classify_event_evidence(event))
+    assert policy.l1_retrieval_scope == "review_required"
+    assert not policy.allow_assertion_write and not policy.allow_graph_write
 
 
 @pytest.mark.parametrize("text", [

@@ -10,7 +10,6 @@ from ..events.reply_feedback import (
     MAX_FEEDBACK_LENGTH,
     REPLY_FEEDBACK_FIELDS,
     REPLY_FEEDBACK_SCOPES,
-    is_local_reply_critique,
 )
 
 LOCAL_FEEDBACK_REASON = "user_local_reply_feedback"
@@ -37,9 +36,7 @@ def chat_learning_metadata(payload: Mapping[str, Any]) -> dict[str, Any] | None:
         return {"learning_declined": True}
     scope = chat_learning_scope(payload)
     if scope is None:
-        if payload.get("interaction_kind") or payload.get("explicit_memory") is True:
-            return None
-        return {"reply_feedback_scope": "turn"} if is_local_reply_critique(text) else None
+        return None
     if not text.strip() or len(text) > MAX_FEEDBACK_LENGTH or payload.get("interaction_kind"):
         return {"reply_feedback_scope": "turn"}
     return {

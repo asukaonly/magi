@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
 from ..events.explicit_memory import declines_learning
-from ..events.reply_feedback import is_local_reply_critique
 from ..memory.authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
@@ -33,11 +32,7 @@ def select_turn_observations(
 ) -> list[InteractionObservation]:
     """Reserve one whole-utterance slot per turn, also when replaying a frozen batch."""
     message = user_message.strip()
-    if (
-        len(message) > MAX_NORM_CONTENT_CHARS
-        or not is_authored_observation_source(user_message)
-        or (not relationship_feedback and is_local_reply_critique(message))
-    ):
+    if len(message) > MAX_NORM_CONTENT_CHARS or not is_authored_observation_source(user_message):
         return []
     ordinary: list[InteractionObservation] = []
     norm = None
