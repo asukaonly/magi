@@ -12,16 +12,6 @@ from .lexical_cues import GENERIC_TERMS, content_terms
 
 # Preserve short referents when segmentation splits off their single-character noun.
 _POINTED = re.compile(r"[这那][本辆张扇块所把件只家封首双台条间支位][\u4e00-\u9fff]")
-_SHIFT = re.compile(
-    r"^(?:换个话题|说点别的|对了[，,]|另外[，,]|话说回来|顺便说|by the way\b|unrelated\b|anyway\b)",
-    re.I,
-)
-_FOLLOW_UP = re.compile(
-    r"^(?:[他她它]|那[个把件次天些块]|这[个把件次些块]|后来|结果|可是|接着|可我|然后|其实|所以|"
-    r"我(?:问|说|跟|给|把|和|觉得|以为|想|看)[他她它那这]|(?:he|she|it|they|then|that|this|but)\b)"
-    r"|[把给跟问等让和替][他她它]|[他她它](?:是不是|又|还|就|说|也)|\b(?:him|her|it|them)\b",
-    re.I,
-)
 
 
 def _local_terms(text: str, segmented: set[str]) -> frozenset[str]:
@@ -98,18 +88,11 @@ class ReflectionSituation:
 
     @classmethod
     def prepare(cls, query: str, hints: ReflectionHints) -> ReflectionSituation:
-        """Resolve only a local continuation. Replies may discourage repeats, never create anchors."""
+        """Keep user turns distinct. Only candidate matching can establish relevance."""
         cues = AttentionQuery.prepare(query, hints.exchanges)
         text = query.strip()
         current = _local_terms(text, cues.terms)
-        follows = bool(
-            current and len(text) <= 80 and not _SHIFT.search(text)
-            and _FOLLOW_UP.search(text)
-        )
-        previous = (
-            terms_for(hints.exchanges[0].user_text)
-            if follows and hints.exchanges else frozenset()
-        )
+        previous = terms_for(hints.exchanges[0].user_text) if current and hints.exchanges else frozenset()
         # A selected L0 item or a verified prior user quote can substantiate a
         # subject already in view. Neither is allowed to choose a topic alone.
         support: set[str] = set()

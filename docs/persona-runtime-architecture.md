@@ -965,7 +965,12 @@ The service cannot reflect while stopped or while the host sleeps.
 
 Only ordinary chat with implicit memory enabled can pass the already visible
 [attention exchanges](memory-system/attention.md#turn-local-prompt-selection)
-to journal selection. The latest user turn can disambiguate a continuation.
+to journal selection. The latest user turn can disambiguate a continuation
+only for a thought it actually matches. A continuation also needs current
+semantic support or coverage of the current substantive terms by the
+perspective or its applicability. A pronoun, a discourse marker or the
+absence of vectors cannot supply that support. A new subject may therefore
+withhold a thought even when the earlier user turn named its topic.
 Assistant terms can damp repeats only. Active direct attention in the same
 user session and a pinned association's user side can corroborate an existing
 cue. These hints are ephemeral. Never append them to search or embedding

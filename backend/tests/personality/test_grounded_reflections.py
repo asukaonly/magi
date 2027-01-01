@@ -533,7 +533,10 @@ async def test_continuation_can_rank_but_cannot_authorize_a_restricted_subject(h
     assert await h.service.reflect("u1", "p1") == "completed"
     prior = AttentionExchange("t1", "How about maintenance?", "Let's see.")
     hints = ReflectionHints(exchanges=(prior,))
-    query = "It needs repairs."
+    assert not (await h.service.chat_state(
+        user_id="u1", persona_id="p1", query="It needs repairs.", hints=hints,
+    )).entries
+    query = "Speed?"
     assert not await h.service.relevant(user_id="u1", persona_id="p1", query=query)
     state = await h.service.chat_state(user_id="u1", persona_id="p1", query=query, hints=hints)
     assert state.entries

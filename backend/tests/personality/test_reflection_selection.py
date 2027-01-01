@@ -65,6 +65,35 @@ def test_focus_follows_a_pronoun_but_not_an_assistant_guess():
     cues = ReflectionSituation.prepare("它又挂住了。", hints)
     result = select_reflections([wrong, right], cues, {"1": Similarity(.35), "2": Similarity(.49)})
     assert result.selected == (right.thought,)
+    assert result.decisions[1].route == "continuation"
+
+
+def test_previous_subject_cannot_activate_unrelated_messages_or_rescue_a_partial_quote():
+    prior = AttentionExchange("t1", "The kettle stopped working.", "Maybe the wiring")
+    hints = ReflectionHints(exchanges=(prior,))
+    old = candidate("kettle", content="Check the leak first.")
+    for query in ("It is raining.", "By the way, it is raining.", "He found a leak in his roof.", "…"):
+        assert not select_reflections([old], ReflectionSituation.prepare(query, hints), {}).selected
+    cut = candidate(topic="kettle", quote="小周没替我接话")
+    assert not select_reflections([cut], ReflectionSituation.prepare("快帮我接一句", hints), {}).selected
+
+
+def test_continuation_requires_current_support_for_the_same_candidate():
+    hints = ReflectionHints(exchanges=(AttentionExchange("t", "The kettle stopped working", "Maybe the wiring"),))
+    old = candidate("kettle", content="Check the leak first.")
+    bare = ReflectionSituation.prepare("Leak?", hints)
+    assert not select_reflections([old], situation("Leak?"), {}).selected
+    assert select_reflections([old], bare, {}).selected == (old.thought,)
+    question = ReflectionSituation.prepare("Water underneath?", hints)
+    assert not select_reflections([old], question, {}).selected
+    assert select_reflections([old], question, {"1": Similarity(.38)}).selected == (old.thought,)
+    unrelated = candidate("wiring")
+    assert not select_reflections([unrelated], question, {"1": Similarity(.38)}).selected
+    chinese = ReflectionHints(exchanges=(AttentionExchange("t", "电饭煲刚修好", "清理了电路板"),))
+    rice = candidate("电饭煲", content="电源要检查。")
+    assert select_reflections([rice], ReflectionSituation.prepare("电源？", chinese), {}).selected
+    for query in ("公交车站有个小孩，抱着他的小狗。", "换个话题，他回来了。", "她在广州工作。"):
+        assert not select_reflections([rice], ReflectionSituation.prepare(query, chinese), {}).selected
 
 
 def test_new_subject_displaces_continuation_and_repeated_topic_does_not_fill_second_slot():

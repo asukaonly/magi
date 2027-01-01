@@ -119,25 +119,23 @@ def _admit(
     corroborated = bool(subject & (match.scope | match.perspective | match.supported))
     # A short substring in a quote may cut across a different word. Never
     # treat that accidental match as an event or a reason to fall back to analogy.
-    if (len(subject) == 1 and not (match.topic or corroborated or match.previous)
-            and not (match.scope or match.perspective)):
+    partial_quote = False
+    if len(subject) == 1 and not (match.topic or match.scope or match.perspective):
         term = next(iter(subject))
-        if (re.fullmatch(r"[\u3400-\u9fff]{2}", term)
-                and all(term in partial_pairs(quote) for quote in item.user_quotes if term in quote)):
-            return "none", "partial_quote"
-    if subject and (corroborated or len(subject) > 1 or similarity.semantic is None
-                    or max(body, topic) >= 0.40):
+        partial_quote = bool(re.fullmatch(r"[\u3400-\u9fff]{2}", term)) and all(
+            term in partial_pairs(quote) for quote in item.user_quotes if term in quote
+        )
+    if subject and not partial_quote and (
+        corroborated or len(subject) > 1 or similarity.semantic is None or max(body, topic) >= 0.40
+    ):
         return "episode", "current_subject"
 
     # An unresolved question is about a specific incident. Do not transfer
     # speculation about the participants to a different person or event.
     if item.thought.kind == "open_question":
         return "none", "unanchored_question"
-    if match.previous and (match.perspective or body >= 0.32 or similarity.semantic is None):
-        return "continuation", "previous_subject"
-    # A repeated word in two fields of the same interpretation is one clue.
-    # Without a subject or continuation, require independent situation support.
-    if not subject and not match.previous:
+    # Repeating a cue in two fields is not independent support.
+    if not subject:
         focus = match.scope | match.perspective
         if (len(focus) == 1 and match.scope == match.perspective
                 and not (scope >= 0.55 and body >= 0.55 and topic >= 0.40)):
@@ -146,6 +144,12 @@ def _admit(
             pair in item.scope and pair in item.thought.content for pair in cues.fragments
         ):
             return "none", "partial_situation"
+    # A previous subject may disambiguate a current cue. Without semantic
+    # support, a partial match cannot explain the rest of a new message.
+    if match.previous and (body >= 0.32 or cues.current <= (match.scope | match.perspective)):
+        return "continuation", "previous_subject"
+    if partial_quote:
+        return "none", "partial_quote"
     if match.scope and (match.perspective or len(match.scope) > 1 or body >= 0.44):
         return "application", "applicable_cue"
     if match.perspective and (body >= 0.50 or len(match.perspective) > 1 or applicable_view):
@@ -153,11 +157,9 @@ def _admit(
 
     # A similar situation can recur in a different story. A scope and the
     # viewpoint should independently agree, especially on a short follow-up.
-    if len(cues.current) >= 2 or cues.previous:
+    if len(cues.current) >= 2:
         if applicable_view:
             return "analogy", "applicability_and_view"
-        if cues.previous and topic >= 0.42 and body >= 0.45:
-            return "analogy", "topic_and_view"
         if (body >= 0.61 and (similarity.topic is None or max(topic, scope) >= 0.40)
                 or body >= 0.55 and topic >= 0.40 and scope >= 0.40):
             return "analogy", "strong_paraphrase"
