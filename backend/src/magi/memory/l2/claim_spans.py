@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from ...events.events import EventTypes
+from ..event_contracts import MemoryEvent
 from ..reply_feedback import feedback_scope
 from ..use_context import native_chat
 from .batch_models import L2BatchEvent, L2EventWindow
@@ -25,7 +26,8 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _ranges(event: L2BatchEvent) -> Iterator[tuple[int, int]]:
+def eligible_evidence_ranges(event: L2BatchEvent | MemoryEvent) -> Iterator[tuple[int, int]]:
+    """Only original authored ranges can ground claims and catalog mentions."""
     role = event.author_type.strip().casefold()
     if role == "assistant" or (event.source == "chat" and role != "user"):
         return
@@ -45,10 +47,29 @@ def _sentences(content: str, start: int, end: int) -> Iterator[tuple[int, int]]:
         yield start, end
 
 
-def _provenance(event: L2BatchEvent) -> tuple[str | None, ...]:
-    return (
-        event.source, event.event_type, event.author_type, event.user_id,
-        event.session_id, event.content_source, feedback_scope(event.metadata_json),
+@dataclass(frozen=True, slots=True)
+class _Provenance:
+    source: str
+    event_type: str
+    author_type: str
+    user_id: str | None
+    session_id: str | None
+    content_source: str
+    feedback: str | None
+    authored_chat: bool
+
+
+def _provenance(event: L2BatchEvent) -> _Provenance:
+    feedback = feedback_scope(event.metadata_json)
+    return _Provenance(
+        source=event.source, event_type=event.event_type, author_type=event.author_type,
+        user_id=event.user_id, session_id=event.session_id, content_source=event.content_source,
+        feedback=feedback,
+        authored_chat=(
+            event.author_type == "user" and event.event_type == EventTypes.USER_MESSAGE
+            and event.content_source == "event_content" and not feedback
+            and not event.metadata_json.get("interaction_kind") and native_chat(event.to_dict())
+        ),
     )
 
 
@@ -62,7 +83,7 @@ class ClaimSpan:
     end: int
     text: str
     content_hash: str
-    provenance: tuple[str | None, ...]
+    provenance: _Provenance
 
     def locate(self, event: L2BatchEvent, quote: str) -> tuple[int, int] | None:
         """Fail closed if the recipient, source text or attribution has changed."""
@@ -73,7 +94,7 @@ class ClaimSpan:
             or (feedback_scope(event.metadata_json) == "user" and quote != event.content.strip())
             or event.content[self.start:self.end] != quote
             or _digest(event.content) != self.content_hash
-            or not any(a <= self.start < self.end <= b for a, b in _ranges(event))
+            or not any(a <= self.start < self.end <= b for a, b in eligible_evidence_ranges(event))
         ):
             return None
         return self.start, self.end
@@ -123,7 +144,8 @@ class ClaimSpanIndex:
             rendered = []
             complete = True
             label = labels[event.event_id]
-            for item in _event_parts(event, label):
+            provenance = _provenance(event)
+            for item in _event_parts(event, label, provenance):
                 if isinstance(item, ClaimSpan):
                     by_ref[item.ref] = item
                     rendered.append(f"[{item.ref}] {item.text}")
@@ -131,27 +153,21 @@ class ClaimSpanIndex:
                     complete = False
                     rendered.append(item)
             lines[event.event_id] = tuple(rendered)
-            if (
-                complete and rendered and event.author_type == "user"
-                and event.event_type == EventTypes.USER_MESSAGE and event.content_source == "event_content"
-                and not feedback_scope(event.metadata_json) and not event.metadata_json.get("interaction_kind")
-                and native_chat(event.to_dict())
-            ):
+            if complete and rendered and provenance.authored_chat:
                 messages[label] = event.event_id
         return cls(MappingProxyType(by_ref), MappingProxyType(lines), MappingProxyType(messages))
 
 
-def _event_parts(event: L2BatchEvent, label: str) -> Iterator[ClaimSpan | str]:
+def _event_parts(event: L2BatchEvent, label: str, provenance: _Provenance) -> Iterator[ClaimSpan | str]:
     """Bind feedback as one instruction. Other events use authored sentences."""
     content = event.content
     if event.author_type.strip().casefold() == "assistant":
         yield content
         return
     digest = _digest(content)
-    provenance = _provenance(event)
     sequence = 0
-    instruction = feedback_scope(event.metadata_json) == "user"
-    for left, right in _ranges(event):
+    instruction = provenance.feedback == "user"
+    for left, right in eligible_evidence_ranges(event):
         if left or right < len(content):
             yield f"[source characters {left}:{right}, structural material excluded]"
             if instruction:

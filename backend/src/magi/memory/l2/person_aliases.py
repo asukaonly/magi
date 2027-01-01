@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...events.events import EventTypes
 from .batch_models import L2BatchEvent
 from .claim_spans import ClaimSpan, ClaimSpanIndex
 from .entities.identity import normalized_entity_name
@@ -45,7 +44,7 @@ def bind_person_aliases(rows: object, spans: ClaimSpanIndex) -> list[PersonAlias
         left, right = spans.by_ref.get(row["name_ref"]), spans.by_ref.get(row["alias_ref"])
         if (
             left is None or right is None or left.event_id != right.event_id
-            or left.provenance != ("chat", EventTypes.USER_MESSAGE, "user")
+            or not left.provenance.authored_chat or left.provenance != right.provenance
             or not valid_entity_name(name) or not valid_entity_name(alias)
             or normalized_entity_name(name) == normalized_entity_name(alias)
             or name not in left.text or alias not in right.text

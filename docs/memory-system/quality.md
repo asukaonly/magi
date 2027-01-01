@@ -134,8 +134,9 @@ Name and alias indexes omit ambiguous labels instead of selecting the first row.
 
 An affirmative chat introduction can establish a person’s name and nickname in
 one source event. The model cites current sentence references for both labels.
-The host checks distinct literal occurrences in the same user-authored message
-and rechecks that snapshot at projection. A separate identity review reads the
+The host checks distinct literal occurrences in the same original user-authored
+chat message. At projection it rechecks the full source snapshot, including its
+user, session, author, content source and feedback role. A separate identity review reads the
 whole cited message only for these proposals. An unsupported or absent proposal,
 an alternate spelling from the entity list, or a model ID cannot create a new
 nickname link. Both mentions retain that event ID. A later introduction of a

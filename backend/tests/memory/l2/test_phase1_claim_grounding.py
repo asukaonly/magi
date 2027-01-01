@@ -516,3 +516,28 @@ def test_fresh_input_claims_have_exact_stable_grounding(case: dict[str, Any]) ->
         claim.evidence_text.encode("utf-8")
     ).hexdigest()
     assert locator.get("attribution") == expected["attribution"]
+
+
+def test_alias_uses_the_authored_chat_role_and_rechecks_the_bound_snapshot():
+    from dataclasses import replace
+
+    from magi.events.events import EventTypes
+    from magi.memory.l2.person_aliases import bind_person_aliases
+
+    event = L2BatchEvent(
+        "message", "Morgan called. I call her Mo.", source="chat",
+        user_id="owner", session_id="thread", event_type=EventTypes.USER_MESSAGE,
+    )
+    proposal = {"name": "Morgan", "alias": "Mo", "name_ref": "E1.S1", "alias_ref": "E1.S2"}
+    index = _index(L2EventWindow(events=[event]))
+    [declaration] = bind_person_aliases([proposal], index)
+    assert declaration.locate(event) == 0
+    for changed in (
+        replace(event, user_id="other"), replace(event, session_id="other"),
+        replace(event, content_source="pinned_payload"), replace(event, memory_domain="external_activity"),
+        replace(event, metadata_json={"history_import": {}}),
+    ):
+        assert declaration.locate(changed) is None
+    for changes in ({"source_connection_id": "feed"}, {"interaction_kind": "feedback"}):
+        foreign = replace(event, metadata_json=changes)
+        assert not bind_person_aliases([proposal], _index(L2EventWindow(events=[foreign])))
