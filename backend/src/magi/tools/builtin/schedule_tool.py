@@ -81,7 +81,10 @@ class ScheduleTool(CapabilityTool):
             "domains": ["automation", "scheduler"],
             "operations": ["list", "create", "update", "delete", "run"],
             "search_terms": ["定时任务", "周期执行", "重复提醒", "定期运行", "任务调度", "timer", "recurring"],
-            "tool_hint": "Use for reminders and recurring agent tasks; do not emulate scheduling with shell sleeps.",
+            "tool_hint": (
+                "Use for recurring or automated agent schedules; for simple one-time personal reminders "
+                "prefer personal_task_update with remind_at. Do not emulate scheduling with shell sleeps."
+            ),
         }
 
     async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:

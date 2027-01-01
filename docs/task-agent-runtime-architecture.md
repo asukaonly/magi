@@ -3013,10 +3013,12 @@ respects the configured concurrency limit.
 
 The model-facing schedule tool derives owner, session and resolved workspace
 from the host. The same scope restricts discovery, execution history, updates,
-manual runs and removal. Creating, enabling, or manually running a
-conversation-bound schedule validates that the canonical workspace directory
-exists with the same check enforced at dispatch, while read, pause, and
-removal operations remain available for cleanup. Other conversations, system jobs and desktop-created
+manual runs and removal. Conversation-bound schedules that select workspace
+tools validate that the canonical workspace directory exists on creation,
+enabled updates, manual runs, and dispatch using the same check, while read,
+pause, and removal operations remain available for cleanup. Schedules that do
+not select workspace tools run without binding a workspace directory and work
+even in conversations without a workspace. Other conversations, system jobs and desktop-created
 definitions remain outside this tool. Creation uses a durable identifier
 receipt. Mutations compare revisions and handler admission checks the active
 revision inside the transaction. A manual run cannot override a user agent

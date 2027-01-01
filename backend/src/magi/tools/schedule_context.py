@@ -81,16 +81,19 @@ def schedule_service(
     scheduler = active_scheduler()
     user, session = host.caller_user_id, host.caller_session_id
     workspace_raw = str(host.workspace or "").strip()
-    if not (scheduler and host.execution_preset == "chat" and workspace_raw and user and session):
+    if not (scheduler and host.execution_preset == "chat" and user and session):
         return CapabilityServices()
     command = parse_command(parameters)
-    workspace = Path(workspace_raw).expanduser()
+    workspace = Path(workspace_raw).expanduser() if workspace_raw else None
 
     async def manage() -> ToolResult:
         try:
+            resolved_workspace = (
+                str(await asyncio.to_thread(workspace.resolve)) if workspace is not None else None
+            )
             actor = ScheduleActorContext(
                 agent_id=host.agent_id, user_id=user, session_id=session,
-                workspace_path=str(await asyncio.to_thread(workspace.resolve)),
+                workspace_path=resolved_workspace,
             )
             if active_scheduler() is not scheduler:
                 raise SchedulePermissionError("The scheduler changed before dispatch.")

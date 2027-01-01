@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from magi.core.tool_scope import scheduled_reads
+from magi.core.tool_scope import requires_scheduled_workspace, scheduled_reads
 
 from .contracts import (
     ScheduleDefinition,
@@ -59,11 +59,13 @@ class ScheduleActorContext:
     agent_id: str
     user_id: str
     session_id: str
-    workspace_path: str
+    workspace_path: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.user_id or not self.session_id or not self.workspace_path:
-            raise SchedulePermissionError("A foreground conversation and workspace are required")
+        if not self.user_id or not self.session_id:
+            raise SchedulePermissionError("A foreground conversation is required")
+        if self.workspace_path is not None and not self.workspace_path.strip():
+            raise SchedulePermissionError("Workspace path must be non-empty when present")
 
     @classmethod
     def origin(cls, schedule: ScheduleDefinition) -> ScheduleActorContext | None:
@@ -73,17 +75,20 @@ class ScheduleActorContext:
             raise SchedulePermissionError("Execution scope is not a target parameter")
         if not SCOPE_FIELDS.intersection(metadata):
             return None
+        raw_workspace = metadata.get("workspace_path")
+        if raw_workspace is not None and (not isinstance(raw_workspace, str) or not raw_workspace.strip()):
+            raise SchedulePermissionError("A valid schedule origin is required")
         if (
             schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK
             or schedule.schedule_id != schedule.target_key
             or metadata.get("owner_kind") != USER_SCHEDULE_OWNER_KIND
             or not all(isinstance(metadata.get(key), str) and metadata[key].strip()
-                       for key in ("user_id", "session_id", "workspace_path", "created_by_agent"))
+                       for key in ("user_id", "session_id", "created_by_agent"))
         ):
             raise SchedulePermissionError("A valid schedule origin is required")
         return cls(
             agent_id=metadata["created_by_agent"], user_id=metadata["user_id"],
-            session_id=metadata["session_id"], workspace_path=metadata["workspace_path"],
+            session_id=metadata["session_id"], workspace_path=raw_workspace,
         )
 
     def owns(self, schedule: ScheduleDefinition) -> bool:
@@ -287,20 +292,33 @@ class ScheduleManagementService:
         return serialize_schedule(schedule, await self.repository.get_schedule_runtime_state(schedule))
 
     async def _require_valid_workspace(self) -> None:
-        if not await asyncio.to_thread(is_valid_scheduled_workspace, self._actor.workspace_path):
+        if not self._actor.workspace_path or not await asyncio.to_thread(
+            is_valid_scheduled_workspace, self._actor.workspace_path
+        ):
             raise SchedulePermissionError("A valid existing workspace directory is required")
 
     async def create_user_agent_task_schedule(self, raw: dict[str, Any]) -> dict[str, Any]:
-        await self._require_valid_workspace()
         actor = self._actor
         title = _string_value(raw.get("title"), "Scheduled agent task")[:120]
         trigger = _normalize_trigger(raw)
         target_payload = _normalize_target({**raw, "title": title})
+        if requires_scheduled_workspace(target_payload["selected_tools"]):
+            await self._require_valid_workspace()
         schedule_id = _string_value(raw.get("schedule_id")) or f"agent-task:{uuid4().hex[:16]}"
         if not schedule_id.startswith("agent-task:"):
             schedule_id = f"agent-task:{schedule_id}"
         if len(schedule_id) > 300:
             raise ScheduleManagementError("Schedule ID is too long")
+        metadata: dict[str, Any] = {
+            "owner_kind": USER_SCHEDULE_OWNER_KIND,
+            "target_kind": USER_AGENT_TARGET_KIND,
+            "display_name": title,
+            "created_by_agent": actor.agent_id,
+            "user_id": actor.user_id,
+            "session_id": actor.session_id,
+        }
+        if actor.workspace_path is not None:
+            metadata["workspace_path"] = actor.workspace_path
         definition = ScheduleDefinition(
             schedule_id=schedule_id,
             target_type=ScheduledTargetType.USER_AGENT_TASK,
@@ -308,15 +326,7 @@ class ScheduleManagementService:
             trigger=trigger,
             target_payload=target_payload,
             enabled=bool(raw.get("enabled", True)),
-            metadata={
-                "owner_kind": USER_SCHEDULE_OWNER_KIND,
-                "target_kind": USER_AGENT_TARGET_KIND,
-                "display_name": title,
-                "created_by_agent": actor.agent_id,
-                "workspace_path": actor.workspace_path,
-                "user_id": actor.user_id,
-                "session_id": actor.session_id,
-            },
+            metadata=metadata,
         )
         saved = await self._scheduler.schedule(definition, create_only=True)
         if not self._actor.owns(saved):
@@ -337,7 +347,7 @@ class ScheduleManagementService:
             metadata["display_name"] = title[:120]
             target_payload["title"] = title[:120]
         next_enabled = bool(patch.get("enabled")) if patch.get("enabled") is not None else existing.enabled
-        if next_enabled:
+        if next_enabled and requires_scheduled_workspace(target_payload["selected_tools"]):
             await self._require_valid_workspace()
         next_schedule = ScheduleDefinition(
             schedule_id=existing.schedule_id,
@@ -361,7 +371,9 @@ class ScheduleManagementService:
 
     async def run_user_schedule(self, schedule_id: str) -> dict[str, Any]:
         existing = await self._owned(schedule_id)
-        await self._require_valid_workspace()
+        target = AgentTaskTarget.parse(existing.target_payload)
+        if requires_scheduled_workspace(target.selected_tools):
+            await self._require_valid_workspace()
         result = await self._scheduler.execute_schedule(
             schedule_id, manual=True, expected_revision=existing.revision,
         )

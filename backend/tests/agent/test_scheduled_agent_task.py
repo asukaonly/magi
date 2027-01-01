@@ -252,6 +252,30 @@ async def test_scheduled_workspace_is_checked_again_after_persistence(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_non_workspace_scheduled_reminder_omits_workspace_and_survives_deleted_dir(tmp_path):
+    from magi.agent.background import BackgroundTask, BackgroundTaskSpec
+    from magi.agent.scheduled_agent_task import verify_scheduled_scope
+
+    missing = tmp_path.resolve() / "deleted-workspace"
+    context = _context()
+    context.schedule.target_payload["selected_tools"] = []
+    context.schedule.metadata["workspace_path"] = str(missing)
+    spec = build_background_spec_from_schedule(context)
+    assert spec.workspace_path is None
+    task = BackgroundTask.new(BackgroundTaskSpec.from_dict(spec.to_dict()))
+    await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
+
+    # Tampering to attach a workspace or a file tool without matching scope is rejected.
+    task.spec.workspace_path = str(tmp_path.resolve())
+    with pytest.raises(PermissionError):
+        await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
+    task.spec.workspace_path = None
+    task.spec.selected_tools = ["file_read"]
+    with pytest.raises(PermissionError):
+        await verify_scheduled_scope(task, read_schedule=AsyncMock(return_value=context.schedule))
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("when", ["before_enqueue", "after_enqueue"])
 async def test_edit_at_same_firing_time_survives_previous_attempt(tmp_path, when):
     import time

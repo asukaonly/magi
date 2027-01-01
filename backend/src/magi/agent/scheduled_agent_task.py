@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import uuid4
 
+from ..core.tool_scope import requires_scheduled_workspace
 from ..identity import CANONICAL_LOCAL_USER
 from ..scheduler.management import AgentTaskTarget, ScheduleActorContext, is_valid_scheduled_workspace
 
@@ -33,11 +34,15 @@ async def verify_scheduled_scope(task: BackgroundTask, *, read_schedule: Schedul
     """Revalidate the live recurring instruction and its host-selected directory."""
     spec = task.spec
     trigger = spec.trigger
+    needs_workspace = requires_scheduled_workspace(spec.selected_tools)
+    invalid_desktop_scope = not spec.session_id and (
+        spec.workspace_path is not None or spec.user_id != CANONICAL_LOCAL_USER
+    )
+    invalid_chat_scope = bool(spec.session_id) and (needs_workspace != bool(spec.workspace_path))
     if (
         not spec.origin_matches or trigger.correlation != [spec.origin_turn_id]
         or spec.execution_preset != "scheduled" or spec.allow_memory_lookup
-        or bool(spec.session_id) != bool(spec.workspace_path)
-        or (not spec.session_id and spec.user_id != CANONICAL_LOCAL_USER)
+        or invalid_desktop_scope or invalid_chat_scope
     ):
         raise PermissionError("Invalid scheduled execution scope")
     # A one-shot schedule is consumed in the enqueue transaction's settlement.
@@ -67,6 +72,11 @@ def _spec_for_schedule(schedule: ScheduleDefinition, run_id: str) -> BackgroundT
     prompt = target.prompt
     user_id = origin.user_id if origin else CANONICAL_LOCAL_USER
     title = target.title or schedule.metadata.get("display_name")
+    workspace_path = (
+        origin.workspace_path
+        if origin and origin.workspace_path and requires_scheduled_workspace(target.selected_tools)
+        else None
+    )
     return BackgroundTaskSpec(
         run_id=run_id,
         user_id=user_id,
@@ -75,7 +85,7 @@ def _spec_for_schedule(schedule: ScheduleDefinition, run_id: str) -> BackgroundT
         title=title.strip() if isinstance(title, str) and title.strip() else prompt.splitlines()[0][:80],
         goal=prompt,
         selected_tools=target.selected_tools,
-        workspace_path=origin.workspace_path if origin else None,
+        workspace_path=workspace_path,
         execution_preset="scheduled",
         allow_memory_lookup=False,
         trigger=RunTrigger(

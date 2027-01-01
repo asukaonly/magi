@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from magi.utils.workspace_access import SCOPED_TOOLS
+
 _READS = frozenset({
     "current_time", "file_read", "file_list", "file_info", "file_diff", "verify", "grep", "glob",
     "weather", "web-search", "web-fetch", "request_reasoning_depth",
@@ -80,3 +82,8 @@ def scheduled_reads(names: object) -> list[str]:
     ):
         raise ValueError("Scheduled tasks only support unattended reads without private recall")
     return list(dict.fromkeys(names))
+
+
+def requires_scheduled_workspace(selected_tools: Iterable[str]) -> bool:
+    """Return whether any selected scheduled tool accesses a bound workspace."""
+    return any(name in SCOPED_TOOLS for name in selected_tools)

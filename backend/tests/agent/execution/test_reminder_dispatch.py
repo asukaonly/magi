@@ -408,73 +408,6 @@ async def test_retime_existing_schedule_does_not_require_resending_prompt(remind
     result, now = await _run_reminder(runtime_paths_with_schema, "schedule", schedule_id=schedule_id)
     saved = await scheduler.get_schedule(schedule_id)
     assert saved.trigger.config["run_at"] == now.timestamp() + 300
-
-
-@pytest.mark.asyncio
-async def test_default_session_workspace_scheduled_reminder_survives_real_dispatch(
-    reminder_runtime, runtime_paths_with_schema, monkeypatch,
-):
-    import asyncio
-    from functools import partial
-    from magi.agent.background import BackgroundTaskManager, BackgroundTaskRunResult, BackgroundTaskStatus
-    from magi.agent.scheduled_agent_task import UserAgentTaskScheduleContributor, verify_scheduled_scope
-    from magi.api.routers import config as config_router
-    from magi.api.routers.config_schemas import SystemConfigModel
-    from magi.api.routers.messages_common import get_default_chat_workspace_path
-    from magi.config.models import BackgroundTasksSettings
-
-    _, scheduler = reminder_runtime
-    paths = runtime_paths_with_schema
-    monkeypatch.setenv("MAGI_HOME", str(paths.base_dir))
-    monkeypatch.setattr(config_router, "_build_system_config", lambda mask_secrets=True: SystemConfigModel())
-    # Simulate a pre-fix installation where chat-workspace does not yet exist before session creation.
-    if paths.chat_workspace_dir.exists():
-        paths.chat_workspace_dir.rmdir()
-    session_workspace = get_default_chat_workspace_path()
-    assert session_workspace == str(paths.chat_workspace_dir.resolve())
-    assert paths.chat_workspace_dir.is_dir()
-
-    executed = asyncio.Event()
-
-    async def run_reminder_task(task, cancel_token):
-        executed.set()
-        return BackgroundTaskRunResult(
-            status=BackgroundTaskStatus.SUCCEEDED,
-            summary="该喝水啦。",
-        )
-
-    store = BackgroundTaskStore(db_path=str(paths.background_tasks_db_path))
-    manager = BackgroundTaskManager(
-        store=store,
-        run_fn=run_reminder_task,
-        settings=BackgroundTasksSettings(enabled=True),
-    )
-    manager.register_trigger_guard(
-        "scheduled",
-        partial(verify_scheduled_scope, read_schedule=scheduler.get_schedule),
-    )
-    contributor = UserAgentTaskScheduleContributor(manager)
-    await contributor.register_schedules(scheduler)
-    await manager.start()
-    try:
-        result, _ = await _run_reminder(paths, "schedule", execution_workspace=session_workspace)
-        assert result.succeeded and result.content == CONFIRMATION
-        schedules = await scheduler.repository.list_schedules(enabled_only=True)
-        (scheduled,) = [row for row in schedules if row.trigger.trigger_type is TriggerType.ONCE]
-
-        await dispatch_scheduled_job(scheduled.schedule_id)
-        await asyncio.wait_for(executed.wait(), timeout=5.0)
-
-        executions = await scheduler.repository.list_executions(schedule_id=scheduled.schedule_id)
-        assert len(executions) == 1
-        assert executions[0]["status"] == "success"
-        assert executions[0]["result_message"] == "background_task_enqueued"
-        tasks = await store.list_tasks()
-        assert len(tasks) == 1
-        assert tasks[0].spec.goal == "提醒用户：该喝水啦。"
-        assert tasks[0].spec.workspace_path == session_workspace
-    finally:
-        await manager.stop()
     assert saved.target_payload == existing["target_payload"]
     assert not result.tool_failures and result.effects.applied == 1
     assert result.succeeded and result.content == CONFIRMATION
@@ -600,6 +533,6 @@ async def test_default_session_workspace_scheduled_reminder_survives_real_dispat
         tasks = await store.list_tasks()
         assert len(tasks) == 1
         assert tasks[0].spec.goal == "提醒用户：该喝水啦。"
-        assert tasks[0].spec.workspace_path == session_workspace
+        assert tasks[0].spec.workspace_path is None
     finally:
         await manager.stop()

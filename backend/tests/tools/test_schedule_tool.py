@@ -355,7 +355,7 @@ async def test_schedule_confirms_persisted_state_before_privacy_projection(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_schedule_tool_rejects_missing_workspace_for_active_mutations_but_allows_cleanup(
+async def test_schedule_tool_rejects_missing_workspace_for_workspace_tools_but_allows_non_workspace_and_cleanup(
     tmp_path, monkeypatch
 ):
     from unittest.mock import AsyncMock
@@ -367,23 +367,51 @@ async def test_schedule_tool_rejects_missing_workspace_for_active_mutations_but_
     service.register_handler(ScheduledTargetType.USER_AGENT_TASK, handler)
     tool = ScheduleTool()
     missing_workspace = tmp_path / "missing-workspace"
-    spec = {
+    workspace_spec = {
+        "trigger": {"trigger_type": "once", "config": {"run_at": 4_000_000_000}},
+        "target": {"prompt": "Review project files.", "selected_tools": ["file_read"]},
+    }
+    reminder_spec = {
         "trigger": {"trigger_type": "once", "config": {"run_at": 4_000_000_000}},
         "target": {"prompt": "Remind me to drink water."},
     }
     try:
-        rejected = await invoke_tool(
-            tool, {"action": "add", "schedule": spec}, _context(missing_workspace)
-        )
-        assert not rejected.success
-        assert rejected.error_code == ToolErrorCode.PERMISSION_DENIED.value
+        # Workspace-tool schedule fails fast when workspace does not exist or is unset.
+        for ctx in (
+            _context(missing_workspace),
+            ToolExecutionContext(
+                agent_id="chat:test", task_id="turn-1", workspace="",
+                env_vars={"user_id": "user-1", "session_id": "session-1"},
+            ),
+        ):
+            rejected = await invoke_tool(tool, {"action": "add", "schedule": workspace_spec}, ctx)
+            assert not rejected.success
+            assert rejected.error_code == ToolErrorCode.PERMISSION_DENIED.value
         assert not await service.repository.list_schedules()
 
+        # Non-workspace reminder succeeds even in a workspace-less conversation.
+        no_workspace_ctx = ToolExecutionContext(
+            agent_id="chat:test", task_id="turn-1", workspace="",
+            env_vars={"user_id": "user-1", "session_id": "session-1"},
+        )
+        reminder = await invoke_tool(
+            tool, {"action": "add", "schedule_id": "water-noworkspace", "schedule": reminder_spec}, no_workspace_ctx
+        )
+        assert reminder.success
+        assert "workspace_path" not in reminder.data["schedule"]["metadata"]
+        ran_reminder = await invoke_tool(
+            tool, {"action": "run", "schedule_id": "agent-task:water-noworkspace"}, no_workspace_ctx
+        )
+        assert ran_reminder.success
+        assert handler.await_count == 1
+
+        # Workspace-tool schedule created on an existing directory blocks active mutations after deletion,
+        # while read, pause, and removal remain available for cleanup.
         workspace = tmp_path / "project-workspace"
         workspace.mkdir()
         owner = _context(workspace)
         created = await invoke_tool(
-            tool, {"action": "add", "schedule_id": "water", "schedule": spec}, owner
+            tool, {"action": "add", "schedule_id": "files", "schedule": workspace_spec}, owner
         )
         assert created.success
         schedule_id = created.data["schedule"]["schedule_id"]
@@ -393,7 +421,7 @@ async def test_schedule_tool_rejects_missing_workspace_for_active_mutations_but_
         run_rejected = await invoke_tool(tool, {"action": "run", "schedule_id": schedule_id}, owner)
         assert not run_rejected.success
         assert run_rejected.error_code == ToolErrorCode.PERMISSION_DENIED.value
-        handler.assert_not_awaited()
+        assert handler.await_count == 1
 
         enabled_update = await invoke_tool(
             tool, {"action": "update", "schedule_id": schedule_id, "patch": {"title": "Updated"}}, owner
