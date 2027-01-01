@@ -363,7 +363,8 @@ after resolving a conversational reference.
 - `subject_mentions` / `object_mentions` — role-specific query mentions, used before generic entity order
 - `answer_kind` — creator, place, topic, person, software, media, unknown
 - `entity_mentions` — raw entity names or mentions extracted from the query for resolution
-- `constraints` — controlled constraint list, not arbitrary graph queries
+- `constraints` — controlled constraints on a target or an interaction
+- `assertion_query` — registered fact slots and their requested value scope
 
 The semantic frame is the authoritative L2 role contract. Only explicit `object_mentions` authorize exact object-id constraints. Free-text catalog matches and category mentions are identity candidates, not proof that the query asks about that exact object. Top-level `entities`, `subject_hint`, and `predicate_family` are derived from it for older execution helpers rather than treated as a separate LLM contract. Explicit-subject grounding must bind the resolved subject entity before graph retrieval. If the semantic frame says the query is about a single explicit entity, the first matching `subject_mentions` entry is the graph subject and matching `object_mentions` entries remain object candidates. Collective multi-person queries that ask for shared, common, or mutual facts use `subject_mode=multi` / `relation_shape=shared_fact` and seed retrieval from every matching subject rather than forcing one person. L2 relationship results must also be scoped back through their `L1` evidence event IDs to the current memory owner; an edge that cannot be verified against the caller's L1 scope must not answer a fact-like query.
 
@@ -464,7 +465,9 @@ A phrase about an activity or mood cannot introduce a location. The knowledge
 retriever combines graph traversal and vector candidates. Relationship and
 assertion reads pass through `GovernedL2RecallView` with the same temporal
 bounds. The handler fuses the resulting candidates and projects the trace
-from that plan.
+from that plan. The predicate trace identifies explicit inputs, a successful
+embedding match or a supplied predicate family. An unresolved request has no
+predicate source. Ranking and graph hop limits belong to the execution plan.
 
 **`presence` in queries**: Creator affinity candidates are based on `presence`; `presence -> ON_PLATFORM -> software`, `presence -> PRESENCE_OF -> person/group/organization`. Default answers aggregate by identity; only explicit account/channel queries output by `presence`.
 

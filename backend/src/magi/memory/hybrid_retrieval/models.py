@@ -198,12 +198,8 @@ class L2Conditions:
     entities: Optional[List[str]] = None
     subject_hint: Optional[str] = None
     predicate_family: Optional[str] = None
-    relation_intent: Optional[str] = (
-        None  # English relation phrase from LLM, for embedding predicate resolution (RFC #65 P1)
-    )
-    predicate_source: Optional[str] = (
-        None  # "explicit"|"embedding"|"llm_family"|"keyword_fallback" (RFC #65 P1)
-    )
+    relation_intent: Optional[str] = None
+    predicate_source: Optional[str] = None
     allowed_evidence_classes: Optional[set[str]] = None
     evidence_focus_source: Optional[str] = (
         None  # "llm" | None; caller-supplied constraints retain their authority
@@ -217,8 +213,6 @@ class L2Conditions:
     include_episodes: bool = False
     include_experiences: bool = False
     relation_direction: Optional[str] = None
-    hop_count: int = 1
-    status_filter: Optional[List[str]] = None
     context_scope: Dict[str, Any] = field(default_factory=dict)
     semantic_frame: Optional["L2SemanticFrame"] = None
     allow_soft_edges: bool = True  # permit SEMANTIC_CONTEXT soft-edge sparse fallback (RFC #65 P2)
@@ -236,7 +230,6 @@ class SemanticConstraint:
     facet: Literal["platform", "located_in", "category"]
     raw_value: str
     resolved_entity_id: Optional[str] = None
-    resolved_facet_value: Optional[str] = None
 
 
 @dataclass
@@ -254,7 +247,6 @@ class L2SemanticFrame:
     query_family: Literal["affinity", "relationship", "profile", "activity", "lookup"]
     subject_scope: Literal["self", "explicit", "multi", "none"]
     answer_kind: Literal["creator", "place", "topic", "person", "software", "media", "unknown"]
-    answer_unit: Literal["identity", "presence", "place", "topic", "mixed"] = "mixed"
     subject_mode: Literal["self", "single", "multi", "none"] = "none"
     relation_shape: Literal[
         "single_fact",
@@ -269,7 +261,6 @@ class L2SemanticFrame:
     object_mentions: List[str] = field(default_factory=list)
     entity_mentions: List[str] = field(default_factory=list)
     constraints: List[SemanticConstraint] = field(default_factory=list)
-    ranking_mode: Literal["affinity", "confidence", "recency"] = "affinity"
     assertion_query: Optional[AssertionQuery] = None
 
 

@@ -593,7 +593,6 @@ class TestL2Handler:
                 query_family="activity",
                 subject_scope="self",
                 answer_kind="unknown",
-                answer_unit="mixed",
             ),
         )
 
@@ -739,7 +738,6 @@ class TestL2Handler:
                 query_family="affinity",
                 subject_scope="self",
                 answer_kind="topic",
-                answer_unit="topic",
             ),
         )
 
@@ -788,7 +786,6 @@ class TestL2Handler:
                 query_family="affinity",
                 subject_scope="self",
                 answer_kind="software",
-                answer_unit="mixed",
                 entity_mentions=["B站"],
             ),
         )

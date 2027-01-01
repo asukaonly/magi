@@ -107,7 +107,6 @@ class TestLLMParsing:
                 "query_family": "affinity",
                 "subject_scope": "self",
                 "answer_kind": "creator",
-                "answer_unit": "identity",
                 "constraints": [
                     {
                         "scope": "target",
@@ -137,7 +136,6 @@ class TestLLMParsing:
                 "query_family": "affinity",
                 "subject_scope": "self",
                 "answer_kind": "place",
-                "answer_unit": "place",
                 "constraints": [
                     {
                         "scope": "target",
@@ -149,7 +147,6 @@ class TestLLMParsing:
                         "scope": "target",
                         "facet": "category",
                         "raw_value": "咖啡馆",
-                        "resolved_facet_value": "coffee_shop",
                     },
                 ],
             },
@@ -163,7 +160,6 @@ class TestLLMParsing:
         assert isinstance(frame, L2SemanticFrame)
         assert frame.answer_kind == "place"
         assert frame.constraints[0].resolved_entity_id == "place:hangzhou"
-        assert frame.constraints[1].resolved_facet_value == "coffee_shop"
 
     @pytest.mark.asyncio
     async def test_l2_semantic_frame_preserves_subject_roles(self, decider: LLMIntentDecider, mock_bridge):

@@ -17,7 +17,6 @@ _VALID_RELATION_SHAPES = {
     "unknown",
 }
 _VALID_ANSWER_KINDS = {"creator", "place", "topic", "person", "software", "media", "unknown"}
-_VALID_ANSWER_UNITS = {"identity", "presence", "place", "topic", "mixed"}
 _VALID_CONSTRAINT_SCOPES = {"target", "interaction"}
 _VALID_CONSTRAINT_FACETS = {"platform", "located_in", "category"}
 
@@ -89,7 +88,6 @@ def _parse_semantic_frame(raw: dict | None) -> L2SemanticFrame | None:
                 facet=facet,
                 raw_value=item.get("raw_value", ""),
                 resolved_entity_id=item.get("resolved_entity_id"),
-                resolved_facet_value=item.get("resolved_facet_value"),
             ))
         subject_scope = _validated(raw.get("subject_scope"), _VALID_SUBJECT_SCOPES, "none")
         subject_mode = _validated(raw.get("subject_mode"), _VALID_SUBJECT_MODES, "none")
@@ -103,7 +101,6 @@ def _parse_semantic_frame(raw: dict | None) -> L2SemanticFrame | None:
             query_family=_validated(raw.get("query_family"), _VALID_QUERY_FAMILIES, "lookup"),
             subject_scope=subject_scope,
             answer_kind=_validated(raw.get("answer_kind"), _VALID_ANSWER_KINDS, "unknown"),
-            answer_unit=_validated(raw.get("answer_unit"), _VALID_ANSWER_UNITS, "mixed"),
             subject_mode=subject_mode,
             relation_shape=_validated(raw.get("relation_shape"), _VALID_RELATION_SHAPES, "unknown"),
             relation_direction=_validated(raw.get("relation_direction"), {"outgoing", "incoming", "both"}, "unknown"),
@@ -111,7 +108,6 @@ def _parse_semantic_frame(raw: dict | None) -> L2SemanticFrame | None:
             object_mentions=_string_list(raw.get("object_mentions")),
             entity_mentions=_string_list(raw.get("entity_mentions")),
             constraints=constraints,
-            ranking_mode=_validated(raw.get("ranking_mode"), {"affinity", "confidence", "recency"}, "confidence"),
             assertion_query=parse_assertion_query(raw.get("assertion_query")),
         )
     except (TypeError, KeyError):

@@ -23,7 +23,6 @@ class TestBuildGroundingPlan:
                 query_family="affinity",
                 subject_scope="self",
                 answer_kind="topic",
-                answer_unit="identity",
             ),
         )
         plan = build_grounding_plan(
@@ -273,7 +272,6 @@ class TestBuildGroundingPlan:
                 query_family="affinity",
                 subject_scope="self",
                 answer_kind="creator",
-                answer_unit="identity",
                 constraints=[
                     SemanticConstraint(
                         scope="target",

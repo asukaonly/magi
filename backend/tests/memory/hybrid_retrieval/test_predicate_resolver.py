@@ -58,11 +58,11 @@ async def test_semantic_predicate_resolution_preserves_relation_family(intent, p
 
 
 @pytest.mark.asyncio
-async def test_no_match_degrades_to_keyword_when_no_family():
+async def test_no_match_leaves_predicates_unresolved_without_a_family():
     c = L2Conditions(relation_intent="xyzzy nonsense")
     await resolve_predicates(c, embedding_service=_FakeEmbeddingService())
     assert c.predicates is None
-    assert c.predicate_source == "keyword_fallback"
+    assert c.predicate_source is None
 
 
 @pytest.mark.asyncio
@@ -82,11 +82,12 @@ async def test_explicit_predicates_not_overridden():
 
 
 @pytest.mark.asyncio
-async def test_no_embedding_service_degrades():
-    c = L2Conditions(relation_intent="listening to media")
+@pytest.mark.parametrize("family", [None, "unknown"])
+async def test_no_embedding_service_leaves_unresolved_queries_unattributed(family):
+    c = L2Conditions(relation_intent="listening to media", predicate_family=family)
     await resolve_predicates(c, embedding_service=None)
     assert c.predicates is None
-    assert c.predicate_source == "keyword_fallback"
+    assert c.predicate_source is None
 
 
 @pytest.mark.asyncio

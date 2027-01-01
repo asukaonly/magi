@@ -1051,7 +1051,6 @@ class TestServiceLayerRouting:
             query_family="affinity",
             subject_scope="self",
             answer_kind="place",
-            answer_unit="place",
             constraints=[
                 SemanticConstraint(
                     scope="interaction",
@@ -1063,7 +1062,6 @@ class TestServiceLayerRouting:
                     scope="target",
                     facet="category",
                     raw_value="咖啡馆",
-                    resolved_facet_value="coffee_shop",
                 ),
             ],
         )
@@ -1142,7 +1140,6 @@ class TestServiceLayerRouting:
             query_family="affinity",
             subject_scope="self",
             answer_kind="creator",
-            answer_unit="identity",
             constraints=[
                 SemanticConstraint(
                     scope="interaction",

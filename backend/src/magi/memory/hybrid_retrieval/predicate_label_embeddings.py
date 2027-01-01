@@ -32,7 +32,7 @@ async def get_predicate_label_embeddings(embedding_service: Any) -> dict[str, li
     """Return {canonical: vector} for match-pool predicates, building lazily.
 
     Cached per embedding-model identity (rebuilt only after reset). Returns {} on
-    failure so the resolver degrades to the keyword/family path.
+    failure so the resolver can still use an available predicate family.
     """
     cache_key = getattr(embedding_service, "model_identity", None) or "default"
     cached = _CACHE.get(cache_key)
