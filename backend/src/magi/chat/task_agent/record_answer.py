@@ -8,7 +8,7 @@ from typing import Any
 
 from magi.agent.execution.initial_read import ReadAnswer
 from magi.i18n import t
-from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
+from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance
 
 _PROTOCOL_TEXT = re.compile(
     r"""</?tool(?:_call|_result)?[\s>]|\bmemory_query\b|["'](?:tool_calls?|function|arguments)["']\s*:""",
@@ -96,15 +96,6 @@ def render_record_answer(query: str, recall: dict[str, Any]) -> ReadAnswer:
         and recall.get("insufficient_evidence") is False
         and not limit
     )
-    hints = recall.get("answering_hints")
-    if isinstance(hints, dict) and hints.get("dialogue_target") == "reply":
-        # A matching user message alone never answers "what did you say?".
-        reply = verified_reply_original(findings) if enough and guidance is None else None
-        if reply is None:
-            return ReadAnswer(_message("incomplete" if incomplete else "unconfirmed"))
-        excerpt = _quote(reply)
-        answer = _message("prior_reply", excerpt=excerpt) if excerpt else _message("inspect")
-        return ReadAnswer(f"{answer}\n\n{_message('incomplete')}" if incomplete else answer, {"findings": [reply]})
     if guidance is not None:
         fact = _present_fact(recall, guidance)
         answer = fact.text

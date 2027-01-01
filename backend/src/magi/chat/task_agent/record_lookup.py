@@ -1,4 +1,4 @@
-"""Recognize a standalone owner request to search retained records."""
+"""Admit explicit owner commands to search retained records."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import re
 from magi.agent.execution.initial_read import InitialRead
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
-from magi.events.literals import mask_quoted, quoted_literal
+from magi.events.literals import QUOTED, mask_quoted
 from magi.events.record_access import OWNER_RECORDS_EN, declines_record_lookup, restricts_to_chat
 
 from .record_answer import render_record_answer
@@ -26,10 +26,10 @@ _COMMAND = re.compile(
     rf"{OWNER_RECORDS_EN}(?:\s+(?:for|about))?",
     re.I,
 )
-# Keep prose about commands separate from commands, and do not infer account scope.
-_COMPOUND = re.compile(
-    r"[\r\n\x60]|起草|写一|帮我写|然后|顺便|并(?:且|帮我|生成|写|发送)|"
-    r"\b(?:draft (?:a|an|the|me)|compose|then|and (?:write|send|create|summarize|generate))\b", re.I,
+# A follow-on instruction without a search term grants no access to query-only sources.
+_MISSING_TERM = re.compile(
+    r"[\r\n\x60;；]|起草|写一|帮我写|然后|顺便|接着|并(?!不|非)|"
+    r"(?:draft (?:a|an|the|me)|compose|then|and)\b", re.I,
 )
 _TRIM = " \t,:：，。.!！?？"
 
@@ -72,18 +72,6 @@ def _standalone_owner(payload: UserMessagePayload) -> bool:
     )
 
 
-# A search command can supply an evidence dependency without being the whole task.
-# A terminal response is reserved for a complete standalone question or literal.
-_BOUNDARY = re.compile(
-    r"(?P<join>[，,]|\s+and\s+)|(?<=[?？])\s*(?=\S)|[；;。\n!！]|\.\s+|\s+then\s+"
-    r"|然后|顺便|接着|并且|(?<!合)并(?!不|非)|(?<=\S)再(?!见)", re.I,
-)
-_ADJUNCT = re.compile(r"(?:用|以)(?=[一二三四五六七八九十两\d]+[行段列句页])")
-_EN_MODIFIER = re.compile(r"\s(?:as|to|in|with|using|by)\s", re.I)
-_INTERROGATIVE = re.compile(
-    r"(?:[^，,。?!？\n]*(?:哪|谁|几|多少|多久|什么|何时|啥|怎么回|有没有|是不是)[^，,。?!？\n]*|"
-    r"(?:who|what|when|where|which|how many|how much)\b[^,?!.\n]+)[?？]?", re.I,
-)
 _OUT_OF_SCOPE = re.compile(
     r"不想查|先别|别去查|记忆力|功能怎么|用法|怎么使用|怎么用|是什么意思|这句|这段话|翻译|改写|删除|撤回|清除|清空|"
     r"只看|只用|不要用|不要看|联网|实时|官网|只查|仅查|只搜|仅搜|仅限|限定|账号|账户|只从|仅从|只在|仅在|范围内|"
@@ -109,48 +97,23 @@ def requests_record_access(payload: UserMessagePayload) -> bool:
     return bool(read and read.query)
 
 
-def _standalone(operand: str, *, nominal: bool) -> bool:
-    """Only a single complete question can combine several requested record fields."""
-    if _COMPOUND.search(operand) or _EN_MODIFIER.search(operand):
-        return False
-    if nominal and re.fullmatch(r"(?:the|a|my|our) [\w -]+[.?]?", operand, re.I):
-        return not _BOUNDARY.search(operand)
-    if not operand.endswith(("?", "？")):
-        return False
-    parts = []
-    start = 0
-    for boundary in _BOUNDARY.finditer(operand):
-        if not boundary["join"]:
-            return False
-        parts.append(operand[start:boundary.start()].strip())
-        start = boundary.end()
-    parts.append(operand[start:].strip())
-    return all(_INTERROGATIVE.fullmatch(part) for part in parts)
-
-
 def _command_read(text: str, match: re.Match[str] | None) -> InitialRead | None:
-    """Derive one operand for both retrieval and the owner scope decision."""
+    """Only a quoted search term is a complete literal lookup."""
     if not match or _OUT_OF_SCOPE.search(mask_quoted(text)):
         return None
     operand = text[match.end():].lstrip(_TRIM)
-    masked = mask_quoted(operand)
-    boundary = _BOUNDARY.search(masked)
-    end = boundary.start() if boundary else len(operand)
-    first = operand[:end].rstrip(_TRIM)
-    if not first or (quoted_literal(first) and not first[1:-1].strip()):
-        return None if operand[end:].strip(_TRIM) else InitialRead("", render_record_answer)
-    if _COMPOUND.match(masked) or re.match(r"(?:and|then)\b", masked, re.I):
+    if not operand:
+        return InitialRead("", render_record_answer)
+    literal = QUOTED.match(operand)
+    if literal:
+        complete = not operand[literal.end():].strip(_TRIM)
+        if not literal[0][1:-1].strip():
+            return InitialRead("", render_record_answer) if complete else None
+        if complete:
+            return InitialRead(literal[0], render_record_answer)
+    elif _MISSING_TERM.match(operand):
         return None
-    literal = operand.rstrip(_TRIM)
-    if quoted_literal(literal):
-        return InitialRead(literal, render_record_answer)
-    if adjunct := _ADJUNCT.search(masked, 0, end):
-        if _INTERROGATIVE.fullmatch(masked[:adjunct.start()]):
-            return InitialRead(operand[:adjunct.start()].strip())
-    nominal = match.group().lower().endswith((" for", " about"))
-    if _standalone(masked, nominal=nominal):
-        return InitialRead(operand, render_record_answer)
-    return InitialRead(operand[:end].strip())
+    return InitialRead(operand)
 
 
 _PRIVATE_CREDENTIAL = re.compile(r"密码|验证码|密钥|口令|\b(?:password|passcode|secret)\b", re.I)

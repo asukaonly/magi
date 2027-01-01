@@ -36,6 +36,7 @@ from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.registry import ToolRegistry
 from magi_plugin_sdk.deadline import Deadline, current_deadline
 
+LITERAL = "查我的记录，“南栖岛冬季夜航”。"
 CAMERA = "请查我的记录，我的相机放在哪里？"
 QUESTION = "帮我查一下以前的记录，南栖岛冬季改线后从哪里坐船？"
 PRIVATE = "请查一下我的记录，雪岭山谷的储物柜在哪里？"
@@ -65,7 +66,9 @@ def admit(text, **kwargs):
     ("Could you look through my old notes for my last trip?", "my last trip?"),
 ])
 def test_preserve_user_question(text, query):
-    assert admit(text)[1].initial_read.query == query
+    read = admit(text)[1].initial_read
+    assert read and read.query == query
+    assert bool(read.respond) == (not query)
 
 
 @pytest.mark.parametrize("text", [
@@ -80,7 +83,7 @@ def test_preserve_user_question(text, query):
 ])
 def test_ordinary_negated_quoted_and_mixed_requests_do_not_prequery(text):
     read = admit(text)[1].initial_read
-    assert read is None or read.respond is None
+    assert read is None
 
 
 @pytest.mark.parametrize("extras", [
@@ -151,12 +154,16 @@ async def run(runtime, text=QUESTION, *, tools=True, token=None, control=None, s
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("question", "detail"), [(QUESTION, "青鹭码头"), (SONG, "橘洲《芦苇与白雁》")])
-async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, detail):
-    host, retrieve = runtime
+async def test_actual_tool_runs_once_before_any_model_reply(chat_runtime, question, detail):
+    host, retrieve = chat_runtime
     retrieve.return_value = recall(detail)
-    result = await run(runtime, question, runtime_world_state="Clock", working_context="Task instructions")
-    assert result.succeeded and detail in result.content
-    assert "memory_query" not in result.content
+    host._call_llm_with_tools.return_value = {"content": "A generated answer"}
+    result = await run(chat_runtime, question, runtime_world_state="Clock", working_context="Task instructions")
+    assert result.succeeded and result.content == "A generated answer"
+    host._call_llm_with_tools.assert_awaited_once()
+    messages = host._call_llm_with_tools.await_args.kwargs["messages"]
+    tool, = (m for m in messages if m["role"] == "tool")
+    assert detail in tool["content"]
     host.permission_gateway.gate.assert_awaited_once()
     retrieve.assert_awaited_once()
     req = retrieve.await_args.args[0]
@@ -172,8 +179,9 @@ async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, d
     "verified", "another_persona", "no_reply", "neighbor", "two_replies", "wrong_role",
     "partial", "corrected", "different_reference", "tool_text", "nonchat", "hidden",
 ])
-async def test_reply_lookup_can_only_quote_and_cite_the_speakers_paired_original(runtime, case):
-    _, retrieve = runtime
+async def test_reply_lookup_delivers_and_cites_only_the_paired_original(chat_runtime, case):
+    host, retrieve = chat_runtime
+    host._call_llm_with_tools.return_value = {"content": "A generated answer"}
     anchor = dict(kind="event", statement="面试时我卡住了。", author_type="user",
                   source="chat", source_layer="L1", status="active",
                   feedback_ref="event:a", memory_ref="a")
@@ -205,16 +213,19 @@ async def test_reply_lookup_can_only_quote_and_cite_the_speakers_paired_original
 
     retrieve.return_value = recall(findings=[anchor], insufficient_evidence=case == "partial",
                                    answering_hints={"dialogue_target": "reply"})
-    result = await run(runtime, "查一下我的记录，我面试时卡住那次你当时怎么回我的？")
-    assert result.succeeded
-    assert "面试时我卡住了" not in result.content and "memory_query" not in result.content
+    result = await run(chat_runtime, "查一下我的记录，我面试时卡住那次，你当时怎么回我的？")
+    assert result.succeeded and result.content == "A generated answer"
+    host._call_llm_with_tools.assert_awaited_once()
+    tool, = (m for m in host._call_llm_with_tools.await_args.kwargs["messages"] if m["role"] == "tool")
     if case in ("verified", "tool_text"):
         citation, = result.message_payload["recalled_memories"]
         assert citation["record_ref"] == {"kind": "event", "id": "b"}
         assert citation["evidence_event_ids"] == ["b"]
-        assert ("慢慢说，我听着" in result.content) == (case == "verified")
+        assert answer["statement"] in tool["content"]
+        assert "speaker=assistant" in tool["content"]
     else:
-        assert "慢慢说" not in result.content and not result.message_payload.get("recalled_memories")
+        assert "慢慢说" not in tool["content"] and "面试时我卡住了" not in tool["content"]
+        assert not result.message_payload.get("recalled_memories")
 
 
 def _guided(strategy="answer", support="direct", limitation=""):
@@ -246,7 +257,7 @@ def _guided(strategy="answer", support="direct", limitation=""):
 ])
 async def test_explicit_lookup_binds_reply_and_citation_to_verified_record(runtime, strategy, support, limit, expected):
     runtime[1].return_value = _guided(strategy, support, limit)
-    result = await run(runtime)
+    result = await run(runtime, LITERAL)
     assert expected in result.content and "旧码头" not in result.content
     assert all(key not in result.content for key in (strategy, support, "note-2", "memory_ref"))
     if strategy in {"answer", "qualify"}:
@@ -266,14 +277,14 @@ async def test_explicit_lookup_cannot_quote_or_attach_an_unverified_match(runtim
     data["recall"]["findings"][1].update(change)
     runtime[1].return_value = data
     with language_context("en"):
-        result = await run(runtime, "Search my records for the winter ferry")
+        result = await run(runtime, 'Search my records for "the winter ferry"')
     assert "couldn’t confirm" in result.content
     assert "码头" not in result.content and not result.message_payload.get("recalled_memories")
 
 
 @pytest.mark.asyncio
-async def test_model_without_function_calling_still_checks_the_governed_tool(runtime):
-    result = await run(runtime, tools=False, supports_calls=False)
+async def test_literal_lookup_without_function_calling_still_checks_the_governed_tool(runtime):
+    result = await run(runtime, LITERAL, tools=False, supports_calls=False)
     assert "青鹭码头" in result.content
     runtime[1].assert_awaited_once()
 
@@ -281,6 +292,7 @@ async def test_model_without_function_calling_still_checks_the_governed_tool(run
 @pytest.mark.asyncio
 async def test_no_capability_or_ambiguous_command_goes_to_clarification(runtime):
     assert "无法使用" in (await run(runtime, tools=False)).content
+    assert "无法使用" in (await run(runtime, tools=False, supports_calls=False)).content
     assert "哪件事" in (await run(runtime, "查我的记忆")).content
     runtime[1].assert_not_awaited()
 
@@ -299,7 +311,7 @@ async def test_no_capability_or_ambiguous_command_goes_to_clarification(runtime)
 ])
 async def test_unverified_claims_not_used_as_answers(runtime, updates, message):
     runtime[1].return_value = recall(**updates)
-    result = await run(runtime)
+    result = await run(runtime, LITERAL)
     assert message in result.content and "青鹭" not in result.content
     assert "secret-cursor" not in str(result.to_dict())
     runtime[1].assert_awaited_once()
@@ -473,7 +485,7 @@ async def run_owner_handler(runtime, question):
     (CAMERA, "蓝色背包"), (CAMERA, None),
 ])
 async def test_registered_query_finds_a_real_record_in_another_session(
-    runtime, tmp_path, monkeypatch, question, detail,
+    chat_runtime, tmp_path, monkeypatch, question, detail,
 ):
     from _shared.memory_schema import apply_memory_shared_schema
     from _shared.memory_stores import build_memory_store
@@ -548,17 +560,18 @@ async def test_registered_query_finds_a_real_record_in_another_session(
         monkeypatch.setattr(
             "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
         )
-        result = await run_owner_handler(runtime, question)
+        host, _ = chat_runtime
+        host._call_llm_with_tools.return_value = {"content": "A generated answer"}
+        result = await run_owner_handler(chat_runtime, question)
         assert "private.invalid" not in str(prompts)
+        host._call_llm_with_tools.assert_awaited_once()
+        tool, = (m for m in host._call_llm_with_tools.await_args.kwargs["messages"] if m["role"] == "tool")
         if detail is None:
-            if question == CAMERA:
-                assert "抽屉" not in result.response_text and "合同" not in result.response_text
-                assert not result.message_payload.get("recalled_memories"), result
-                assert "无法使用" not in result.response_text and "失败" not in result.response_text
-            assert "粉色长廊" not in str(result) and "private.invalid" not in str(result)
+            assert not result.message_payload.get("recalled_memories")
+            for private_or_unrelated in ("抽屉", "合同", "粉色长廊", "private.invalid"):
+                assert private_or_unrelated not in tool["content"] and private_or_unrelated not in str(result)
             return
-        if question != PRIVATE:
-            assert detail in result.response_text, result
+        assert detail in tool["content"]
         citation = result.message_payload["recalled_memories"][0]
         assert detail in citation["statement"]
         assert citation["record_ref"]["kind"] == "event"
@@ -919,27 +932,30 @@ def test_ordinary_hypothetical_or_restricted_task_does_not_oblige_read(text):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("full_task", "operand"), [
-    ("查我的记录，南栖岛冬季夜航，列成表格。", "南栖岛冬季夜航"),
-    (QUESTION + "帮我生成一份两段的出行说明。", "南栖岛冬季改线后从哪里坐船？"),
-    (QUESTION + "分两行回复。", "南栖岛冬季改线后从哪里坐船？"),
-    ("查我的记录，南栖岛，保存到 route.txt。", "南栖岛"),
-    ("Check my notes for the ferry and make a two-column table.", "the ferry"),
-    ("查我的记录，“北城，南港”，列成两行。", "“北城，南港”"),
-    ("查我的记录，‘北城，南港’，分成两列。", "‘北城，南港’"),
-    ('Check my notes for "north, then south" and produce a table.', '"north, then south"'),
-    ("查我的记录，南栖岛冬季从哪里坐船并按日期排序？", "南栖岛冬季从哪里坐船"),
-    ("查我的记录，南栖岛冬季从哪里坐船并保存到 route.txt？", "南栖岛冬季从哪里坐船"),
-    ("查我的记录，南栖岛冬季从哪里坐船？可否整理成哪几列？", "南栖岛冬季从哪里坐船？"),
-    ("查我的记录，南栖岛冬季从哪里坐船用两行回复？", "南栖岛冬季从哪里坐船"),
+@pytest.mark.parametrize("full_task", [
+    "查我的记录，南栖岛冬季夜航，列成表格。",
+    QUESTION + "帮我生成一份两段的出行说明。",
+    QUESTION + "分两行回复。",
+    "查我的记录，南栖岛，保存到 route.txt。",
+    "Check my notes for the ferry and make a two-column table.",
+    "查我的记录，“北城，南港”，列成两行。",
+    "查我的记录，‘北城，南港’，分成两列。",
+    'Check my notes for "north, then south" and produce a table.',
+    "查我的记录，南栖岛冬季从哪里坐船并按日期排序？",
+    "查我的记录，南栖岛冬季从哪里坐船并保存到 route.txt？",
+    "查我的记录，南栖岛冬季从哪里坐船？可否整理成哪几列？",
+    "查我的记录，南栖岛冬季从哪里坐船用两行回复？",
 ])
-async def test_a_search_operand_never_replaces_the_owning_task(chat_runtime, full_task, operand):
+async def test_a_search_operand_never_replaces_the_owning_task(chat_runtime, full_task):
     host, retrieve = chat_runtime
     retrieve.return_value = _guided()
     host._call_llm_with_tools.return_value = {"content": "| Departure |\n|---|\n| 青鹭码头 |"}
     outcome = await run(chat_runtime, full_task)
     retrieve.assert_awaited_once()
-    assert retrieve.await_args.args[0].query == operand
+    query = retrieve.await_args.args[0].query
+    assert full_task in {
+        f"查我的记录，{query}", f"帮我查一下以前的记录，{query}", f"Check my notes for {query}",
+    }
     host._call_llm_with_tools.assert_awaited_once()
     messages = host._call_llm_with_tools.await_args.kwargs["messages"]
     assert any(m["role"] == "user" and full_task in str(m) for m in messages)
@@ -1015,6 +1031,8 @@ async def test_need_for_evidence_is_independent_of_source_authority(monkeypatch,
     ("Check my records and write an email.", False, False),
     ("Check my records, draft a message.", False, False),
     ("查我的记录，帮我写一段话。", False, False),
+    ("查我的记录，接着把它发给他。", False, False),
+    ("查我的记录；列张表。", False, False),
     ("查我的记录，起草一封信。", False, False),
     ("查我的记录，“起草一封信”。", True, True),
     ('Search my notes for "draft a message".', True, True),
@@ -1064,10 +1082,7 @@ async def test_empty_literal_has_no_query_or_external_scope(runtime, text):
 @pytest.mark.parametrize(("text", "term"), [
     ("查我的记录，“南窗，北城”。", "“南窗，北城”"),
     ("查我的记录，‘怎么用 A’。", "‘怎么用 A’"),
-    ("查我的记录，我上次在哪里买的“记录，时间”？", "我上次在哪里买的“记录，时间”？"),
     ('Search my notes for "and then".', '"and then"'),
-    ("查我的记录，我上次提交的金额是多少？", "我上次提交的金额是多少？"),
-    (SONG, "9 月 2 日听了哪首歌，谁唱的？"),
 ])
 def test_only_a_complete_single_lookup_may_answer_from_a_quoted_operand(text, term):
     read = admit(text)[1].initial_read
@@ -1075,6 +1090,8 @@ def test_only_a_complete_single_lookup_may_answer_from_a_quoted_operand(text, te
 
 
 @pytest.mark.parametrize("text", [
+    "查我的记录，我上次在哪里买的“记录，时间”？",
+    "查我的记录，我上次提交的金额是多少？", SONG,
     "Check my notes for the winter ferry as a table.",
     "Check my records for the winter ferry to plan a weekend.",
     "Check my notes: what is the price of each item in JSON?",
@@ -1082,7 +1099,7 @@ def test_only_a_complete_single_lookup_may_answer_from_a_quoted_operand(text, te
     "查我的记录，哪天出发？明天几点提醒我？",
     "请查我的记录，南栖岛从哪坐船再做计划？",
 ])
-def test_more_than_one_sentence_or_an_adjunct_keeps_the_model_turn(text):
+def test_natural_language_lookups_keep_the_model_turn(text):
     read = admit(text)[1].initial_read
     assert read and read.respond is None
 
@@ -1095,10 +1112,11 @@ def test_more_than_one_sentence_or_an_adjunct_keeps_the_model_turn(text):
     "查我的记录，我上次把文件发给谁了？",
     "查我的记录，昨天提醒我带伞的是谁？",
 ])
-async def test_retrieving_a_previous_action_needs_no_new_effect_receipt(runtime, question):
-    _, retrieve = runtime
+async def test_retrieving_a_previous_action_needs_no_new_effect_receipt(chat_runtime, question):
+    host, retrieve = chat_runtime
+    host._call_llm_with_tools.return_value = {"content": "上次是小王。"}
     retrieve.return_value = recall("上次是小王。")
-    result = await run(runtime, question)
+    result = await run(chat_runtime, question)
     assert result.succeeded and result.delivery_status == "completed"
     assert "上次是小王" in result.content
     retrieve.assert_awaited_once()

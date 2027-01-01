@@ -10,7 +10,6 @@ import pytest
 from _shared.run_inputs import scripted_control
 
 from magi.agent.execution.initial_read import InitialRead
-from magi.chat.task_agent.record_answer import render_record_answer
 
 from agent.agent_run_helpers import run_agent
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall, ToolCallResult
@@ -190,7 +189,7 @@ async def test_follow_up_decline_disables_host_and_model_reads(chat, explicit):
     result = await run_agent(
         chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],
         turn=UserTurnInput(text="我上次坐船是在哪？", attachments=[], user_id="owner", session_id="s"),
-        initial_read=InitialRead("我上次坐船是在哪？", render_record_answer if explicit else None),
+        initial_read=InitialRead("我上次坐船是在哪？") if explicit else None,
         user_id="owner", session_id="s", turn_id="turn", max_iterations=3,
     )
     chat._execute_tool_call.assert_not_awaited()

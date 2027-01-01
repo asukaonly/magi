@@ -62,8 +62,8 @@ def admission_flags(admission: TurnAdmissionDecision) -> dict[str, bool]:
     """Separate host policy from calls reaching the registered tool."""
     return {
         "allow_memory_lookup": admission.allow_memory_lookup,
-        "explicit": bool(admission.initial_read and admission.initial_read.respond),
-        "verify_personal_fact": bool(admission.initial_read and not admission.initial_read.respond),
+        "initial_read": admission.initial_read is not None,
+        "literal_lookup": bool(admission.initial_read and admission.initial_read.respond),
     }
 
 

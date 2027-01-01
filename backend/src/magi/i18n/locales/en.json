@@ -57,7 +57,6 @@
       "historical_only": "This describes the situation at the time. I can’t confirm that it still holds.",
       "detail_missing": "This record leaves part of your question unanswered.",
       "inspect": "I found a matching record. Open the attached memory to check the original.",
-      "prior_reply": "I replied with {excerpt}",
       "found": "From your saved records — {excerpt}",
       "count": "The verified range contains {count} matching records."
     },

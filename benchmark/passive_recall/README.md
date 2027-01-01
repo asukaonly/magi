@@ -196,8 +196,8 @@ and retries separately. Set `MAGI_EVAL_CHAT_IDS` to comma-separated IDs for a
 smoke test. A zero-based shard such as `MAGI_EVAL_CHAT_SHARD=0/2` requires its
 own report and a server with sufficient concurrency.
 
-The JSONL separates admission flags (`allow_memory_lookup`, `explicit`,
-`verify_personal_fact`) from calls that reached the registered tool
+The JSONL separates admission flags (`allow_memory_lookup`, `initial_read`,
+`literal_lookup`) from calls that reached the registered tool
 (`registered_tool_invocations`). It includes original IDs at the tool boundary,
 delivered text at the model boundary, provider request metadata and the final
 answer. Use only reports from the same scoped admission version. Earlier runs

@@ -14,10 +14,6 @@ def mask_quoted(text: str, *, fill: str = "\ufffc") -> str:
     return QUOTED.sub(lambda match: fill * len(match[0]), text)
 
 
-def quoted_literal(text: str) -> bool:
-    return QUOTED.fullmatch(text) is not None
-
-
 def instruction_text(text: str) -> str:
     """Exclude quoted utterances from intent matching while retaining a label's position."""
     return QUOTED.sub("…", text).strip()

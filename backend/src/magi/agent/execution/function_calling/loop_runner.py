@@ -376,8 +376,7 @@ class FunctionCallingLoopRunner:
             )
         if injected_inputs and run_input.execution_preset == "chat":
             declined = any(item["withdraws_record_access"] for item in injected_inputs)
-            if declined and ((run_input.initial_read and run_input.initial_read.respond)
-                             or any(item.tool_name == "memory_query" for item in state.tool_evidence)):
+            if declined and (run_input.initial_read or any(item.tool_name == "memory_query" for item in state.tool_evidence)):
                 state.message_payload.clear()
                 return ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
             if declined:

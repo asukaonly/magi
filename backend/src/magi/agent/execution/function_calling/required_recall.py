@@ -230,16 +230,16 @@ async def execute_initial_read(
         and rejection.get("reason_code") == "model_tool_calls_unsupported"
         for rejection in request.capability_resolution.get("rejected_tools", [])
     )
-    if not direct and (not offered or state.model_capabilities and not state.model_capabilities.supports_tool_calls):
-        return None
     state.iteration += 1
+    if not direct and state.model_capabilities and not state.model_capabilities.supports_tool_calls:
+        return blocked_lookup(state.iteration, "unavailable")
     if "memory_query" in state.suppressed_tool_names or not (offered or direct and unsupported):
         return blocked_lookup(state.iteration, "unavailable")
     metadata = resolve_tool_capability_metadata(host.tool_registry, "memory_query")
     if metadata.effect_class != ToolEffectClass.READ_ONLY:
         return blocked_lookup(state.iteration, "unavailable")
     call = ToolCall(uuid4().hex, "memory_query", {"query": read.query, "retrieval_policy": "memory_only"})
-    origin = "explicit_lookup" if direct else "personal_fact_check"
+    origin = "explicit_lookup"
     if state.journal:
         await state.journal.append(
             AgentRunEventType.TOOL_CALL_REQUESTED,

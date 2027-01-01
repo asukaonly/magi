@@ -684,21 +684,21 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   clarification before withdrawing any evidence. The receipt gives the count
   only after durable withdrawal completes. Chat history has its own deletion
   operation.
-- a standalone owner request to look up retained personal records carries
-  an `InitialRead` with an answer function owned by chat. Only the complete
-  standalone grammar can supply an answer. Compound tasks carry the search
-  operand for retrieval and keep the complete user request for generation and
-  completion checks. Quoted labels keep their original punctuation and
-  cannot add command boundaries. Coordinated fields in one question may
-  share an answer. A second sentence, a follow-on task or an ambiguous
-  modifier preserves the model turn. Retrieval and query-only source access
-  use the same search operand. An empty quoted term or a follow-on command
-  alone supplies no operand and cannot open external sources. A later
-  supplement invalidates the standalone answer.
+- an explicit owner command to search retained records or a structured
+  selection carries an `InitialRead`. The same admission decision controls
+  query-only source access. An empty search or a follow-on command alone
+  supplies no search term and cannot open external sources. An empty term
+  asks for clarification. Only a single quoted search term with no other
+  request carries a host answer function. A supplement cancels that shortcut.
+  Natural language stays intact after the command prefix, including
+  punctuation, requested fields and actions. Retrieval supplies evidence
+  to the generation turn. Neither a linguistic rule nor an intent prediction
+  can mark an open-ended task complete.
   The run executes the registered read-only
   `memory_query` with `memory_only`, the current principal and normal tool
-  permissions. A model without function calling can still use this operation
-  when the registered capability was rejected solely for that model limitation.
+  permissions. A literal lookup can complete without function calling if
+  that model limitation is the only reason the tool was rejected. A required
+  read that cannot run blocks the task before generation.
   A first read, whether standalone or followed by generation, starts the
   [retained read deadline](memory-system/retrieval.md#incomplete-searches)
   before permission checks. The tool and retrieval service inherit it. Once the
@@ -706,7 +706,7 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   Pending observations stay off the working surface until control is checked
   again. Cancellation and withdrawal discard pending replies. The run journals
   attempt timing and outcome without adding the tool arguments or record bodies
-  to those events. The host uses structured answerability, coverage and existing
+  to those events. For literal lookups the host uses answerability, coverage and
   citation references to finalize the reply without a main-model generation
   or speculative streaming. Retrieval's own configured services and privacy
   checks still apply. A factual reply binds the quote and clickable citation

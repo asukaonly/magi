@@ -35,7 +35,7 @@ from test_passive_recall import configure_local_models, sync_sources
 from test_recall_challenge import _DIGEST, _load
 
 _REPORT = "MAGI_EVAL_CHAT_REPORT"
-_ADMISSION = "scoped_owner_chat_v2"
+_ADMISSION = "scoped_owner_chat_v3"
 
 
 def _select(questions: list[list[Any]], ids: str, shard: str) -> list[tuple[str, str]]:
@@ -110,9 +110,11 @@ async def test_replay_owner_admission_honors_lookup_and_refusal(tmp_path: Path) 
     )
     explicit = await agent.admit_context(owner)
     assert explicit.initial_read.query == "我上次放在哪？"
-    assert admission_flags(explicit)["explicit"]
+    assert admission_flags(explicit) == {
+        "allow_memory_lookup": True, "initial_read": True, "literal_lookup": False,
+    }
     assert admission_flags(await agent.admit_context(declined)) == {
-        "allow_memory_lookup": False, "explicit": False, "verify_personal_fact": False,
+        "allow_memory_lookup": False, "initial_read": False, "literal_lookup": False,
     }
 
 
@@ -280,7 +282,15 @@ async def test_scoped_replay_with_independent_development_sources(
     first = allowed["calls"][0]
     assert first["ok"] and first["found"] == ["dev-map"]
     assert "青梅峡谷" in first["findings"][0]["statement"]
-    assert ("青梅峡谷" in allowed["answer"]) is verified
+    delivered = first["delivered"]
+    assert allowed["answer"] == "离线答复"
+    assert delivered["found"] == ["dev-map"] and "青梅峡谷" in delivered["text"]
+    if verified:
+        assert delivered["answerability"] == "sufficient"
+        fact, = delivered["fact_guidance"]["facts"]
+        assert fact["value"] == "青梅峡谷入口" and fact["support"] == "direct"
+    else:
+        assert delivered["answerability"] == "unreviewed" and delivered["fact_guidance"] is None
     assert not denied["admission"]["allow_memory_lookup"] and not denied["calls"]
     assert all("memory_query" not in row["tools"] for row in denied["requests"])
     assert empty["calls"][0]["ok"] and not empty["calls"][0]["findings"]

@@ -145,10 +145,10 @@ model result packs each verified user and assistant pair as a single unit.
 The model sees both speakers. Only delivered replies supply clickable references
 and feedback targets. A user anchor, a neighbor or a clipped answer cannot
 substitute for the assistant's original.
-For an explicit lookup with no generation, a sufficient top user finding
-must have one verified reply. Both the displayed excerpt and the clickable
-event reference use that reply. A missing, conflicting or unverified pairing
-cannot fall back to quoting the user or selecting a lower-ranked turn.
+Reply questions continue to the model. The highest-ranked user finding
+must have one verified reply before the host can attest to a match. A missing,
+conflicting or unverified pairing cannot fall back to quoting the user or
+selecting a lower-ranked turn.
 
 ## L2 Query-Side: Unified Query Mode Pipeline
 
