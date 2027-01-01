@@ -151,18 +151,25 @@ def test_adjacent_trial_cannot_invalidate_a_preference_in_another_sentence():
     assert ground_phase1_fact_claims(result, L2EventWindow(events=[event]))["kept"] == 1
 
 
-@pytest.mark.parametrize("target,authorized", [("抹茶", False), ("咖啡", True)])
-async def test_directive_requires_the_entity_surface_in_its_own_sentence(target, authorized):
+@pytest.mark.parametrize("target,ref,authorized", [
+    ("咖啡", "E1.S1", True),
+    ("咖啡", "E1.S2", False),
+    ("咖啡", None, False),
+    ("抹茶", "E1.S2", False),
+    ("抹茶", "E1.S1", False),
+])
+async def test_directive_requires_the_entity_surface_in_its_own_sentence(target, ref, authorized):
     from magi.memory.l2.self_report_review import review_self_report_claims
     from magi.memory.l2.models import L2Phase1Entity
 
-    event = L2BatchEvent("chat", "请记住我喜欢咖啡。同事喜欢抹茶。", source="chat")
-    span = _index(event).by_ref["E1.S1"]
+    event = L2BatchEvent("chat", "请记住我喜欢咖啡。同事喜欢抹茶和咖啡。", source="chat")
+    spans = _index(event).by_ref
+    span = spans["E1.S1"]
     claim = L2Phase1FactClaim(
         subject_ref="user:self", predicate="LIKES", object_ref="food:42", object_type="food",
         evidence_text=span.text, supporting_event_ids=["chat"], evidence_span=span,
     )
-    entity = L2Phase1Entity(surface=target, entity_type="food", resolved_id="food:42")
+    entity = L2Phase1Entity(surface=target, entity_type="food", resolved_id="food:42", evidence_span=spans.get(ref))
     result = L2Phase1Result(entities=[entity], fact_claims=[claim])
 
     async def supported(**kwargs):
