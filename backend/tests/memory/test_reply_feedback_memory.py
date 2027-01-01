@@ -105,36 +105,60 @@ def test_explicit_learning_refusal_cannot_be_overridden_by_feedback(scope):
     assert event_allows_l2_projection(_event(None, content="The book is called “Don't Record”."))
 
 
-async def test_declined_learning_preserves_the_conversation_without_a_memory_receipt(runtime_paths_with_schema):
+async def test_declined_learning_preserves_the_conversation_without_a_memory_receipt(tmp_path):
+    from _shared.chat_inputs import accept_chat_input
+    from _shared.chat_stores import build_chat_reader
+    from _shared.db_schema import apply_chain_schema
+    from _shared.memory_schema import apply_memory_shared_schema
     from magi.api.services.chat_changes import ChatChangeService
     from magi.chat.projector import ChatProjector
     from magi.chat.storage.sqlite_store import SqliteChatRepository
+    from magi.utils.runtime import RuntimePaths
+    from memory.journeys.test_chinese_memory_journey import memory_at, wait_for_projection
 
-    paths = runtime_paths_with_schema
-    memory = _memory(paths)
-    await memory.initialize(start_projection_workers=False)
+    paths = RuntimePaths(base_dir=tmp_path)
+    apply_chain_schema("chat", paths.chat_db_path)
+    await apply_memory_shared_schema(str(tmp_path / "memory.db"))
+    writer = SqliteChatRepository(db_path=str(paths.chat_db_path), runtime_paths=paths)
+    reader = build_chat_reader(runtime_paths=paths)
+    adapter = _FakeAdapter(json.dumps({"remember_refs": ["E1"], "entities": [], "fact_claims": []}))
+    memory = memory_at(tmp_path, adapter)
+    await memory.initialize()
     try:
         async def publish(event):
             outcome = await memory.ingest_event(translate(event))
-            assert outcome["l1_written"] and not outcome["l2_job_enqueued"]
-            return True
+            return outcome["l1_written"]
 
+        async def submit(turn, text):
+            message = (await accept_chat_input(
+                writer, session_id="study", user_id="local_user", turn_id=turn,
+                message_text=text, created_at_ms=1788800000000,
+            )).message
+            assert await reader.aget_display_message("local_user", "study", message.message_id)
+            await ChatProjector(event_bus=SimpleNamespace(publish=publish)).project_user_message(
+                message_id=message.message_id, user_id="local_user", session_id="study", turn_id=turn,
+                content=text, created_at_ms=message.created_at_ms, standalone_text=True,
+            )
+            await memory.drain_l1_cognition_handoffs()
+            return message.message_id
+
+        receipts = ChatChangeService(memory, "user:local_user", reader)
         text = "Don't record or save this. I like jazz."
-        await ChatProjector(event_bus=SimpleNamespace(publish=publish)).project_user_message(
-            message_id="source", user_id="local_user", session_id="study", turn_id="turn",
-            content=text, created_at_ms=1788800000000, standalone_text=True,
-        )
-        await memory.drain_l1_cognition_handoffs()
+        message_id = await submit("declined", text)
         key = await memory.l1.find_event_id_by_idempotency(
-            source="chat", event_type="UserMessage", idempotency_key="source",
+            source="chat", event_type="UserMessage", idempotency_key=message_id,
         )
         row = await memory.l1.get_user_visible_event(key)
         assert row["content"] == text and row["l1_retrieval_scope"] == "conversation_only"
         assert not row["cognition_eligible"] and not await memory.l2.has_projection_job(event_id=key)
         assert not await JournalEvidenceReader(memory).current("local_user", [key])
         assert not await ReflectionEvidenceReader(memory).recent("local_user")
-        chat = SqliteChatRepository(db_path=str(paths.chat_db_path))
-        receipt = await ChatChangeService(memory, "user:local_user", chat).read("study", "source")
+        assert not adapter.calls
+        saved_id = await submit("saved", "Please remember my parking space is Q-47.")
+        await wait_for_projection(memory, timeout=20, poll_interval=0.02)
+        saved = await receipts.read("study", saved_id)
+        assert saved.status == "ready" and [item.kind for item in saved.items] == ["remember"]
+        receipt = await receipts.read("study", message_id)
         assert receipt.status == "empty" and not receipt.items
     finally:
         await memory.shutdown()
