@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from _shared.entity_mentions import cited_entities
+from _shared.memory_model_transport import summary_transport
 
 from magi_plugin_sdk.storage_models.embedding_profile import EmbeddingProfile
 from magi.llm.embeddings import EmbeddingBatch
@@ -129,28 +131,32 @@ async def test_local_extraction_keeps_restricted_mentions_out_of_remote_queries(
     l1.query_session_event_window.return_value = []
     l1.search_events.return_value = []
     l1.get_pinned_payloads.return_value = {}
-    local_adapter = SimpleNamespace(base_url="http://localhost:7080")
-    local = L2LLMService(SimpleNamespace(get=lambda scenario: local_adapter))
-    host = L2Pipeline(AsyncMock(), l1_store=l1, entity_catalog=catalog, llm_service=local)
-    host.context.load_batch_events = AsyncMock(return_value=[private, public])
-    host.extraction._prepare_direct_graph_writes = AsyncMock(return_value=([], 0))
-    host.links.replace_event_entity_links_with_empty = AsyncMock()
-    host.extraction._maybe_structured_only = AsyncMock(return_value={"prepared": True})
+    match = json.dumps({"resolution": {
+        "decision": "match", "matched_entity_id": "org", "matched_entity_name": "Acme",
+        "confidence": 0.98, "reason_tags": ["same_name"], "should_merge": False,
+        "canonical_name_suggestion": None,
+    }})
     try:
-        job = SimpleNamespace(attempt_key="a", bucket_key="b", projection_leases=[])
-        await host.extraction.extract_and_persist(job)
-        prepared = host.extraction._maybe_structured_only.await_args.args[0]
-        assert [row["entity_id"] for row in prepared.existing_entities] == ["org"]
-        window, proposal = cited_entities(
-            [private, public], L2Phase1Result(entities=[
-                L2Phase1Entity(surface="Acme", entity_type="organization"),
-            ]), "E1.S1",
-        )
-        await host.entities._prepare_phase1_entity_resolution_plan(
-            source_events={event.event_id: event for event in window.events}, phase1_result=proposal,
-            allowed_entity_types=None, projection_leases=(),
-            owned_sources={},
-        )
+        async with summary_transport(local=True, replies=[match]) as (pool, requests):
+            host = L2Pipeline(AsyncMock(), l1_store=l1, entity_catalog=catalog, llm_service=L2LLMService(pool))
+            host.context.load_batch_events = AsyncMock(return_value=[private, public])
+            host.extraction._prepare_direct_graph_writes = AsyncMock(return_value=([], 0))
+            host.links.replace_event_entity_links_with_empty = AsyncMock()
+            host.extraction._maybe_structured_only = AsyncMock(return_value={"prepared": True})
+            job = SimpleNamespace(attempt_key="a", bucket_key="b", projection_leases=[])
+            await host.extraction.extract_and_persist(job)
+            prepared = host.extraction._maybe_structured_only.await_args.args[0]
+            assert [row["entity_id"] for row in prepared.existing_entities] == ["org"]
+            window, proposal = cited_entities(
+                [private, public], L2Phase1Result(entities=[
+                    L2Phase1Entity(surface="Acme", entity_type="organization"),
+                ]), "E1.S1",
+            )
+            mention, = await host.entities.resolve_phase1_entities(window, proposal)
+            assert mention.resolved_entity_id == "org"
+            assert mention.evidence_event_ids == [private.event_id]
+            request, = requests
+            assert private.content in request
         model.adapter.request_embeddings.assert_awaited_once_with([public.content])
         assert model.publish.await_args.kwargs["event_context"]["turn_id"] == public.event_id
     finally:
