@@ -7,6 +7,22 @@ import unicodedata
 import uuid
 
 
+def user_entity_id(user_id: str | None) -> str | None:
+    """Only ingress can bind an external identity. Self is a reference, never an owner."""
+    owner = (user_id or "").strip()
+    return f"user:{owner}" if owner and owner != "self" else None
+
+
+def resolve_subject_ref(ref: str, kind: str | None, owner: str | None) -> str | None:
+    """Restrict user references to the event owner, even if another type was supplied."""
+    ref = ref.strip()
+    if (kind or "user").casefold() == "user":
+        return owner if ref in {"user:self", owner} else None
+    if not ref or ref.casefold() in {"self", "user"} or ref.casefold().startswith("user:"):
+        return None
+    return ref
+
+
 def normalized_entity_name(value: str) -> str:
     """Normalize spelling without discarding any source-language characters."""
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())

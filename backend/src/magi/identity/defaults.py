@@ -41,9 +41,7 @@ def canonicalize_user_id(raw: str | None) -> MagiUserID:
     * Empty / None → ``CANONICAL_LOCAL_USER`` (matches the historical
       ``DEFAULT_USER_ID`` fallback).
     * Channel-prefixed (``channel_*``) → ``CANONICAL_LOCAL_USER``
-      (the same collapse the L2 entity helper has been doing locally
-      for a while; centralizing it here means the helper there
-      becomes defensive-only).
+      at ingress. Memory consumes the resulting ID unchanged.
     * Anything else → wrapped as-is in ``MagiUserID`` (single-user
       mode honors whatever the caller specified, but type-checkers
       now see it as MagiUserID so downstream signatures are happy).

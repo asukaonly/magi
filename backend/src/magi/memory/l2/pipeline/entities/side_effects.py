@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
 from magi.memory.l2.pipeline.state import PipelineState
 
 from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
+from ...entities.identity import user_entity_id
 from ...models import L2FocalEntityRef, L2ProjectionLease, ResolvedEntityMention
 from ...projection.errors import ProjectionAttemptFencedError
 
@@ -20,7 +20,6 @@ logger = get_logger(__name__)
 class EntityLinks:
     """Publish entity linkage side effects after Phase 1 resolution."""
 
-    entity_evidence: EntityEvidence
     state: PipelineState
 
     async def write_event_entity_links(
@@ -188,7 +187,7 @@ class EntityLinks:
     ) -> None:
         if self.state.active_entity_callback is None or not focal_entities:
             return
-        self_entity_id = self.entity_evidence.resolve_self_entity_id(event)
+        self_entity_id = user_entity_id(event.user_id)
         filtered_entities = [
             entity
             for entity in focal_entities

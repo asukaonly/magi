@@ -331,7 +331,7 @@ existing code becomes redundant or simplifies:
 | File:line                                                                          | Today                                                            | After                                                                |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `channels/session_mapper.py:57`                                                    | `f"channel_{channel_type}_{external_user_id}"`                   | `await identity.resolve(ExternalIdentity(channel_type, external_user_id))` |
-| `memory/l2/pipeline/entities/helpers.py:202`                                       | `if raw == "self" or raw.startswith("channel_"): return "user:local_user"` | defensive-only assert; the `channel_*` branch becomes unreachable    |
+| `memory/l2/entities/identity.py` | L2 used to collapse channel IDs into the local user | consume the ingress owner unchanged. Resolve `user:self` only for that owner in Claims, graph facts and facets |
 | `memory/hybrid_retrieval/grounding.py::_ground_subjects` | caller-specific self aliases | bind the canonical caller ID |
 | `memory/l2/context_collector.py:27`                                                | `str(event.user_id or "user:self")`                              | always-canonical user_id; `or` fallback never fires                  |
 | `user_profile/models.py:9`                                                         | duplicated `DEFAULT_USER_ID = "local_user"`                      | re-export from `identity.defaults.CANONICAL_LOCAL_USER`              |
@@ -402,9 +402,7 @@ In dependency order:
 3. Enforce the ingress responsibilities in §6.5.
 4. Update `session_mapper.resolve_or_create` to call the resolver
    instead of synthesizing.
-5. Remove the now-unreachable `channel_*` branch in
-   `l2/pipeline/entities/helpers.py:202` (or downgrade to
-   defensive assertion).
+5. Keep channel mapping at ingress. Neither a model nor a source can assign a user fact to another owner.
 6. Bind self queries to the canonical caller in `hybrid_retrieval/grounding.py`.
 
 Each step is a separate commit. Regression suite stays green

@@ -94,9 +94,8 @@ class L2Pipeline:
         self.queues = ProjectionQueues(state=self.state, values=self.values, projection_delay=projection_delay)
         self.claim_graph = ClaimGraphProjector(values=self.values)
         self.entity_hints = StructuredEntityHints(state=self.state, values=self.values)
-        self.links = EntityLinks(entity_evidence=self.entity_evidence, state=self.state)
+        self.links = EntityLinks(state=self.state)
         self.endpoints = GraphEndpointResolver(
-            entity_evidence=self.entity_evidence,
             state=self.state,
             values=self.values,
         )
@@ -108,7 +107,7 @@ class L2Pipeline:
         ) if entity_catalog is not None else None
         self.claims = ClaimWriter(endpoints=self.endpoints, state=self.state, values=self.values)
         self.graph_hints = StructuredGraphHints(endpoints=self.endpoints, values=self.values)
-        self.facet_hints = StructuredFacetHints(endpoints=self.endpoints, values=self.values)
+        self.facet_hints = StructuredFacetHints(values=self.values)
         self.materializer = ClaimMaterializer(
             claim_graph=self.claim_graph,
             claims=self.claims,

@@ -5,11 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from magi.memory.l2.pipeline.entities.helpers import EntityEvidence
 from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
-from ....event_contracts import MemoryEvent
 from ...models import ResolvedEntityMention
 
 
@@ -17,17 +15,8 @@ from ...models import ResolvedEntityMention
 class GraphEndpointResolver:
     """Resolve graph endpoint references."""
 
-    entity_evidence: EntityEvidence
     state: PipelineState
     values: ProjectionValues
-
-    def resolve_grounded_subject_id(self, *, event: MemoryEvent, subject_ref: str) -> str | None:
-        ref = self.values.non_empty_text(subject_ref)
-        if ref:
-            if ref == "user:self":
-                return self.entity_evidence.resolve_self_entity_id(event) or ref
-            return ref
-        return self.entity_evidence.resolve_self_entity_id(event)
 
     def resolve_grounded_object_id(
         self,

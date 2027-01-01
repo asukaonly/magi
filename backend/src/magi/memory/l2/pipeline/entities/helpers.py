@@ -9,6 +9,7 @@ from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.utils import ProjectionValues
 
 from ....event_contracts import MemoryEvent
+from ...entities.identity import user_entity_id
 from ...model_egress import extraction_policy
 from ...models import L2FocalEntityRef, ResolvedEntityMention
 
@@ -70,7 +71,7 @@ class EntityEvidence:
         resolved_mentions: list[ResolvedEntityMention],
     ) -> list[L2FocalEntityRef]:
         focal_entities: list[L2FocalEntityRef] = []
-        self_entity_id = self.resolve_self_entity_id(event)
+        self_entity_id = user_entity_id(event.user_id)
         if self_entity_id:
             focal_entities.append(L2FocalEntityRef(entity_id=self_entity_id, entity_type="user"))
         seen = {item.entity_id for item in focal_entities}
@@ -115,21 +116,3 @@ class EntityEvidence:
             sorted(row["entity_id"] for row in rows if row["entity_type"] == "place"),
             sorted(row["entity_id"] for row in rows if row["entity_type"] == "topic"),
         )
-
-    def resolve_self_entity_id(self, event: MemoryEvent) -> str | None:
-        if event.user_id:
-            raw = str(event.user_id).strip()
-            if not raw:
-                return None
-            # Phase H+2 identity layer: ingress now canonicalizes user_id
-            # before it reaches L1/L2 (see docs/identity-architecture.md).
-            # The ``startswith("channel_")`` branch below is therefore
-            # unreachable in healthy state — kept as a defensive
-            # belt-and-suspenders for legacy ``channel_*`` rows that
-            # haven't been touched by the data-migration script yet
-            # (Phase 1). ``"self"`` literal stays because the L2 prompt
-            # explicitly emits it (see prompts/__init__.py:104, 282, 428).
-            if raw == "self" or raw.startswith("channel_"):
-                return "user:local_user"
-            return f"user:{raw}"
-        return None

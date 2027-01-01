@@ -10,7 +10,7 @@ from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointRes
 
 from ....event_contracts import MemoryEvent
 from ....evidence import EvidenceClassification
-from ...entities.identity import entity_hint_id, normalized_entity_name
+from ...entities.identity import entity_hint_id, normalized_entity_name, resolve_subject_ref, user_entity_id
 from ...extraction_profiles import ExtractionProfile
 from ...models import L2BatchEvent, StructuredGraphHint
 from ...ontology import validate_graph_candidate
@@ -135,9 +135,8 @@ class StructuredGraphHints:
         shape: _StructuredGraphHintShape,
         catalog_name_index: dict[str, str] | None,
     ) -> _StructuredGraphHintEndpoints | None:
-        subject_id = self.endpoints.resolve_grounded_subject_id(
-            event=event,
-            subject_ref=shape.hint.subject_ref,
+        subject_id = resolve_subject_ref(
+            shape.hint.subject_ref, shape.hint.subject_type, user_entity_id(event.user_id),
         )
         if not subject_id:
             return None

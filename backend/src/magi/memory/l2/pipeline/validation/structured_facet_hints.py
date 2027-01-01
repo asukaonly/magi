@@ -6,9 +6,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.memory.l2.pipeline.utils import ProjectionValues
-from magi.memory.l2.pipeline.validation.graph_resolution import GraphEndpointResolver
 
 from ....event_contracts import MemoryEvent
+from ...entities.identity import resolve_subject_ref, user_entity_id
 from ...models import StructuredGraphHint
 from .structured_hint_common import _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES
 
@@ -17,7 +17,6 @@ from .structured_hint_common import _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES
 class StructuredFacetHints:
     """Convert source-owned structured graph hint attributes into entity facets."""
 
-    endpoints: GraphEndpointResolver
     values: ProjectionValues
 
     def build_structured_facet_candidates(
@@ -43,7 +42,7 @@ class StructuredFacetHints:
             origin_mode = self.values.normalize_structured_graph_hint_origin_mode(hint.origin_mode)
             if origin_mode not in _STRUCTURED_GRAPH_HINT_DIRECT_ORIGIN_MODES:
                 continue
-            subject_id = self.endpoints.resolve_grounded_subject_id(event=event, subject_ref=hint.subject_ref)
+            subject_id = resolve_subject_ref(hint.subject_ref, hint.subject_type, user_entity_id(event.user_id))
             subject_type = self.values.normalize_entity_type(hint.subject_type)
             if not subject_id or not subject_type:
                 continue

@@ -3146,9 +3146,7 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
 
     hint_confidence = 0.85
 
-    # Phase 1 must return content so pipeline proceeds past the "empty Phase 1"
-    # early-return.  The external_observation policy (allow_assertion_write=True)
-    # blocks the fast-track path, so Claim projection will run.
+    # An authored note can provide a Claim alongside its source's structured fact.
     responses = [
         json.dumps(
             {
@@ -3200,10 +3198,10 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
                 correlation_id="evt-double-write-check-1",
                 timestamp=time.time(),
                 created_at=time.time(),
-                event_type="SOURCE_EVENT",
-                source="chrome_history",
-                source_item_id="chrome:item-dw-1",
-                memory_domain=MemoryDomain.EXTERNAL_ACTIVITY,
+                event_type="history_import.document",
+                source="history_import",
+                source_item_id="note:item-dw-1",
+                memory_domain=MemoryDomain.USER_AUTHORED,
                 ingest_target=IngestTarget.L1_ONLY,
                 cognition_eligible=True,
                 tom_depth=TomDepth.TOPOLOGY_ONLY,
@@ -3212,12 +3210,13 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
                 turn_id=None,
                 user_id="u1",
                 task_id=None,
-                content="GitHub profile page. Visited Shanghai today.",
-                author_type="external",
-                content_type="observation",
+                content="I used GitHub. I visited Shanghai today.",
+                author_type="user",
+                content_type="text",
                 importance_score=0.6,
                 level=EventLevel.INFO.value,
                 metadata_json={
+                    "history_import": {"historical": True},
                     "structured_graph_hints": [
                         {
                             "assertion_mode": "asserted",
@@ -3228,7 +3227,7 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
                             "object_type": "software",
                             "fact_kind": "interaction_evidence",
                             "confidence": hint_confidence,
-                            "evidence_text": "Visited GitHub profile page",
+                            "evidence_text": "I used GitHub.",
                         }
                     ]
                 },

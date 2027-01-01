@@ -30,6 +30,7 @@ from ..claims.models import (
     ProjectionOutcomeInput,
 )
 from ..claims.reprojection_write import apply_occurrence_conflict
+from ..entities.identity import resolve_subject_ref
 from ..document_policy import is_personal_document
 from ..models import L2BatchEvent, L2Phase1FactClaim, ResolvedEntityMention
 from ..ontology_aliases import canonicalize_predicate
@@ -115,16 +116,6 @@ def _declared_person_binding(
     return True, matching.pop() if len(matching) == 1 else None
 
 
-def _canonical_subject_ref(
-    batch: _PreparedExtractionBatch,
-    claim: L2Phase1FactClaim,
-) -> str:
-    subject_ref = str(claim.subject_ref or "").strip()
-    if subject_ref == "user:self" and batch.self_entity_id:
-        return cast(str, batch.self_entity_id)
-    return subject_ref
-
-
 def _claim_event_links(
     batch: _PreparedExtractionBatch,
     claim: L2Phase1FactClaim,
@@ -140,8 +131,8 @@ def _claim_event_links(
     links: list[ClaimEvidenceInput] = []
     for event_id in claim.supporting_event_ids:
         batch_event = events.get(event_id)
-        if batch_event is None:
-            continue
+        if batch_event is None or batch_event.user_id != batch.stored_event.user_id:
+            return []
         time_semantics = resolve_event_time_semantics(batch_event)
         classification = classifications.get(event_id)
         links.append(
@@ -345,7 +336,10 @@ class ClaimWriter:
             if not event_links:
                 blocked_count += 1
                 continue
-            subject_ref = _canonical_subject_ref(batch, claim)
+            subject_ref = resolve_subject_ref(claim.subject_ref, claim.subject_type, batch.self_entity_id)
+            if not subject_ref:
+                blocked_count += 1
+                continue
             object_surface = grounded_reference_surface(
                 claim,
                 phase1_result,
@@ -461,6 +455,7 @@ class ClaimWriter:
             if stored.get("replay_blocked") or not stored.get("claim_id"):
                 blocked_count += 1
                 continue
+            claim.subject_ref = subject_ref
             claim.claim_id = str(stored["claim_id"])
             claim.object_surface = stored.get("object_surface")
             claim.fact_valid_from = _optional_float(stored.get("fact_valid_from"))
@@ -515,7 +510,7 @@ class ClaimWriter:
                 )
             }
             current_subject = current_refs.get("subject")
-            subject_ref = _canonical_subject_ref(batch, claim)
+            subject_ref = claim.subject_ref
             if current_subject is not None:
                 claim.subject_ref = str(current_subject["entity_id"])
             elif subject_ref != batch.self_entity_id:
@@ -530,6 +525,9 @@ class ClaimWriter:
                         resolved_mentions=resolved_mentions,
                         catalog_name_index=batch.catalog_name_index,
                     )
+                if subject_id:
+                    subject_id = resolve_subject_ref(subject_id, claim.subject_type, batch.self_entity_id)
+                    claim.subject_binding_blocked = subject_id is None
                 if subject_id:
                     stored_subject = await self.state.cognition_store.upsert_claim_entity_ref(
                         ClaimEntityRefInput(
@@ -613,8 +611,7 @@ class ClaimWriter:
             decision = derive_semantic_route(
                 SemanticRouteInput(
                     claim_id=claim.claim_id,
-                    subject_id=resolved_text.subject_entity_id
-                    or _canonical_subject_ref(batch, claim),
+                    subject_id=resolved_text.subject_entity_id or claim.subject_ref,
                     subject_type=str(claim.subject_type or "user"),
                     canonical_predicate=canonical_predicate,
                     fact_kind=str(claim.fact_kind or "explicit_fact"),

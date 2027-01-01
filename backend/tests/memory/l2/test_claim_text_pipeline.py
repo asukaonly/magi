@@ -352,6 +352,15 @@ async def test_other_person_claim_does_not_become_self_profile(
             )
         await _ingest(store, event_id=event_id, content="小李喜欢苹果")
         claims = await store.l2.list_grounded_claims()
+        assert len(adapter.calls) == 1
+        assert await store.l2.list_tom_assertions(entity_id="user:u1") == []
+        projection = await UserPortraitProjectionBuilder(store.l2).build("u1")
+        assert not projection.prompt_summary
+        if subject_type == "user":
+            assert not claims
+            assert not await store.l2.list_tom_assertions(entity_id=subject_id)
+            assert not await store.l2.get_relationships(subject_id=subject_id)
+            return
         assert len(claims) == 1
         assert claims[0]["subject_ref"] == subject_id
         assert claims[0]["subject_type"] == subject_type
@@ -359,15 +368,31 @@ async def test_other_person_claim_does_not_become_self_profile(
         async with sqlite_connection_async(store.l2.db_path) as db:
             texts = await load_claim_texts(db, [claims[0]["claim_id"]])
         text = texts[claims[0]["claim_id"]]
-        assert text.subject_name == ("小李" if subject_type == "person" else None)
+        assert text.subject_name == "小李"
         assert text.subject_is_self is False
         assert render_grounded_fact(
             persisted_claim_to_phase1(claims[0]), resolved_text=text,
-        ) == ("小李喜欢苹果。" if subject_type == "person" else "")
-        assert await store.l2.list_tom_assertions(entity_id="user:u1") == []
-        projection = await UserPortraitProjectionBuilder(store.l2).build("u1")
-        assert not projection.prompt_summary
-        assert len(adapter.calls) == 1
+        ) == "小李喜欢苹果。"
+    finally:
+        await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_person_surface_cannot_bind_to_user_via_catalog(tmp_path: Path) -> None:
+    store, _ = await _open_store(tmp_path, _response(
+        object_ref=APPLE_ID, subject_ref="小李", subject_type="person",
+        entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
+    ))
+    try:
+        await store.l2_entity_catalog.upsert_entity(entity_id="user:u1", canonical_name="小李", entity_type="user")
+        await store.l2_entity_catalog.upsert_entity(entity_id=APPLE_ID, canonical_name="苹果", entity_type="other")
+        await _ingest(store, event_id="evt-catalog-person", content="小李喜欢苹果")
+        claim, = await store.l2.list_grounded_claims()
+        assert claim["subject_ref"] == "小李"
+        refs = await store.l2.list_claim_entity_refs(claim_id=claim["claim_id"])
+        assert all(ref["entity_id"] != "user:u1" for ref in refs)
+        assert not await store.l2.get_relationships(subject_id="user:u1")
+        assert not await store.l2.list_tom_assertions(entity_id="user:u1")
     finally:
         await store.shutdown()
 

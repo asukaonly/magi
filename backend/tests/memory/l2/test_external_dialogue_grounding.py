@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from _shared.memory_events import projected_event
+from magi.memory.evidence import classify_event_evidence, resolve_l2_policy
 from magi.memory.l2.batch_models import L2BatchEvent, L2EventWindow
 from magi.memory.l2.claim_spans import ClaimSpanIndex
 from magi.memory.l2.phase1_models import L2Phase1Result
@@ -71,3 +73,44 @@ def test_third_party_claim_keeps_its_selected_occurrence_and_subject():
     assert claim.subject_ref == "person:bob"
     assert claim.evidence_text == 'Bob said, "I like DIIV."'
     assert not result.entities
+
+
+@pytest.mark.parametrize(("subject", "kind", "allowed"), [
+    ("user:self", "user", True), ("user:u1", "user", True), ("user:u2", "user", False),
+    ("user:u2", "person", False), ("user:u1", "person", False), ("self", "user", False),
+    ("owner", "user", False), ("person:alex", "person", True),
+])
+def test_host_owns_user_identity_in_model_and_structured_paths(subject, kind, allowed):
+    event = L2BatchEvent(
+        event_id="owner", source="chat", event_type="UserMessage", user_id="u1",
+        author_type="user", content="Alex and I like DIIV.",
+    )
+    result = ground([event], [proposal("E1.S1", subject, kind)])
+    assert bool(result.fact_claims) is allowed
+    observation = projected_event(
+        event_type="SOURCE_EVENT", source="subscriptions", author_type="external",
+        user_id="u1", content="My interests", event_id="source", source_item_id="source:item",
+    )
+    observation.metadata_json = {"structured_graph_hints": [{
+        "subject_ref": subject, "subject_type": kind, "predicate": "INTERESTED_IN",
+        "object_ref": "rock climbing", "object_type": "activity", "origin_mode": "source_explicit",
+    }]}
+    pipeline = L2Pipeline(None)
+    edges, _ = pipeline.graph_hints.build_structured_graph_candidates(
+        event=observation, evidence_event_ids=["source"],
+        policy=resolve_l2_policy(classify_event_evidence(observation)),
+        profile=pipeline.extraction._resolve_batch_extraction_profile(observation),
+    )
+    assert [edge["subject_id"] for edge in edges] == (["person:alex" if kind == "person" else "user:u1"] if allowed else [])
+
+
+@pytest.mark.parametrize(("owner", "expected"), [
+    ("local_user", "user:local_user"), (None, None), ("self", None), ("channel_xyz", "user:channel_xyz"),
+])
+def test_focal_identity_is_never_remapped_by_memory(owner, expected):
+    event = projected_event(
+        event_type="SOURCE_EVENT", source="subscriptions", author_type="external",
+        user_id=owner, content="My interests", source_item_id="source:item",
+    )
+    focal = L2Pipeline(None).entity_evidence.build_focal_entities(event, [])
+    assert [item.entity_id for item in focal] == ([expected] if expected else [])

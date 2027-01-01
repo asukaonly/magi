@@ -32,6 +32,7 @@ from ...reply_feedback import feedback_scope
 from ..entities.catalog.query_encoding import entity_query_preparation, entity_query_sources
 from ..model_egress import bind_recipient, extraction_policy, prepare_window, review_source_metadata
 from ..extraction_profiles import ExtractionProfile, resolve_extraction_profile
+from ..entities.identity import user_entity_id
 from ..models import (
     L2BatchEvent,
     L2BatchJob,
@@ -347,7 +348,7 @@ class BatchExtractor:
             event, classification, policy = eligible_events[-1]
             context_messages, history_contexts = [], []
         extraction_profile = self._resolve_batch_extraction_profile(event)
-        self_entity_id = self.entity_evidence.resolve_self_entity_id(event)
+        self_entity_id = user_entity_id(event.user_id)
         event_window = await self._build_extraction_event_window(
             event=event,
             eligible_events=admitted_events,

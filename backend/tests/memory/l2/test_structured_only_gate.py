@@ -44,7 +44,6 @@ async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_pat
     host.state.promotion_counter = L2PromotionCounter(str(tmp_path / "counter.db"))
     host.extraction._load_batch_contexts = AsyncMock(return_value=([], []))
     host.extraction._resolve_batch_extraction_profile = Mock(return_value=SimpleNamespace(profile_id="source.browser"))
-    host.entity_evidence.resolve_self_entity_id = Mock(return_value="user:self")
     host.extraction._fetch_pinned_payloads = AsyncMock(return_value={})
     host.extraction._load_batch_existing_entities = AsyncMock(return_value=[])
     host.entity_evidence.build_catalog_name_index = AsyncMock(return_value={})
@@ -65,6 +64,7 @@ async def test_batch_admission_counts_each_event_and_excludes_other_keys(tmp_pat
     plan = build_l2_extraction_plan(events)
     job = SimpleNamespace(attempt_key="attempt:one", bucket_key="batch:one", projection_leases=[])
     batch = await host.extraction._prepare_extraction_batch(plan, job=job)
+    assert batch.self_entity_id == "user:u1"
     assert batch.event_window.event_ids == ["a3"]
     host.extraction._fetch_pinned_payloads.assert_awaited_once_with(["a3"])
     assert host.state.stats.events_model_admitted == 1
