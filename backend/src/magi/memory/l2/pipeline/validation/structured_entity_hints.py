@@ -12,6 +12,7 @@ from magi.memory.l2.pipeline.utils import ProjectionValues
 from .....core.logger import get_logger
 from ....event_contracts import MemoryEvent
 from ...entities.identity import entity_hint_id, normalized_entity_name
+from ...entities.source_roles import source_roles
 from ...entity_names import valid_entity_name
 from ...extraction_profiles import ExtractionProfile
 from ...model_egress import extraction_policy, review_source_metadata
@@ -38,9 +39,9 @@ class _StructuredHintAdmission:
     referenced: set[tuple[str, str]]
     allow_unreferenced: bool
 
-    def allows_name(self, name: str) -> bool:
+    def allows_name(self, name: str, roles: frozenset[str] = frozenset()) -> bool:
         if self.passive_external:
-            return is_admissible_passive_structured_hint(name)
+            return is_admissible_passive_structured_hint(name, roles=roles)
         return valid_entity_name(name)
 
     def allows_type(self, kind: str) -> bool:
@@ -183,7 +184,8 @@ class StructuredEntityHints:
             if not mention or not kind or not admission.allows_type(kind):
                 continue
             canonical = self.values.non_empty_text(hint.get("canonical_name_hint")) or mention
-            if not all(admission.allows_name(name) for name in (mention, canonical)):
+            roles = source_roles(hint)
+            if not all(admission.allows_name(name, roles) for name in (mention, canonical)):
                 if admission.passive_external:
                     logger.debug("L2 passive structured entity hint rejected by structural guard", event_id=event.event_id)
                 continue

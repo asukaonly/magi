@@ -10,6 +10,7 @@ from magi.memory.l2.pipeline.utils import ProjectionValues
 from ....event_contracts import MemoryEvent
 from ....evidence import EvidenceClassification
 from ...entities.identity import entity_hint_id, normalized_entity_name, resolve_subject_ref, user_entity_id
+from ...entities.source_roles import CONTENT_ROLES, source_roles
 from ...extraction_profiles import ExtractionProfile
 from ...models import L2BatchEvent, StructuredGraphHint
 from ...ontology import validate_graph_shape
@@ -245,19 +246,17 @@ def structured_graph_hint_shape(
 def _admissible_passive_endpoints(
     event: MemoryEvent | L2BatchEvent, graph: StructuredGraphHint, values: ProjectionValues,
 ) -> bool:
-    hints = (event.metadata_json or {}).get("structured_entity_hints")
+    raw = (event.metadata_json or {}).get("structured_entity_hints")
+    hints = raw if isinstance(raw, list) else []
     for ref, kind in ((graph.subject_ref, graph.subject_type), (graph.object_ref, graph.object_type)):
-        # Check both the original reference and the display text behind a source namespace.
-        if not is_admissible_passive_structured_hint(ref):
-            return False
+        surfaces = {ref}
         prefix, separator, display = ref.partition(":")
-        if separator and prefix.replace("_", "").replace("-", "").isalnum():
-            if not is_admissible_passive_structured_hint(display):
-                return False
-        if not isinstance(hints, list):
-            continue
+        identified = bool(separator and display and prefix.replace("_", "").replace("-", "").isalnum())
+        if identified:
+            surfaces.add(display)
         ref_key = normalized_entity_name(ref)
         endpoint_type = values.normalize_entity_type(kind)
+        roles: set[str] = set()
         for ordinal, hint in enumerate(hints):
             if not isinstance(hint, dict) or values.normalize_entity_type(hint.get("entity_type")) != endpoint_type:
                 continue
@@ -265,6 +264,11 @@ def _admissible_passive_endpoints(
             canonical = str(hint.get("canonical_name_hint") or mention)
             entity_id = entity_hint_id(hint, source=event.source, event_id=event.event_id, source_ordinal=ordinal)
             if ref_key in {normalized_entity_name(s) for s in (mention, canonical, entity_id)}:
-                if not all(is_admissible_passive_structured_hint(s) for s in (mention, canonical)):
-                    return False
+                roles.update(source_roles(hint))
+                identified |= bool(str(hint.get("source_entity_key") or "").strip()) or ref == entity_id
+                surfaces.update((mention, canonical))
+        if not identified and roles.isdisjoint(CONTENT_ROLES):
+            return False
+        if not all(is_admissible_passive_structured_hint(s, roles=frozenset(roles)) for s in surfaces):
+            return False
     return True

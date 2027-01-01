@@ -29,12 +29,11 @@ Passive external-activity observations (such as browser visits, feed items, or
 window/page titles) contain raw UI text, not pre-validated entity names.
 
 Entity hygiene rules for passive observations:
-- Extract only concise, reusable named referents verbatim grounded in the text
-  (applications, websites/platforms, organizations, projects, people, concrete
-  named creative works, or concise reusable topics).
-- Do not extract notification-prefixed page titles (e.g., "(6 封私信) ..."),
-  full sentences, questions, article/post headlines, search query strings, or
-  ephemeral livestream/channel room titles as catalog entities.
+- Identify the reusable named object in the source. Copy its name verbatim.
+  Distinguish the name of a creative work from incidental page text by its
+  role in context, including when the name is long or phrased as a question.
+  Navigation, notifications, headlines, search queries and temporary labels
+  do not establish a named work.
 - Classify websites, apps, online communities, and developer portals (such as
   GitHub, Douban, or Apple Developer) as software (or service when referring
   to a service offering), real or historical individuals as person, and reserve

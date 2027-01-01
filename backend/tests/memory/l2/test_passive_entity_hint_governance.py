@@ -205,7 +205,7 @@ def test_resolve_extraction_profile_injects_passive_entity_hygiene_for_custom_pl
     assert profile.allows_eager_unreferenced_entity_hints(passive_external=True) == bool(opt_in)
 
 
-def test_structural_guard_preserves_named_referents_and_rejects_browser_chrome():
+def test_passive_shape_validation_is_independent_of_sentence_length():
     assert all(
         is_admissible_passive_structured_hint(name)
         for name in (
@@ -217,6 +217,10 @@ def test_structural_guard_preserves_named_referents_and_rejects_browser_chrome()
             "1984",
             "!!!",
             "Home",
+            "Do Androids Dream of Electric Sheep?",
+            "The Unexpected Journey of a Bird That Never Learned How to Fly South for Winter",
+            "Alice, the Last Crossing of the Northern Road",
+            "为什么穿过树林的那条小路消失了？",
         )
     )
     assert not any(
@@ -225,9 +229,8 @@ def test_structural_guard_preserves_named_referents_and_rejects_browser_chrome()
             HEADLINE,
             "https://example.com",
             "search?q=music",
-            "word " * 17,
-            "A very long article headline, with multiple clauses",
-            "这个问题已经讨论了很多次为什么还没有答案？",
+            "x" * 201,
+            "two\nlines",
         )
     )
 
@@ -281,3 +284,43 @@ async def test_mixed_batch_uses_each_sources_policy_for_catalog_and_context(pipe
     assert [r["canonical_name"] for r in await pipeline.state.entity_catalog.list_entities()] == [
         "Miles Davis"
     ]
+
+
+@pytest.mark.parametrize(("title", "attributes", "accepted"), [
+    ("(500) Days of Summer", {"semantic_role": "work"}, True),
+    ("[1984]", {"semantic_role": "work"}, True),
+    ("Do Androids Dream of Electric Sheep?", {"semantic_role": "work"}, True),
+    ("设置", {"semantic_role": "work"}, True),
+    ("设置", {"object_role": "navigation"}, False),
+    ("设置", {"object_role": "page_title", "semantic_role": "work"}, False),
+    ("https://example.org/private", {"semantic_role": "work"}, False),
+    ("lookup?q=music", {"semantic_role": "work"}, False),
+])
+async def test_passive_object_role_controls_catalog_prompt_and_graph(pipeline, title, attributes, accepted):
+    hint = {**_hint(title), **attributes, "source_entity_key": "record"}
+    event = _visit(hints=[hint], graph=[_viewed(title, "media")])
+    profile = resolve_extraction_profile(event)
+    assert await pipeline.entity_hints.upsert_structured_hint_entities(event, profile=profile) == int(accepted)
+    rows = await pipeline.state.entity_catalog.list_entities()
+    existing = []
+    pipeline.entity_hints.inject_structured_entity_hints(event, existing, profile=profile)
+    assert [item["canonical_name"] for item in existing] == ([title] if accepted else [])
+    assert [item["canonical_name"] for item in rows] == ([title] if accepted else [])
+    edges, rejected = await _graph_candidates(pipeline, event)
+    assert rejected == int(not accepted)
+    assert [edge["object_id"] for edge in edges] == [row["entity_id"] for row in rows]
+
+
+@pytest.mark.parametrize(("attributes", "eligible"), [
+    ({}, False),
+    ({"semantic_role": "page_title"}, False),
+    ({"semantic_role": "work"}, True),
+    ({"source_entity_key": "source-owned-work"}, True),
+])
+async def test_repeating_a_passive_display_label_does_not_establish_identity(pipeline, attributes, eligible):
+    label = "Home"
+    event = _visit(hints=[{**_hint(label), **attributes}], graph=[_viewed(label, "media")])
+    profile = resolve_extraction_profile(event)
+    assert await pipeline.entity_hints.upsert_structured_hint_entities(event, profile=profile) == int(eligible)
+    candidates, rejected = await _graph_candidates(pipeline, event)
+    assert (len(candidates), rejected) == (int(eligible), int(not eligible))

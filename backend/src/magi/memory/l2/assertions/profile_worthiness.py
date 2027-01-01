@@ -6,10 +6,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..entities.identity import entity_hint_id
+from ..entities.source_roles import CONTENT_ROLES, PRESENTATION_ROLES, source_roles
 
-_NAVIGATION_ROLES = frozenset({"navigation", "menu", "page_title", "task_instruction", "search_query", "ui_label"})
 _NON_CONTENT_PAGES = frozenset({"home", "homepage", "feed", "search", "search_results", "login", "settings", "navigation", "index"})
-_SEMANTIC_ROLES = frozenset({"topic", "creator", "work", "product", "organization", "person"})
 
 
 def profile_evidence_reason(event: Mapping[str, Any], *, object_id: str) -> str | None:
@@ -30,9 +29,9 @@ def profile_evidence_reason(event: Mapping[str, Any], *, object_id: str) -> str 
                 continue
             if hint.get("profile_eligible") is False:
                 return "source_excludes_profile"
-            roles.update(str(hint.get(key) or "").casefold() for key in ("semantic_role", "object_role"))
-    if roles & _NAVIGATION_ROLES:
+            roles.update(source_roles(hint))
+    if roles & PRESENTATION_ROLES:
         return "non_profile_object_role"
-    if roles.isdisjoint(_SEMANTIC_ROLES) and str(metadata.get("page_kind") or "").casefold() in _NON_CONTENT_PAGES:
+    if roles.isdisjoint(CONTENT_ROLES) and str(metadata.get("page_kind") or "").casefold() in _NON_CONTENT_PAGES:
         return "non_content_page"
     return None

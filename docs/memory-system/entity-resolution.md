@@ -257,13 +257,19 @@ and concept-specific identity shortcut are no longer runtime paths.
 For externally authored `EXTERNAL_ACTIVITY` events, L2 validates structured hint
 names and types before writing catalog entries or adding Phase 1 context. A
 clean endpoint referenced by an admissible graph hint on the same event can
-materialize. An unreferenced hint needs an explicit source profile opt-in
-(`materialize_unreferenced_entity_hints: true`). Both paths check the display
-text for browser badges, URLs, query strings and sentence-length headlines.
+materialize. A passive graph reference needs a producer ID, a matching source
+key or a declared content role. Repeating an unclassified display label in
+both hint arrays provides no additional evidence. An unreferenced hint needs an explicit source profile opt-in
+(`materialize_unreferenced_entity_hints: true`). Explicit navigation, page
+title, search, task and UI roles exclude an object from eager admission. URLs
+and query strings remain ineligible even when hidden behind a clean source key.
+A notification prefix on an unclassified passive title defers it to extraction.
+A declared work can start with a parenthesized number. Punctuation and title
+length within the shared storage limit cannot determine the referent.
 The original L1 content and metadata remain available as evidence.
 
 `resolve_extraction_profile` prepends passive-activity guidance to both default
-and plugin profiles. Phase 1 can extract concise grounded referents from the
+and plugin profiles. Phase 1 can extract grounded referents from the
 original text, including platforms as software and named creative works as
 media. User-authored extraction and grounded model results continue to use the
 language-independent shape contract in `valid_entity_name()`.
