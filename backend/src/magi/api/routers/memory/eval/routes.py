@@ -15,6 +15,7 @@ from magi.memory.eval_support.answer_synthesis import synthesize_eval_answer
 from magi.memory.eval_support.contracts import EvalMemoryQuery, EvalMemoryWriteRecord, InvalidEvalInput
 from magi.memory.eval_support.reader import EvalMemoryReader
 from magi.memory.eval_support.writer import EvalMemoryWriter
+from magi.memory.hybrid_retrieval.recall_shape import requests_latest_observation
 from magi.memory.privacy_filter import is_local_llm_endpoint
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 
@@ -118,6 +119,7 @@ async def query_eval_memory(body: EvalQueryRequest):
                 hits=[asdict(hit) for hit in result.hits],
                 evidence_bundles=list(result.evidence_bundles),
                 timeline_summary=list(result.timeline_summary),
+                latest_observation=requests_latest_observation(result.trace),
                 l2_entity_cards=list(result.l2_entity_cards),
                 l2_relationships=list(result.l2_relationships),
                 l2_assertions=list(result.l2_assertions),

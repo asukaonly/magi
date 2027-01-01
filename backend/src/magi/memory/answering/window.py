@@ -19,11 +19,3 @@ def memory_window_budget(profile: ModelContextProfile | None) -> ContextWindowBu
         profile or unknown_model_context(None),
         fallback_window=MEMORY_FALLBACK_WINDOW,
     )
-
-
-def newest_timeline_first(question: str) -> bool:
-    """Prefer recent entries while selecting a chronological timeline under pressure."""
-    return any(
-        cue in question.casefold()
-        for cue in ("most recent", "latest", "last time", "最近一次", "最新")
-    )

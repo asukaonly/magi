@@ -34,6 +34,7 @@ from .grounding_filter_prompt import (
 )
 from .model_egress import prepare_model_prompt, should_mask_model_previews
 from .retained_scope import current_retained_scope
+from .recall_shape import requests_latest_observation
 from .models import RetrievalPayload, RetrievalQuery
 from .observations import bind_observations, observation_timestamp
 
@@ -254,7 +255,7 @@ class GroundingFilter:
         rels = payload.l2_relationships or []
         planned_for_day = payload.trace.get("planned_for_day")
         latest = (
-            payload.trace.get("recall_shape", {}).get("operation") == "latest_observation"
+            requests_latest_observation(payload.trace)
             and not rels and not planned_for_day
         )
         if latest:

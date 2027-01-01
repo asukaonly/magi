@@ -59,6 +59,7 @@ async def synthesize_eval_answer(
     hits: list[dict[str, Any]],
     evidence_bundles: list[dict[str, Any]] | None = None,
     timeline_summary: list[dict[str, Any]] | None = None,
+    latest_observation: bool = False,
     l2_entity_cards: list[dict[str, Any]] | None = None,
     l2_relationships: list[dict[str, Any]] | None = None,
     l2_assertions: list[dict[str, Any]] | None = None,
@@ -87,7 +88,7 @@ async def synthesize_eval_answer(
     system_prompt = _build_eval_answer_system_prompt()
     packed = pack_answer(
         sources, lambda evidence: _render_answer(question, query_timestamp, evidence),
-        system=system_prompt, question=question, budget=budget,
+        system=system_prompt, latest_observation=latest_observation, budget=budget,
     )
     prompt_payload, user_prompt = packed.payload, packed.prompt
     output_tokens = min(4096, budget.output_reserve)

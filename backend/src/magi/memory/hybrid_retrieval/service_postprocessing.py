@@ -16,6 +16,7 @@ from .debug_detail import DETAIL_LIMIT, event_records, log_detail
 from .manifest_selector import ManifestSelector
 from .mode_registry import MODE_REGISTRY, QueryModePlan
 from .model_egress import is_local_retrieval_model
+from .recall_shape import requests_latest_observation
 from .models import RetrievalPayload, RetrievalQuery
 from .service_policy import count_payload_results
 from .timeline_condense import build_timeline_summary
@@ -331,7 +332,7 @@ class HybridRetrievalPostProcessingMixin:
             pre_l1_unique=_dedupe_l1_events(pre_l1_events),
             dropped_l1_events=_dropped_l1_events(pre_l1_events, payload.l1_events),
         )
-        if fusion_audit.dropped_l1_events and (payload.trace.get("recall_shape") or {}).get("operation") == "latest_observation":
+        if fusion_audit.dropped_l1_events and requests_latest_observation(payload.trace):
             payload.trace["observation_window_incomplete"] = True
         self._log_result_fusion(payload, request=request, host=host, audit=fusion_audit)
         return payload, fusion_audit

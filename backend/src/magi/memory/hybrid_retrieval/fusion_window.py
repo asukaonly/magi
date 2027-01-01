@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from magi.llm.window_budget import ContextWindowBudget, estimate_context_tokens
-from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW, newest_timeline_first
+from magi.memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from magi.memory.privacy_filter import parse_event_metadata, should_exclude_event_from_llm
 
+from .recall_shape import requests_latest_observation
 from .models import RetrievalPayload
 
 # Facts are already reranked. Preserve these anchors before adding their expanded context.
@@ -93,7 +94,7 @@ def fit_fusion_window(
     for name in _PRIORITY:
         if name not in sections:
             continue
-        latest_first = name == "l1_timeline_summary" and newest_timeline_first(question)
+        latest_first = name == "l1_timeline_summary" and requests_latest_observation(payload.trace)
         ordered = reversed(sections[name]) if latest_first else sections[name]
         for index, item in enumerate(ordered):
             # JSON adds a comma and space between records. The complete empty envelope

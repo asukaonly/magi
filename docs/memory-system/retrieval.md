@@ -917,7 +917,7 @@ A long one is an excerpt at original character offsets. Its timestamp orders
 records. A date, relative time or fraction in a message does not become event
 metadata. Resolve the event and its time from the attributed source in context.
 
-Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline for a recency question, fusion keeps the newest entries that fit and displays them in their original order.
+Fusion first ranks the evidence and checks the serialized question and evidence again after session bundles, the timeline and structured results have been attached. Diagnostic traces are outside the evidence envelope. When trimming a chronological timeline, fusion and answer synthesis keep the newest entries first only for a planned `latest_observation`. Display order stays chronological. Neither stage reinterprets the question.
 
 Evaluation reads and cleanup use the same canonical benchmark namespace as
 [replay writes](ingestion.md). Diagnostic reads skip planning but apply the

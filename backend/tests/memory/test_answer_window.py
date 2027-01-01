@@ -194,3 +194,34 @@ def test_required_anchor_overflow_propagates_partial_coverage_without_a_substitu
     assert recall.insufficient_evidence and not recall.findings
     assert recall.coverage["reason"] == "answer_anchor_exceeds_window"
     assert recall.answering_hints["must_not_claim_absence"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question,operation", [
+    ("《最新》在哪一篇？", "search"),
+    ("Quel est le dernier relevé ?", "latest_observation"),
+])
+async def test_timeline_order_uses_the_operation_even_after_query_rewriting(question, operation):
+    entries = [
+        {"turn_id": str(i), "summary": f"row-{i:02} " + "obs " * 180} for i in range(50)
+    ]
+    payload = RetrievalPayload(
+        l1_timeline_summary=entries,
+        trace={"recall_shape": {"operation": operation}},
+    )
+    ResultFusion().fit_window(payload, question)
+    chosen = [int(item["turn_id"]) for item in payload.l1_timeline_summary]
+    latest = operation == "latest_observation"
+    assert 1 < len(chosen) < len(entries)
+    assert chosen == sorted(chosen)
+    assert (0 in chosen) is not latest
+    assert (49 in chosen) is latest
+
+    chat = AsyncMock(return_value="unknown")
+    adapter = type("Adapter", (), {"model_name": "fixture", "chat": chat})()
+    await synthesize_eval_answer(
+        question=question, hits=[], timeline_summary=entries, latest_observation=latest, adapter=adapter,
+    )
+    prompt = chat.await_args.kwargs["messages"][-1]["content"]
+    assert ("row-00" in prompt) is not latest
+    assert ("row-49" in prompt) is latest

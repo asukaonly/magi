@@ -8,7 +8,7 @@ from typing import Any
 
 from magi.llm.window_budget import ContextWindowBudget, measure_provider_prompt_usage
 from magi.memory.answering.prompt_builder import AnswerPromptPayload
-from magi.memory.answering.window import MemoryPromptTooLarge, newest_timeline_first
+from magi.memory.answering.window import MemoryPromptTooLarge
 from .contracts import EvalReflection
 
 
@@ -40,7 +40,7 @@ def pack_answer(
     render: Callable[[AnswerSources], tuple[AnswerPromptPayload, str]],
     *,
     system: str,
-    question: str,
+    latest_observation: bool,
     budget: ContextWindowBudget,
 ) -> PackedAnswer:
     def measure(selected: AnswerSources) -> PackedAnswer:
@@ -98,11 +98,10 @@ def pack_answer(
 
     # Sample across channels before filling the window with one long session.
     # For recency, visit the newest dates first but display them chronologically.
-    recent_first = newest_timeline_first(question)
-    timeline = list(reversed(sources.timeline)) if recent_first else sources.timeline
+    timeline = list(reversed(sources.timeline)) if latest_observation else sources.timeline
     for index in range(max(len(ranked) - 1, len(timeline), len(sources.bundles))):
         if index < len(timeline):
-            retain(selected.timeline, timeline[index], prepend=recent_first)
+            retain(selected.timeline, timeline[index], prepend=latest_observation)
         if index < len(sources.bundles):
             bundle = sources.bundles[index]
             if not retain(selected.bundles, bundle):

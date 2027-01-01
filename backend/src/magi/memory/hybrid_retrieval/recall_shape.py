@@ -47,6 +47,11 @@ class RecallShape:
         return {**asdict(self), "required_fields": list(self.required_fields)}
 
 
+def requests_latest_observation(trace: dict[str, object]) -> bool:
+    """Read the executed planner decision, including on a serialized result."""
+    return parse_recall_shape(trace.get("recall_shape")).operation == "latest_observation"
+
+
 def parse_recall_shape(raw: object) -> RecallShape:
     """Validate semantic output without inferring intent from query substrings."""
     if not isinstance(raw, dict):
