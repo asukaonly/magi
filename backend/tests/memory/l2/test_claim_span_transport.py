@@ -38,7 +38,7 @@ async def _extract(
     directive_ref: str | None = None,
     context_messages: list[dict[str, str]] | None = None,
 ) -> tuple[L2Phase1Result, list[str]]:
-    responses = [{"entities": [], "resolved_refs": [], "fact_claims": claims}]
+    responses = [{"entities": [], "fact_claims": claims}]
     if directive_ref is not None:
         responses.append({"reviews": [{
             "claim_index": 0,

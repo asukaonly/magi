@@ -216,7 +216,6 @@ def _payload():
     return dict(
         entities=entities,
         fact_claims=claims,
-        resolved_refs=[],
         diagnostics={"entity_status": "found"},
     )
 

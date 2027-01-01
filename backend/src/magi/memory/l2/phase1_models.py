@@ -251,37 +251,6 @@ class L2Phase1FactClaim:
         return payload
 
 
-@dataclass(slots=True)
-class L2Phase1ResolvedRef:
-    """Resolved pronoun/reference from Phase 1."""
-
-    surface: str = ""
-    resolved_ref: str | None = None
-    resolved_kind: str | None = None
-    reference_type: str = "unresolved"
-    confidence: float = 0.0
-
-    @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1ResolvedRef":
-        return cls(
-            surface=payload.get("surface", ""),
-            resolved_ref=payload.get("resolved_ref"),
-            resolved_kind=payload.get("resolved_kind"),
-            reference_type=payload.get("reference_type", "unresolved"),
-            confidence=payload.get("confidence", 0.0),
-        )
-
-    def __post_init__(self) -> None:
-        self.surface = _optional_text(self.surface) or ""
-        self.resolved_ref = _optional_text(self.resolved_ref)
-        self.resolved_kind = _optional_text(self.resolved_kind)
-        self.reference_type = _optional_text(self.reference_type) or "unresolved"
-        self.confidence = float(self.confidence or 0.0)
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
 @dataclass(frozen=True, slots=True)
 class AddressReply:
     choice: str
@@ -305,7 +274,6 @@ class L2Phase1Result:
 
     entities: list[L2Phase1Entity] = field(default_factory=list)
     fact_claims: list[L2Phase1FactClaim] = field(default_factory=list)
-    resolved_refs: list[L2Phase1ResolvedRef] = field(default_factory=list)
     diagnostics: dict[str, Any] = field(default_factory=lambda: {"entity_status": "none"})
 
     person_alias_declarations: list[PersonAliasDeclaration] = field(default_factory=list)
@@ -325,11 +293,6 @@ class L2Phase1Result:
                 L2Phase1FactClaim.from_dict(f)
                 for f in payload.get("fact_claims", [])
                 if isinstance(f, dict)
-            ],
-            resolved_refs=[
-                L2Phase1ResolvedRef.from_dict(r)
-                for r in payload.get("resolved_refs", [])
-                if isinstance(r, dict)
             ],
             diagnostics=payload.get("diagnostics", {"entity_status": "none"}),
         )
@@ -351,14 +314,6 @@ class L2Phase1Result:
                 normalized_facts.append(L2Phase1FactClaim.from_dict(fact_item))
         self.fact_claims = normalized_facts
 
-        normalized_refs: list[L2Phase1ResolvedRef] = []
-        for ref_item in self.resolved_refs:
-            if isinstance(ref_item, L2Phase1ResolvedRef):
-                normalized_refs.append(ref_item)
-            elif isinstance(ref_item, dict):
-                normalized_refs.append(L2Phase1ResolvedRef.from_dict(ref_item))
-        self.resolved_refs = normalized_refs
-
         self.diagnostics = (
             dict(self.diagnostics)
             if isinstance(self.diagnostics, dict)
@@ -372,7 +327,6 @@ class L2Phase1Result:
             ],
             "entities": [e.to_dict() for e in self.entities],
             "fact_claims": [f.to_dict() for f in self.fact_claims],
-            "resolved_refs": [r.to_dict() for r in self.resolved_refs],
             "diagnostics": dict(self.diagnostics),
         }
 
@@ -388,7 +342,6 @@ __all__ = [
     "L2FactKind",
     "L2Phase1Entity",
     "L2Phase1FactClaim",
-    "L2Phase1ResolvedRef",
     "L2Phase1Result",
     "L2TemporalCue",
 ]

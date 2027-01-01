@@ -109,7 +109,6 @@ def _extraction_payload() -> dict[str, object]:
             }
         ],
         "fact_claims": claims,
-        "resolved_refs": [],
         "diagnostics": {"entity_status": "found"},
     }
 

@@ -45,7 +45,6 @@ def _external_interest_phase1() -> str:
                     "confidence": 0.8,
                 }
             ],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "none"},
         }
     )

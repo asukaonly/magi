@@ -58,7 +58,7 @@ Distinguish identity from addressing by the proposition: a plain self-introducti
    In chat, emit person_alias_declarations for each explicit introduction or clarification linking a nickname to a named person, even without any other fact about them. Cite the sentence for each exact label in the same event. Read the entire message for ambiguity, corrections and quoted or task material. Keep the full name as the person surface. Do not use alias_signals for people in chat.
 7. Each entity must include a specificity rating: "concrete" for specific items, "underspecified" for vague/category-level references.
 8. Preserve the evidence language and script for every entity type, including activity, concept, topic, event, and other abstract entities. `surface` must be an exact current-evidence span. `normalized_name` may normalize spelling, spacing, or punctuation only while retaining every letter script used by `surface`; never translate, romanize, transliterate, summarize, or slugify it. This applies to common nouns and phrases as well as proper nouns. The protocol rules and JSON schema are instructions, not evidence: never emit an entity surface or claim value copied from them. Add an item to `alias_signals` only when that exact alternate name appears in a current evidence message. Existing catalog aliases may be used for matching but must not be copied into output unless current evidence also contains them.
-9. Extract only concrete, named, reusable entities. Pronouns and vague placeholders such as "他", "她", "它", "这个", "那个", "this one", "that one", "the file", "the image", generic "app", or generic "PDF" may appear only in `resolved_refs`; do not emit them as `entities` unless they are confidently resolved to a specific existing entity or asset with a concrete canonical name.
+9. Extract only concrete, named, reusable entities. Resolve pronouns and vague references inside the claim. Never register the placeholder as a new entity.
    New entity names must be reusable noun-like catalog labels. Do not emit complete sentences, long action clauses, or plans containing multiple actions as entities. Keep complete planned action text only in the Claim `object_ref`; independently reusable nested places, projects, skills, activities, or named objects may still be entities.
 10. For web pages and external-source metadata, never use a URL domain/path slug as the canonical entity name when the title or source text contains a readable subject name. Treat domains and platforms as provenance or separate platform entities, not as replacements for the content entity.
 11. Addressing instructions such as "叫我子涵" or "call me Zihan" are communication-profile signals. Emit one fact claim with `predicate = "PREFERRED_FORM_OF_ADDRESS"`, `object_ref` set to the requested name, and `object_type = "concept"`. Do NOT turn the requested name into a LIKES, DISLIKES, INTERESTED_IN, KNOWS, or other graph relationship.
@@ -125,15 +125,6 @@ Return JSON only:
       "assertion_mode": "asserted|quoted|hypothetical|conditional|question|request|uncertain",
       "evidence_mode": "direct|clarification|confirmation",
       "antecedent_event_ids": ["bounded Recent Context event IDs"]
-    }
-  ],
-  "resolved_refs": [
-    {
-      "surface": "pronoun or vague reference",
-      "resolved_ref": "entity ID or null",
-      "resolved_kind": "entity type or null",
-      "reference_type": "self_actor|existing_entity|context_entity|unresolved",
-      "confidence": 0.0
     }
   ],
   "diagnostics": {

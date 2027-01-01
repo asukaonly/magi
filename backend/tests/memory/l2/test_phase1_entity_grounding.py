@@ -71,7 +71,6 @@ def test_repairs_translated_abstract_entities_and_claim_reference() -> None:
                 "object_type": "activity",
             }
         ],
-        "resolved_refs": [],
         "diagnostics": {"entity_status": "found"},
     }
 
@@ -107,7 +106,6 @@ def test_keeps_same_script_normalization() -> None:
             )
         ],
         "fact_claims": [],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(
@@ -133,7 +131,6 @@ def test_does_not_rewrite_ambiguous_translated_claim_reference() -> None:
                 "object_type": "concept",
             }
         ],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(
@@ -165,7 +162,6 @@ def test_keeps_only_aliases_observed_in_current_evidence() -> None:
             )
         ],
         "fact_claims": [],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(
@@ -183,7 +179,6 @@ def test_drops_entity_absent_from_current_evidence() -> None:
     payload: dict[str, object] = {
         "entities": [_entity("历史里的项目", "历史里的项目", "project")],
         "fact_claims": [],
-        "resolved_refs": [],
         "diagnostics": {"entity_status": "found"},
     }
 
@@ -210,7 +205,6 @@ def test_drops_proposition_candidate_without_dropping_claim() -> None:
                 "object_type": "activity",
             }
         ],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(payload, _window(f"我计划{action}。"))
@@ -243,7 +237,6 @@ def test_semantic_referent_kind_separates_propositions_from_entities() -> None:
             _entity("Magi 记忆重构", "Magi 记忆重构", "project"),
         ],
         "fact_claims": [],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(
@@ -272,7 +265,6 @@ def test_preserves_verified_existing_entity_identity_even_for_sentence_like_titl
             )
         ],
         "fact_claims": [],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(payload, _window(f"I listened to {title}."))
@@ -302,7 +294,6 @@ def test_drops_document_entity_found_only_in_blockquote(source, event_type) -> N
     payload: dict[str, object] = {
         "entities": [_entity("引用中的项目", "引用中的项目", "project")],
         "fact_claims": [],
-        "resolved_refs": [],
     }
 
     normalize_phase1_entity_contract(

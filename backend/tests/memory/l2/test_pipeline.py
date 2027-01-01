@@ -555,7 +555,6 @@ async def test_ingest_returns_before_extraction_and_shutdown_drains_owned_work(
                     "confidence": 0.95,
                 }
             ],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "none"},
         }
     )
@@ -979,7 +978,6 @@ async def test_extract_worker_records_mentions_and_resolved_graph_edge():
                         "confidence": 0.96,
                     }
                 ],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "found"},
             }
         ),
@@ -1076,7 +1074,6 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
                     "confidence": 0.95,
                 }
             ],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "found"},
         },
         ensure_ascii=False,
@@ -1186,7 +1183,6 @@ async def test_graph_projection_needs_no_wording_model_call(
                     "confidence": 0.96,
                 }
             ],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "found"},
         },
         ensure_ascii=False,
@@ -1285,7 +1281,6 @@ async def test_goal_materialization_needs_no_wording_model_call():
                     "confidence": 0.96,
                 }
             ],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "found"},
         },
         ensure_ascii=False,
@@ -1391,7 +1386,6 @@ async def test_goal_text_is_materialized_without_creating_an_activity_entity():
                     "confidence": 0.96,
                 }
             ],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "found"},
         },
         ensure_ascii=False,
@@ -1502,7 +1496,6 @@ async def test_extract_worker_plumbs_place_and_type_hints_into_episode():
                         "confidence": 0.96,
                     }
                 ],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "found"},
             }
         ),
@@ -1697,7 +1690,6 @@ async def test_extract_worker_uses_recent_session_context_in_mention_prompt():
                 {
                     "entities": [],
                     "fact_claims": [],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "none"},
                 }
             ),
@@ -1705,7 +1697,6 @@ async def test_extract_worker_uses_recent_session_context_in_mention_prompt():
                 {
                     "entities": [],
                     "fact_claims": [],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "none"},
                 }
             ),
@@ -1771,7 +1762,6 @@ async def test_extract_worker_uses_related_cross_session_history_in_unified_prom
                 {
                     "entities": [],
                     "fact_claims": [],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "none"},
                 }
             ),
@@ -1847,7 +1837,6 @@ async def test_extract_worker_orders_history_contexts_chronologically_in_prompt(
                 {
                     "entities": [],
                     "fact_claims": [],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "none"},
                 }
             ),
@@ -1982,7 +1971,6 @@ async def test_extract_worker_materializes_routed_assertions():
                         "confidence": 0.94,
                     }
                 ],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "none"},
             }
         ),
@@ -2115,7 +2103,6 @@ async def test_projection_preserves_unrelated_existing_assertions():
                                 "confidence": 0.88,
                             }
                         ],
-                        "resolved_refs": [],
                         "diagnostics": {"entity_status": "none"},
                     }
                 ),
@@ -2158,7 +2145,7 @@ async def test_projection_preserves_unrelated_existing_assertions():
 @pytest.mark.asyncio
 async def test_chat_response_action_runtime_event_does_not_enter_l2_pipeline():
     adapter = _FakeAdapter(
-        json.dumps({"entities": [], "fact_claims": [], "resolved_refs": []})
+        json.dumps({"entities": [], "fact_claims": []})
     )
 
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -2239,7 +2226,6 @@ async def test_ingestion_extracts_user_evidence_and_blocks_assistant_evidence(
             {
                 "entities": [],
                 "fact_claims": [],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "none"},
             }
         )
@@ -2303,7 +2289,6 @@ async def test_assistant_quote_does_not_add_new_evidence_weight():
                             "confidence": 0.88,
                         }
                     ],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "none"},
                 }
             ),
@@ -2396,7 +2381,6 @@ async def test_unified_extraction_normalizes_food_and_persists_dislikes_edge():
                             "confidence": 0.88,
                         }
                     ],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "found"},
                 },
                 ensure_ascii=False,
@@ -2475,7 +2459,6 @@ async def test_preference_claim_projects_graph_and_assertion_without_special_sup
                             "confidence": 0.88,
                         }
                     ],
-                    "resolved_refs": [],
                     "diagnostics": {"entity_status": "found"},
                 },
                 ensure_ascii=False,
@@ -2565,7 +2548,6 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
                     }
                 ],
                 "fact_claims": claims,
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "found"},
             }
         )
@@ -3055,7 +3037,6 @@ async def test_extract_worker_persists_structured_graph_hints_without_model_edge
             {
                 "entities": [],
                 "fact_claims": [],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "none"},
             }
         ),
@@ -3174,7 +3155,6 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
                         "confidence": 0.95,
                     }
                 ],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "found"},
             }
         )
@@ -3275,7 +3255,6 @@ async def test_extract_worker_persists_category_facets_from_structured_graph_hin
             {
                 "entities": [],
                 "fact_claims": [],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "none"},
             }
         ),
@@ -3575,7 +3554,6 @@ class TestExtractionInstructions:
                     },
                 ],
                 "fact_claims": [],
-                "resolved_refs": [],
             }
         )
         resolved = await pipeline.entities.resolve_phase1_entities(
@@ -3625,7 +3603,6 @@ class TestEntityTypeFiltering:
                     },
                 ],
                 "fact_claims": [],
-                "resolved_refs": [],
             }
         )
         event = _make_memory_event(event_id="evt-filter", content="GitHub SQLite")
@@ -3664,7 +3641,6 @@ class TestEntityTypeFiltering:
                     "confidence": 0.3,
                 }
             ],
-            "resolved_refs": [],
         }
         phase1_result = L2Phase1Result.from_dict(phase1_payload)
         event = _make_memory_event(
@@ -3705,7 +3681,6 @@ class TestEntityTypeFiltering:
                 {"referent_kind": "entity", "surface": "GitHub", "normalized_name": "GitHub", "entity_type": "software", "confidence": 0.95},
             ],
             "fact_claims": [],
-            "resolved_refs": [],
         })
         event = _make_memory_event(
             event_id="evt-vague-entity",
@@ -3801,7 +3776,6 @@ class TestEntityTypeFiltering:
                     "confidence": 0.8,
                 },
             ],
-            "resolved_refs": [],
         })
         events = [
             L2BatchEvent(
@@ -3850,7 +3824,6 @@ class TestSameNameEntityDedup:
                         }
                     ],
                     "fact_claims": [],
-                    "resolved_refs": [],
                 }
             )
             event = _make_memory_event(event_id=event_id, content=surface)
@@ -3892,7 +3865,6 @@ class TestEntityResolutionCache:
                         }
                     ],
                     "fact_claims": [],
-                    "resolved_refs": [],
                 }
             )
             event = _make_memory_event(event_id=event_id, content="test Magi")
@@ -3927,7 +3899,6 @@ class TestEntityResolutionCache:
                      "normalized_name": "Magi"},
                 ],
                 "fact_claims": [],
-                "resolved_refs": [],
             })
             event1 = _make_memory_event(event_id="evt-ct-1", content="test Magi sw")
             await pipeline.entities.resolve_phase1_entities(
@@ -3941,7 +3912,6 @@ class TestEntityResolutionCache:
                      "normalized_name": "Magi"},
                 ],
                 "fact_claims": [],
-                "resolved_refs": [],
             })
             event2 = _make_memory_event(event_id="evt-ct-2", content="test Magi person")
             resolved2 = await pipeline.entities.resolve_phase1_entities(
@@ -4037,7 +4007,6 @@ class TestGraphCatalogNameIndex:
                     }
                 ],
                 "fact_claims": [],
-                "resolved_refs": [],
             })
             resolved_mentions = await pipeline.entities.resolve_phase1_entities(
                 event,
@@ -4260,7 +4229,7 @@ async def test_flush_worker_recovers_sqlite_contention_and_completes_durable_job
         persist_dir=str(tmp_path / "memory"),
         l2_batch_flush_interval_seconds=0,
         scenario_llm_pool=_FakeScenarioPool(_FakeAdapter(
-            '{"entities": [], "fact_claims": [], "resolved_refs": []}'
+            '{"entities": [], "fact_claims": []}'
         )),
     )
     await store.initialize()

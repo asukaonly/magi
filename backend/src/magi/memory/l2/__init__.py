@@ -1,6 +1,5 @@
 """L2 cognition package."""
 
-from .context_bundle import ContextBundle, ContextEntity, ResolvedContextRef
 from .entities.catalog import L2EntityCatalog
 from ..evidence import EvidenceClassification, PolicyDecision, classify_event_evidence, resolve_l2_policy
 from .extraction_profiles import ExtractionProfile, resolve_extraction_profile
@@ -9,8 +8,6 @@ from .pipeline import L2Pipeline
 from .store import L2CognitionStore
 
 __all__ = [
-    "ContextBundle",
-    "ContextEntity",
     "EvidenceClassification",
     "ExtractionProfile",
     "L2CognitionStore",
@@ -18,7 +15,6 @@ __all__ = [
     "L2LLMService",
     "L2Pipeline",
     "PolicyDecision",
-    "ResolvedContextRef",
     "classify_event_evidence",
     "resolve_extraction_profile",
     "resolve_l2_policy",

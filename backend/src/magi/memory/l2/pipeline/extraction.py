@@ -630,7 +630,6 @@ class BatchExtractor:
             event_id=batch.stored_event.event_id,
             entity_count=len(phase1_result.entities),
             fact_claim_count=len(phase1_result.fact_claims),
-            resolved_ref_count=len(phase1_result.resolved_refs),
             resolved_mention_count=len(resolved_mentions),
         )
         return _Phase1ExtractionFlow(

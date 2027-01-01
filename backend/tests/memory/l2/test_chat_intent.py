@@ -104,7 +104,6 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
             {
                 "entities": [],
                 "fact_claims": [],
-                "resolved_refs": [],
                 "remember_event_ids": ["bot"],
                 "remember_refs": [
                     "E1", "#E1", "E2", "E3", "other", "E4.S1", "C1", "unknown", {}, 1,

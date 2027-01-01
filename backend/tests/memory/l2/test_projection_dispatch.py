@@ -19,7 +19,7 @@ from magi.memory.l2.llm_service import L2LLMService
 from .test_llm_projection_retry import _claim_job, _make_retry_due, _row
 from .test_pipeline import _build_pipeline, _make_memory_event
 
-_BODY = '{"entities": [], "resolved_refs": [], "fact_claims": []}'
+_BODY = '{"entities": [], "fact_claims": []}'
 _EVIDENCE = "I like the lighthouse reading club."
 
 

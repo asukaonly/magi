@@ -47,7 +47,6 @@ def ground_phase1_fact_claims(
         ]
         if event_ids <= feedback_ids:
             phase1_result.entities.clear()
-            phase1_result.resolved_refs.clear()
     context_frame = _normalized_context_frame(context_messages)
     grounded_claims: list[L2Phase1FactClaim] = []
     rejected_count = 0

@@ -48,7 +48,7 @@ class Provider(BaseHTTPRequestHandler):
             }])
         elif not names:
             # Background extraction and post-turn attention share the selected provider.
-            result: dict[str, Any] = {"entities": [], "fact_claims": [], "resolved_refs": []}
+            result: dict[str, Any] = {"entities": [], "fact_claims": []}
             if "attention_actions" in body["messages"][0]["content"]:
                 result = {"attention_actions": [], "turns": [
                     {"turn_id": row["turn_id"], "sentiment": 0, "engagement": "medium",

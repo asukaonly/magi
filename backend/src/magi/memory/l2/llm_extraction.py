@@ -114,7 +114,6 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
             required_fields={
                 "entities": list,
                 "fact_claims": list,
-                "resolved_refs": list,
             },
             contract_normalizer=lambda response: _normalize_phase1_contract(
                 response,
@@ -152,7 +151,6 @@ class L2LLMExtractionMixin(L2LLMJsonClientMixin):
             event_ids=event_ids,
             entity_count=len(result.entities),
             fact_claim_count=len(result.fact_claims),
-            resolved_ref_count=len(result.resolved_refs),
             entity_status=result.diagnostics.get("entity_status"),
         )
         if full_content_logging_enabled():

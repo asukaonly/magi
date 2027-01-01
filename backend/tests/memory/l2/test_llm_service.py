@@ -164,7 +164,6 @@ def _phase1_response(
         {
             "entities": [],
             "fact_claims": [claim],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "none"},
         }
     )
@@ -193,7 +192,6 @@ def _preferred_address_phase1_response(
         {
             "entities": [],
             "fact_claims": [claim],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "none"},
         },
         ensure_ascii=False,
@@ -219,7 +217,7 @@ def test_phase1_delivers_current_evidence_and_separate_context_to_provider():
     from magi.memory.l2.models import L2BatchEvent, L2EventWindow
     from magi.memory.l2.pipeline.prompts import PHASE1_EXTRACT_SYSTEM_PROMPT
 
-    adapter = _FakeAdapter('{"entities": [], "fact_claims": [], "resolved_refs": []}')
+    adapter = _FakeAdapter('{"entities": [], "fact_claims": []}')
     result = asyncio.run(
         L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
             event_window=L2EventWindow(
@@ -239,7 +237,7 @@ def test_phase1_delivers_current_evidence_and_separate_context_to_provider():
             extraction_instructions="Weather observations require a named place.",
         )
     )
-    assert result.entities == result.fact_claims == result.resolved_refs == []
+    assert result.entities == result.fact_claims == []
     assert len(adapter.calls) == 1
     call = adapter.calls[0]
     assert call["model"] == "gpt-test"
@@ -382,7 +380,6 @@ def test_extraction_source_selects_request_priority(
             {
                 "entities": [],
                 "fact_claims": [],
-                "resolved_refs": [],
             }
         )
     )
@@ -654,7 +651,6 @@ def test_phase1_applies_language_and_entity_grounding_contract(language: str) ->
                         "antecedent_event_ids": [],
                     }
                 ],
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "found"},
             },
             ensure_ascii=False,

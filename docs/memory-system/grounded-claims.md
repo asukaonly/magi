@@ -159,7 +159,10 @@ at, or wanting help with an object belongs in short-lived interaction context,
 not the durable knowledge graph. Entity extraction follows the same boundary:
 pronouns and vague placeholders such as “那个”, “他”, generic “app”, or generic
 “PDF” may help resolve references, but should not become canonical L2 entities
-unless they resolve to a concrete named entity or asset.
+unless they resolve to a concrete named entity or asset. A reference
+belongs to the claim that uses it. The model supplies the claim's typed
+subject and object and, when necessary, its bounded antecedent IDs.
+There is no separate pronoun table or global most-recent entity guess.
 
 Preference evidence must support the user's own stance on the specific object.
 The existing Phase 1 self-report review independently checks `LIKES`, `DISLIKES`

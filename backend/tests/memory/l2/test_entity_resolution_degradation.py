@@ -39,7 +39,6 @@ async def test_entity_resolution_json_failure_stays_unresolved(tmp_path) -> None
                 }
             ],
             "fact_claims": [],
-            "resolved_refs": [],
         }
     )
 

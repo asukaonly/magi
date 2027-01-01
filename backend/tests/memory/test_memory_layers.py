@@ -48,7 +48,6 @@ _STRESS_PHASE1 = json.dumps({
             "confidence": 0.90,
         }
     ],
-    "resolved_refs": [],
     "diagnostics": {"entity_status": "none"},
 })
 
@@ -83,7 +82,6 @@ _PLACE_PHASE1 = json.dumps({
             "confidence": 0.96,
         }
     ],
-    "resolved_refs": [],
     "diagnostics": {"entity_status": "found"},
 })
 

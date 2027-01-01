@@ -87,7 +87,6 @@ def _response(
                 "antecedent_event_ids": antecedent_event_ids or [],
                 "confidence": 0.9,
             }],
-            "resolved_refs": [],
             "diagnostics": {"entity_status": "found" if entities else "none"},
         },
         ensure_ascii=False,

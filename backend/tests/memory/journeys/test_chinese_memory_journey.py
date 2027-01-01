@@ -91,7 +91,6 @@ class ScriptedTransport:
             payload = {
                 "entities": entities,
                 "fact_claims": claims,
-                "resolved_refs": [],
                 "diagnostics": {"entity_status": "found" if entities else "not_found"},
             }
         elif "FORGOTTEN_JOURNEY" in system:

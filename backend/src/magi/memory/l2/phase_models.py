@@ -12,7 +12,6 @@ from .phase1_models import (
     L2FactKind,
     L2Phase1Entity,
     L2Phase1FactClaim,
-    L2Phase1ResolvedRef,
     L2Phase1Result,
 )
 from .phase_aux_models import (
@@ -31,7 +30,6 @@ __all__ = [
     "L2FactKind",
     "L2Phase1Entity",
     "L2Phase1FactClaim",
-    "L2Phase1ResolvedRef",
     "L2Phase1Result",
     "ReconciledTraitOutcome",
     "StructuredEntityHint",

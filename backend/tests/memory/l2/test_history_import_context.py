@@ -172,7 +172,7 @@ async def test_imported_speaker_labels_follow_recipient_filtering(local) -> None
             ("hip_visible", "FOLLOW_UP"),
         ), 1)
     ]
-    empty = json.dumps({"entities": [], "resolved_refs": [], "fact_claims": []})
+    empty = json.dumps({"entities": [], "fact_claims": []})
     async with summary_transport(local=local, replies=[empty]) as (pool, bodies):
         await L2LLMService(pool).extract_phase1(
             event_window=L2EventWindow(events=[L2BatchEvent.from_dict(reply.to_dict())]),

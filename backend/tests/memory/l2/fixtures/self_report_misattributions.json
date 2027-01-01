@@ -71,7 +71,6 @@
           "antecedent_event_ids": []
         }
       ],
-      "resolved_refs": [],
       "diagnostics": {
         "entity_status": "found"
       }
@@ -149,7 +148,6 @@
           "antecedent_event_ids": []
         }
       ],
-      "resolved_refs": [],
       "diagnostics": {
         "entity_status": "found"
       }
@@ -227,7 +225,6 @@
           "antecedent_event_ids": []
         }
       ],
-      "resolved_refs": [],
       "diagnostics": {
         "entity_status": "found"
       }
@@ -261,7 +258,6 @@
           "antecedent_event_ids": []
         }
       ],
-      "resolved_refs": [],
       "diagnostics": {
         "entity_status": "found"
       }

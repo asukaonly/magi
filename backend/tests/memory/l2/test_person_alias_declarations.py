@@ -185,7 +185,7 @@ async def test_rejected_identification_is_not_recovered_from_an_entity_or_a_clau
             _entity("林川", "林川", "person", alias_signals=["老林"]),
             _entity("老林", "林川", "person"),
         ],
-        "fact_claims": [], "resolved_refs": [],
+        "fact_claims": [],
         "person_alias_declarations": [
             {"name": "林川", "name_ref": "E1.S1", "alias": "老林", "alias_ref": "E1.S1"},
         ],

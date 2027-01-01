@@ -25,7 +25,6 @@
           "antecedent_event_ids": []
         }
       ],
-      "resolved_refs": [],
       "diagnostics": {
         "entity_status": "none"
       }
@@ -85,7 +84,6 @@
           "antecedent_event_ids": []
         }
       ],
-      "resolved_refs": [],
       "diagnostics": {
         "entity_status": "none"
       }

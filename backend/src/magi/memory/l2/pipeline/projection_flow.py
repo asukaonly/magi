@@ -375,7 +375,6 @@ class ClaimMaterializer:
             "evidence_class": batch.classification.evidence_class,
             "profile_id": batch.extraction_profile.profile_id,
             "mention_count": len(phase1_flow.phase1_result.entities),
-            "resolved_context_ref_count": len(phase1_flow.phase1_result.resolved_refs),
             "graph_candidate_count": len(graph_candidates),
             "direct_write_count": batch.direct_write_count,
             "materialization_count": len(decisions),

@@ -136,19 +136,11 @@ on every subsequent event the adapter dispatches via
 storage, source_hub → fact_events, runtime_notifications, and
 anything else keyed by `user_id`.
 
-### 5.3 Partial normalization
+### 5.3 Identity at the memory boundary
 
-- `memory/l2/pipeline/entities/helpers.py::_resolve_self_entity_id`:
-  collapses `"self"` / `channel_*` → `user:local_user` for the L2
-  self-entity catalog node. Write-side only.
-- The former L2 query frame had a matching read-side special case for
-  `DEFAULT_USER_ID`. The active grounding plan uses the canonical caller.
-- `memory/l2/context_collector.py:27`: sets the deterministic
-  pronoun-binding resolved_ref to `event.user_id` directly, with
-  `"user:self"` as fallback only when user_id is empty.
-
-These are useful evidence that the team has run into the problem
-before; this design unifies and supersedes them.
+Ingress resolves the canonical user ID. L2 binds a self subject only to
+the selected event's owner. Pronoun resolution cannot grant ownership.
+The read-side grounding plan uses the canonical caller.
 
 ### 5.4 Internal namespaces that touch user_id
 
@@ -333,7 +325,6 @@ existing code becomes redundant or simplifies:
 | `channels/session_mapper.py:57`                                                    | `f"channel_{channel_type}_{external_user_id}"`                   | `await identity.resolve(ExternalIdentity(channel_type, external_user_id))` |
 | `memory/l2/entities/identity.py` | L2 used to collapse channel IDs into the local user | consume the ingress owner unchanged. Resolve `user:self` only for that owner in Claims, graph facts and facets |
 | `memory/hybrid_retrieval/grounding.py::_ground_subjects` | caller-specific self aliases | bind the canonical caller ID |
-| `memory/l2/context_collector.py:27`                                                | `str(event.user_id or "user:self")`                              | always-canonical user_id; `or` fallback never fires                  |
 | `user_profile/models.py:9`                                                         | duplicated `DEFAULT_USER_ID = "local_user"`                      | re-export from `identity.defaults.CANONICAL_LOCAL_USER`              |
 | `identity/defaults.py`                                                             | canonical `CANONICAL_LOCAL_USER`                                 | single owner for the desktop default user id                         |
 | `tools/builtin/schedule_tool.py:149`                                               | `"local_user"` literal                                           | `identity.defaults.CANONICAL_LOCAL_USER`                             |

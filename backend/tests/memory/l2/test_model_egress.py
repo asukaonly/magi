@@ -25,7 +25,7 @@ PRIVATE = {"exclude_from_llm": True}
 ACCOUNT = "123-45-6789"
 SOURCE_ID = "4111111111111111"
 PUBLIC = "I like the lighthouse reading club."
-EMPTY = {"entities": [], "resolved_refs": [], "fact_claims": []}
+EMPTY = {"entities": [], "fact_claims": []}
 SELF = {"entity_ref": "user:self", "entity_type": "user"}
 
 

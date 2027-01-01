@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Iterable, cast
@@ -21,8 +20,6 @@ from ...event_contracts import (
 from ...history_imports.import_contracts import import_message_key
 from ...reply_feedback import feedback_scope
 from ..batch_models import source_metadata
-from ..context_bundle import ContextBundle, ResolvedContextRef
-from ..context_collector import collect_context_bundle
 from ..entities.catalog.lookup import get_canonical_names
 from ..entities.catalog.query_encoding import entity_query_sources
 from ..models import L2BatchJob, L2FocalEntityRef, L2HistoryContext
@@ -648,58 +645,3 @@ class ProjectionContext:
             limit=limit,
         )
         return [event_id for event_id, _shared_count in rows]
-
-    async def _collect_context_bundle(
-        self,
-        event: MemoryEvent,
-        *,
-        context_texts: list[str],
-        source_event_ids: list[str] | None = None,
-    ) -> ContextBundle:
-        recent_entities: list[dict[str, Any]] = []
-        if self.state.entity_catalog is not None:
-            recent_entities = await self.state.entity_catalog.list_mentions(limit=20)
-        return collect_context_bundle(
-            event=event,
-            recent_messages=[{"text": text} for text in context_texts if text],
-            recent_entities=recent_entities,
-            source_event_ids=list(source_event_ids or []),
-        )
-
-    def _merge_resolved_context_refs(
-        self,
-        *,
-        direct_refs: list[Any],
-        llm_refs: list[ResolvedContextRef],
-        context_bundle: ContextBundle,
-    ) -> list[ResolvedContextRef]:
-        allowed_refs = {
-            item.context_id: item.kind
-            for item in context_bundle.live_context_entities
-            if item.expires_at is None or item.expires_at > time.time()
-        }
-        merged: dict[str, ResolvedContextRef] = {}
-        for ref in direct_refs:
-            if isinstance(ref, ResolvedContextRef):
-                merged[ref.surface] = ref
-                continue
-            payload = ref.to_dict() if hasattr(ref, "to_dict") else dict(ref)
-            surface = self.values.non_empty_text(payload.get("surface"))
-            if not surface:
-                continue
-            merged[surface] = ResolvedContextRef(
-                surface=surface,
-                reference_type=self.values.non_empty_text(payload.get("reference_type")) or "unresolved",
-                resolved_ref=self.values.non_empty_text(payload.get("resolved_ref")) or "",
-                resolved_kind=self.values.non_empty_text(payload.get("resolved_kind")) or "",
-                confidence=float(payload.get("confidence", 0.0) or 0.0),
-                evidence_text=self.values.non_empty_text(payload.get("evidence_text")) or "",
-            )
-        for ref in llm_refs:
-            if not isinstance(ref, ResolvedContextRef) or not ref.surface:
-                continue
-            if ref.reference_type == "context_entity":
-                if not ref.resolved_ref or ref.resolved_ref not in allowed_refs:
-                    continue
-            merged[ref.surface] = ref
-        return list(merged.values())

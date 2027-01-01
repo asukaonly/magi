@@ -196,7 +196,6 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
                 "confidence": 0.96,
             },
         ],
-        "resolved_refs": [],
         "diagnostics": {"entity_status": "found"},
     }
     memory_db_path = str(tmp_path / "memory.db")
