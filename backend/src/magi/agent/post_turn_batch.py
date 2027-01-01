@@ -9,6 +9,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from typing import Any
 
+from magi.events.explicit_memory import declines_learning
 from magi.events.reply_feedback import MAX_FEEDBACK_LENGTH, is_local_reply_critique
 from magi.core.logger import get_logger
 from magi.core.sqlite import sqlite_connection_async
@@ -61,6 +62,8 @@ def _eligible_learning_pairs(
     receipts = {item.outcome_id: item for item in lease.reply_feedback}
     pairs = []
     for turn, outcome in zip(batch, outcomes, strict=True):
+        if outcome.incoming_fact_kind == "user_message" and declines_learning(outcome.user_message):
+            continue
         receipt = receipts.get(outcome.outcome_id)
         if receipt is not None:
             # User-wide communication instructions have one owner: governed L2.

@@ -28,7 +28,7 @@ from ...evidence import (
     classify_event_evidence,
     resolve_l2_extraction_policy,
 )
-from ...reply_feedback import feedback_scope
+from ...chat_learning import chat_learning_scope
 from ..entities.catalog.query_encoding import entity_query_preparation, entity_query_sources
 from ..model_egress import bind_recipient, extraction_policy, prepare_window, review_source_metadata
 from ..extraction_profiles import ExtractionProfile, resolve_extraction_profile
@@ -401,7 +401,7 @@ class BatchExtractor:
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         batch_event_ids: list[str],
     ) -> tuple[list[dict[str, Any]], list[L2HistoryContext]]:
-        if feedback_scope(event.metadata_json):
+        if chat_learning_scope(event.metadata_json):
             return [], []
         context_messages = await self._load_batch_context_messages(
             event,

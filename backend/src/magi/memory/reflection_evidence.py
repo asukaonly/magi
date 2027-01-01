@@ -10,7 +10,7 @@ from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_governance import governed_history
 from .chat_turn_links import is_chat_original
 from .model_egress import MemoryModelEgress
-from .reply_feedback import feedback_scope
+from .chat_learning import chat_learning_scope
 from .use_context import native_chat, private_original
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
@@ -90,7 +90,7 @@ class ReflectionEvidenceReader:
 
 def _journal_eligible(row: dict[str, Any]) -> bool:
     """Only the original, scoped relationship receipt can bypass global cognition exclusion."""
-    scope = feedback_scope(row.get("metadata_json"))
+    scope = chat_learning_scope(row.get("metadata_json"))
     if scope == "turn":
         return False
     if scope == "relationship":

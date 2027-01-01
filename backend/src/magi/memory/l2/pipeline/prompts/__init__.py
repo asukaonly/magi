@@ -10,7 +10,7 @@ from magi.events.first_context import first_context_from_metadata
 
 from magi.utils.calendar_timezone import calendar_timezone_id_from_metadata
 from ....history_imports.import_contracts import HISTORY_IMPORT_SOURCE, import_message_key
-from ....reply_feedback import feedback_scope
+from ....chat_learning import chat_learning_scope
 from ...models import L2EventWindow
 from ...entity_types import render_entity_type_instructions
 from ...claim_spans import ClaimSpanIndex
@@ -244,7 +244,7 @@ def render_phase1_extract_prompt(
             "topic or referent is ambiguous, including when a required parent is missing, omit the claim.\n"
         )
 
-    if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
+    if len(event_window.events) == 1 and chat_learning_scope(event_window.events[0].metadata_json) == "user":
         parts.append(
             "## Reply feedback\nThe only eligible claim is the user's own standing address "
             "or reply-style instruction. For a choice expressed as an instruction use "

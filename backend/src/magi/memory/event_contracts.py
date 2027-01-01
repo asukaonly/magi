@@ -9,6 +9,7 @@ from ..events.domain_payloads import TaskContext
 from ..events.events import Event, EventLevel, EventTypes
 from ..events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
 from ..events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
+from .chat_learning import chat_learning_scope
 
 from magi_plugin_sdk.storage_models.events import (
     IngestTarget,
@@ -81,12 +82,11 @@ def project_memory_event(
 def _classify_event(
     event_type: str, *, interaction_kind: str | None = None, metadata: dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    feedback_scope = (metadata or {}).get("reply_feedback_scope")
-    local_feedback = feedback_scope is not None and feedback_scope != "user"
+    local_only = chat_learning_scope(metadata) in {"turn", "relationship"}
     user_interaction = (interaction_kind or "").strip().lower() in {
         RECALL_FEEDBACK_INTERACTION_KIND, FORGET_MEMORY_INTERACTION_KIND,
     }
-    if event_type == EventTypes.USER_MESSAGE and (local_feedback or user_interaction):
+    if event_type == EventTypes.USER_MESSAGE and (local_only or user_interaction):
         return _classification(
             memory_domain=MemoryDomain.INTERACTION,
             ingest_target=IngestTarget.L1_ONLY,

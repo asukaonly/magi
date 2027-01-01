@@ -8,7 +8,7 @@ from typing import Any
 
 from ..events.events import EventTypes
 from .chat_turn_links import ExchangeVerifier, Pair, chat_turn_pairs
-from .reply_feedback import feedback_scope
+from .chat_learning import chat_learning_scope
 from .use_context import native_chat, private_original
 from .history_governance import governed_history
 from .privacy_filter import should_exclude_event_from_llm
@@ -72,7 +72,7 @@ async def load_post_turn_history(
     pairs = chat_turn_pairs(rows, user_id=user_id, session_id=session_id)
     prior = sorted(
         (pair for key, pair in pairs.items() if key not in current
-         and feedback_scope(pair[0].get("metadata_json")) is None
+         and chat_learning_scope(pair[0].get("metadata_json")) is None
          and pair[1]["session_seq"] < seq and pair[1]["timestamp"] <= first["timestamp"]
          and (cutoff is None or pair[0]["timestamp"] > cutoff)),
         key=lambda pair: pair[0]["session_seq"],

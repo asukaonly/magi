@@ -8,7 +8,7 @@ import hashlib
 import json
 
 from ..memory.reflection_evidence import journal_digest
-from ..memory.reply_feedback import feedback_scope
+from ..memory.chat_learning import chat_learning_scope
 from .reflection_models import ReflectionDraft
 
 
@@ -30,7 +30,7 @@ def feedback_anchors(material: Mapping[str, dict]) -> dict[str, FeedbackAnchor |
     anchors: dict[str, FeedbackAnchor | None] = {}
     for identity, event in material.items():
         metadata = event.get("metadata_json") or {}
-        scope = feedback_scope(metadata)
+        scope = chat_learning_scope(metadata)
         if scope is None:
             continue
         anchors[identity] = None

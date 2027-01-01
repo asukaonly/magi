@@ -18,7 +18,7 @@ from ..l2.batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
 from ..l2.pipeline.state import DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS
 from ..l2.projection.chat_schedule import MAX_WAIT_SECONDS, live_chat_owner, source_owner
 from ..layer_protocol import FanOutContext, LayerIngestResult, WILDCARD_EVENT_TYPES
-from ..reply_feedback import feedback_scope
+from ..chat_learning import chat_learning_scope
 
 
 def _coerce(metadata: Any, key: str, cast: Any) -> Any:
@@ -97,7 +97,7 @@ class L2ProjectionLayer:
         if interactive_owner:
             batch_owner = interactive_owner
             guided = (metadata or {}).get("interaction_kind") == FIRST_CONTEXT_STORY_INTERACTION_KIND
-            if guided or feedback_scope(metadata) == "user" or not self._batching_enabled():
+            if guided or chat_learning_scope(metadata) == "user" or not self._batching_enabled():
                 max_events, min_ready_events, max_wait_seconds = 1, 1, 1.0
             else:
                 max_events = DEFAULT_L2_MAX_EVENTS_PER_BATCH

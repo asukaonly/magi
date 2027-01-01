@@ -18,7 +18,7 @@ from ...event_contracts import (
     TomDepth,
 )
 from ...history_imports.import_contracts import import_message_key
-from ...reply_feedback import feedback_scope
+from ...chat_learning import chat_learning_scope
 from ..batch_models import source_metadata
 from ..entities.catalog.lookup import get_canonical_names
 from ..entities.catalog.query_encoding import entity_query_sources
@@ -145,7 +145,7 @@ def _history_context_from_row(
     content = values.non_empty_text(row.get("content"))
     if not event_id or not content or event_id in seen_event_ids:
         return None
-    if not bool(row.get("cognition_eligible", True)) or feedback_scope(row.get("metadata_json")):
+    if not bool(row.get("cognition_eligible", True)) or chat_learning_scope(row.get("metadata_json")):
         return None
     if _same_session_as_anchor(row, anchor_event):
         return None
@@ -187,7 +187,7 @@ def _entity_history_contexts_from_events(
         content = str(row.get("content") or "").strip()
         if not event_id or not content or event_id in seen_event_ids:
             continue
-        if not bool(row.get("cognition_eligible", True)) or feedback_scope(row.get("metadata_json")):
+        if not bool(row.get("cognition_eligible", True)) or chat_learning_scope(row.get("metadata_json")):
             continue
         if _same_session_as_anchor(row, anchor_event):
             continue
@@ -364,12 +364,12 @@ class ProjectionContext:
         # proposition before it. The assistant's acknowledgement shares its turn.
         cutoff = max(
             (_context_row_order_key(row) for row in rows
-             if _context_row_precedes_event(row, event) and feedback_scope(row.get("metadata_json"))),
+             if _context_row_precedes_event(row, event) and chat_learning_scope(row.get("metadata_json"))),
             default=None,
         )
         feedback_turns = {
             row["turn_id"] for row in rows
-            if row.get("turn_id") and feedback_scope(row.get("metadata_json"))
+            if row.get("turn_id") and chat_learning_scope(row.get("metadata_json"))
         }
         context_rows = [
             row
@@ -436,7 +436,7 @@ class ProjectionContext:
         priority, adjacent = [], []
         for row in rows:
             if (
-                row["event_id"] in excluded or feedback_scope(row.get("metadata_json"))
+                row["event_id"] in excluded or chat_learning_scope(row.get("metadata_json"))
                 or not _is_allowed_conversation_context_row(row) or not policy.allows(row)
             ):
                 continue

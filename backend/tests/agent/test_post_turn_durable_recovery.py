@@ -687,6 +687,17 @@ async def test_local_and_global_feedback_cannot_teach_the_post_turn_observer(run
 
 
 @pytest.mark.asyncio
+async def test_declining_learning_excludes_the_entire_exchange_before_analysis(runtime):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    await accept_chat_outcome(store, text="Don't record or save this. I like jazz.")
+    await _drain(runtime.service(store))
+    assert not runtime.calls
+    assert not await _sql(store.db_path, "SELECT * FROM chat_post_turn_outcomes")
+    assert not await _sql(runtime.paths.memory_db_path, "SELECT * FROM l0_outcome_receipts")
+    assert not await _sql(runtime.paths.growth_db_path, "SELECT * FROM relationships")
+
+
+@pytest.mark.asyncio
 async def test_scoped_norm_replay_rejects_other_effects_and_honors_source_forgetting(runtime, monkeypatch):
     store = ChatStore(db_path=str(runtime.paths.chat_db_path))
     text = "以后别学我口音。"

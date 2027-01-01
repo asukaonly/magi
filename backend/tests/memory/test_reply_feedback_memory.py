@@ -90,6 +90,56 @@ def test_ordinary_local_critique_and_broken_receipts_grant_no_preference_or_memo
     }
 
 
+@pytest.mark.parametrize("scope", [None, "relationship", "user"])
+def test_explicit_learning_refusal_cannot_be_overridden_by_feedback(scope):
+    event = _event(scope, content="别记住，我喜欢拿铁。")
+    assert event.metadata_json == {"learning_declined": True}
+    classified = classify_event_evidence(event)
+    assert classified.reason_code == "user_declined_learning"
+    assert resolve_l2_policy(classified).l1_retrieval_scope == "conversation_only"
+    assert not event.cognition_eligible and not event_allows_l2_projection(event)
+    assert not build_l2_extraction_plan([replace(event, cognition_eligible=True)]).eligible_decisions
+    ctx = FanOutContext()
+    ctx.markers["l1_written"] = True
+    assert not L4Layer(object()).accepts(event, ctx)
+    assert event_allows_l2_projection(_event(None, content="The book is called “Don't Record”."))
+
+
+async def test_declined_learning_preserves_the_conversation_without_a_memory_receipt(runtime_paths_with_schema):
+    from magi.api.services.chat_changes import ChatChangeService
+    from magi.chat.projector import ChatProjector
+    from magi.chat.storage.sqlite_store import SqliteChatRepository
+
+    paths = runtime_paths_with_schema
+    memory = _memory(paths)
+    await memory.initialize(start_projection_workers=False)
+    try:
+        async def publish(event):
+            outcome = await memory.ingest_event(translate(event))
+            assert outcome["l1_written"] and not outcome["l2_job_enqueued"]
+            return True
+
+        text = "Don't record or save this. I like jazz."
+        await ChatProjector(event_bus=SimpleNamespace(publish=publish)).project_user_message(
+            message_id="source", user_id="local_user", session_id="study", turn_id="turn",
+            content=text, created_at_ms=1788800000000, standalone_text=True,
+        )
+        await memory.drain_l1_cognition_handoffs()
+        key = await memory.l1.find_event_id_by_idempotency(
+            source="chat", event_type="UserMessage", idempotency_key="source",
+        )
+        row = await memory.l1.get_user_visible_event(key)
+        assert row["content"] == text and row["l1_retrieval_scope"] == "conversation_only"
+        assert not row["cognition_eligible"] and not await memory.l2.has_projection_job(event_id=key)
+        assert not await JournalEvidenceReader(memory).current("local_user", [key])
+        assert not await ReflectionEvidenceReader(memory).recent("local_user")
+        chat = SqliteChatRepository(db_path=str(paths.chat_db_path))
+        receipt = await ChatChangeService(memory, "user:local_user", chat).read("study", "source")
+        assert receipt.status == "empty" and not receipt.items
+    finally:
+        await memory.shutdown()
+
+
 async def test_feedback_survives_ingestion_without_global_learning_and_respects_withdrawal(
     runtime_paths_with_schema,
 ):
@@ -132,11 +182,12 @@ async def test_feedback_survives_ingestion_without_global_learning_and_respects_
         await memory.shutdown()
 
 
-async def test_later_confirmation_cannot_bind_to_scoped_critique_or_its_acknowledgement():
+@pytest.mark.parametrize("blocked", [_event("turn"), _event(None, content="不要保存，我喜欢爵士乐。")])
+async def test_later_confirmation_cannot_borrow_restricted_turn_or_acknowledgement(blocked):
     event = replace(_event(None, content="对"), session_seq=4)
     rows = [
         dict(event_id="old", turn_id="old", session_seq=1, content="Always use short replies.", author_type="user"),
-        dict(_event("turn").to_dict(), session_seq=2),
+        dict(blocked.to_dict(), session_seq=2),
         dict(event_id="reply", turn_id="feedback", session_seq=3, content="Sure.", author_type="assistant"),
     ]
     store = SimpleNamespace(query_session_event_window=AsyncMock(return_value=rows))

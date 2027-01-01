@@ -26,6 +26,14 @@ can produce profile assertions; assistant persona text, recalled history, and
 one-off task phrasing are not sufficient evidence for durable identity or
 communication-profile fields.
 
+A direct instruction to withhold learning is a one-way restriction. Recognized
+refusals stay readable as conversation history and do not delete existing facts.
+The host records `learning_declined` independently of reply feedback and excludes
+the turn from post-turn learning, background reflection, task defaults and L2
+projection, including retries and follow-up confirmations. This restriction
+cannot authorize any write. Its lexical coverage is limited and is not a
+substitute for a configured privacy policy.
+
 For native reply feedback, the chat receipt owns the selected scope. L1 retains
 the effective scope and the target message and turn IDs without copying the
 target reply. Incomplete receipts remain local. For a user-wide receipt,

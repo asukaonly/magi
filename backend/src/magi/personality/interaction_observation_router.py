@@ -7,6 +7,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
+from ..events.explicit_memory import declines_learning
 from ..events.reply_feedback import is_local_reply_critique
 from ..memory.authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
@@ -23,7 +24,7 @@ def select_turn_observations(
     if (
         not 0 < len(message) <= MAX_NORM_CONTENT_CHARS
         or not any(c.isalnum() for c in message)
-        or _LEARNING_VETO.search(message)
+        or declines_learning(message)
         or (not relationship_feedback and is_local_reply_critique(message))
         or any(
             span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE
@@ -121,10 +122,6 @@ async def apply_interaction_observations(
 _WITHDRAW_REQUEST = re.compile(
     r"撤回|撤销|取消|不再沿用|清除|重置|删除|不再要求|不再默认|"
     r"\b(?:withdraw|revoke|remove|clear|reset|drop|stop using|no longer apply)\b", re.I,
-)
-_LEARNING_VETO = re.compile(
-    r"(?:不要|别|不用|无需)(?:再)?(?:记住|记下|记录|保存|学习|把.+记)|"
-    r"\b(?:never|do not|don't|don’t) (?:remember|save|record|store|learn)\b", re.I,
 )
 
 

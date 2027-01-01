@@ -10,7 +10,7 @@ from magi.events.events import Event, EventLevel, EventTypes
 from magi.events.payload_helpers import expect_payload
 
 from .event_contracts import AuthorType, ContentType, MemoryEvent, project_memory_event
-from .reply_feedback import chat_feedback_metadata
+from .chat_learning import chat_learning_metadata
 
 
 def _from_user_message(event: Event) -> MemoryEvent:
@@ -19,14 +19,14 @@ def _from_user_message(event: Event) -> MemoryEvent:
     if (first_context := message.metadata.get("first_context")) is not None:
         metadata["first_context"] = first_context
     if event.source == "chat":
-        feedback = chat_feedback_metadata({
+        restriction = chat_learning_metadata({
             **message.metadata,
             "content": message.content,
             "interaction_kind": message.interaction_kind,
             "explicit_memory": message.standalone_owner_turn and message.remember_route == "note",
         })
-        if feedback:
-            metadata.update(feedback)
+        if restriction:
+            metadata.update(restriction)
         elif message.standalone_owner_turn and not message.interaction_kind:
             metadata["standalone_owner_turn"] = True
             if message.remember_route == "note":

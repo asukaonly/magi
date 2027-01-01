@@ -7,7 +7,7 @@ from typing import Any
 from ...events.domain_payloads import TaskContext
 from ...events.events import Event, EventTypes
 from ..event_contracts import MemoryEvent, project_memory_event
-from ..reply_feedback import chat_feedback_metadata
+from ..chat_learning import chat_learning_metadata
 from .contracts import EvalMemoryWriteRecord, InvalidEvalInput, require_eval_timestamp
 from .namespace import require_eval_namespace
 
@@ -51,7 +51,7 @@ class EvalMemoryWriter:
         return project_memory_event(
             occurrence, context, event_type=event_type, content=record.content,
             author_type=author_type, content_type="text",
-            metadata_json=chat_feedback_metadata({"content": record.content}) if author_type == "user" else None,
+            metadata_json=chat_learning_metadata({"content": record.content}) if author_type == "user" else None,
         )
 
     @staticmethod

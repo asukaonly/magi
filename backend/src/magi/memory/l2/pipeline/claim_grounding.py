@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 
-from ...reply_feedback import feedback_scope
+from ...chat_learning import chat_learning_scope
 from ..entities.identity import resolve_subject_ref, user_entity_id
 from ..models import (
     L2BatchEvent,
@@ -33,7 +33,7 @@ def ground_phase1_fact_claims(
 ) -> dict[str, int]:
     """Keep only claims grounded in exact current-window evidence."""
     feedback_ids = {
-        event.event_id for event in event_window.events if feedback_scope(event.metadata_json)
+        event.event_id for event in event_window.events if chat_learning_scope(event.metadata_json)
     }
     if feedback_ids:
         # A feedback window is scheduled independently. Its only allowable
@@ -99,7 +99,7 @@ def _reviewed_communication_choice(claim: L2Phase1FactClaim, event: L2BatchEvent
     instruction = claim.chat_instruction
     return bool(
         instruction and instruction.action in {"set", "change", "correct", "stop", "remember"}
-        and instruction.event_id == event.event_id and feedback_scope(event.metadata_json) == "user"
+        and instruction.event_id == event.event_id and chat_learning_scope(event.metadata_json) == "user"
         and claim.predicate.upper() in {
             _STYLE, "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
         }
@@ -165,7 +165,7 @@ def normalize_phase1_claim_contract(
         if (
             not rejection_reason and selected
             and typed_claim.predicate.upper() == _STYLE
-            and feedback_scope(selected[0].metadata_json) == "user"
+            and chat_learning_scope(selected[0].metadata_json) == "user"
         ):
             # Check the original extraction first. Never repair an invented
             # value or expand a candidate after the reviewer has approved it.

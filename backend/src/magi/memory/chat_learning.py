@@ -1,10 +1,11 @@
-"""Keep a chat reply evaluation within its admitted learning scope."""
+"""Restrict chat learning at projection and when reading persisted evidence."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
 
+from ..events.explicit_memory import declines_learning
 from ..events.reply_feedback import (
     MAX_FEEDBACK_LENGTH,
     REPLY_FEEDBACK_FIELDS,
@@ -15,8 +16,10 @@ from ..events.reply_feedback import (
 LOCAL_FEEDBACK_REASON = "user_local_reply_feedback"
 
 
-def feedback_scope(metadata: Mapping[str, Any] | None) -> str | None:
+def chat_learning_scope(metadata: Mapping[str, Any] | None) -> str | None:
     """Treat an incomplete receipt as local feedback, never as ordinary testimony."""
+    if metadata and metadata.get("learning_declined") is True:
+        return "turn"
     if not metadata or not any(key in metadata for key in REPLY_FEEDBACK_FIELDS):
         return None
     scope = metadata.get("reply_feedback_scope")
@@ -27,10 +30,12 @@ def feedback_scope(metadata: Mapping[str, Any] | None) -> str | None:
     return scope
 
 
-def chat_feedback_metadata(payload: Mapping[str, Any]) -> dict[str, str] | None:
-    """Retain identifiers only. A native one-off critique never authorizes learning."""
-    scope = feedback_scope(payload)
+def chat_learning_metadata(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Keep refusal independent of feedback, even on an otherwise scoped message."""
     text = str(payload.get("content") or "")
+    if declines_learning(text):
+        return {"learning_declined": True}
+    scope = chat_learning_scope(payload)
     if scope is None:
         if payload.get("interaction_kind") or payload.get("explicit_memory") is True:
             return None

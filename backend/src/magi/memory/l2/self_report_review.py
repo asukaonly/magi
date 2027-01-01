@@ -9,7 +9,7 @@ from typing import Any
 from ...config import get_config
 from ...config.models import LLMScenario, ThinkingDepth
 from ...events.first_context import first_context_from_metadata
-from ..reply_feedback import feedback_scope
+from ..chat_learning import chat_learning_scope
 from .chat_intent import directive_target_is_grounded, reviewed_chat_instruction
 from .llm_priority import l2_llm_priority_for_event_window
 from .models import L2BatchEvent, L2EventWindow, L2Phase1FactClaim, L2Phase1Result
@@ -306,7 +306,7 @@ async def review_self_report_claims(
     }
     messages = [_review_message(event) for event in event_window.events]
     instructions = SELF_REPORT_REVIEW_PROMPT
-    if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
+    if len(event_window.events) == 1 and chat_learning_scope(event_window.events[0].metadata_json) == "user":
         instructions += (
             "\nReply feedback is one cited span. Only support a self-contained standing "
             "address or style instruction from the user, with all qualifications intact. "

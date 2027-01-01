@@ -1,10 +1,12 @@
-"""Recognize standalone requests to remember the user's own words."""
+"""Bound explicit requests to retain, withhold or withdraw personal information."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from typing import Literal
+
+from .literals import instruction_text
 
 RememberRoute = Literal["note", "conversation", "clarify"]
 
@@ -17,6 +19,17 @@ _REMEMBER = re.compile(
 )
 _POINTER = re.compile(r"(?:这件事|这一点|这个|这点|this(?: fact)?|that|it)[。.!！]?", re.I)
 _LITERAL = re.compile(r"(?:这件事|这一点|这个|这点|this(?: fact)?)\s*[:：]", re.I)
+
+
+_LEARNING_VETO = re.compile(
+    r"(?:不要|别|不用|无需)(?:再)?(?:记住|记下|记录|保存|学习|把.+记)|"
+    r"\b(?:never|do not|don't|don’t) (?:remember|save|record|store|learn)\b", re.I,
+)
+
+
+def declines_learning(text: str) -> bool:
+    """Honor a direct no-learning instruction. Its absence never permits a write."""
+    return bool(_LEARNING_VETO.search(instruction_text(text)))
 
 
 @dataclass(frozen=True, slots=True)

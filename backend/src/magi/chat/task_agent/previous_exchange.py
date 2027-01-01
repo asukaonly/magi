@@ -9,7 +9,7 @@ from ...events.reply_feedback import REPLY_FEEDBACK_FIELDS
 from ...personality.feature_flags import get_personality_feature_flags
 from ...memory.use_context import Participation
 from ...memory.chat_turn_links import Pair
-from ...memory.reply_feedback import feedback_scope
+from ...memory.chat_learning import chat_learning_scope
 from ..contracts import ChatMessageRecord
 from ..ports import ChatRepository
 
@@ -74,8 +74,8 @@ def _journal_receipt(messages: list[ChatMessageRecord], event: dict[str, Any]) -
     metadata = event.get("metadata_json") or {}
     if not isinstance(payload, dict) or not isinstance(metadata, dict):
         return False
-    scope = feedback_scope(metadata)
-    if scope is None and feedback_scope(payload) is None:
+    scope = chat_learning_scope(metadata)
+    if scope is None and chat_learning_scope(payload) is None:
         return True
     return (
         scope in ("relationship", "user")

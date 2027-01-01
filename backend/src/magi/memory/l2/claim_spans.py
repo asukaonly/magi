@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 from ...events.events import EventTypes
 from ..event_contracts import MemoryEvent
-from ..reply_feedback import feedback_scope
+from ..chat_learning import chat_learning_scope
 from ..use_context import native_chat
 from .batch_models import L2BatchEvent, L2EventWindow
 from .document_policy import is_personal_document
@@ -60,7 +60,7 @@ class _Provenance:
 
 
 def _provenance(event: L2BatchEvent) -> _Provenance:
-    feedback = feedback_scope(event.metadata_json)
+    feedback = chat_learning_scope(event.metadata_json)
     return _Provenance(
         source=event.source, event_type=event.event_type, author_type=event.author_type,
         user_id=event.user_id, session_id=event.session_id, content_source=event.content_source,
@@ -91,7 +91,7 @@ class ClaimSpan:
             event.event_id != self.event_id
             or _provenance(event) != self.provenance
             or quote != self.text
-            or (feedback_scope(event.metadata_json) == "user" and quote != event.content.strip())
+            or (chat_learning_scope(event.metadata_json) == "user" and quote != event.content.strip())
             or event.content[self.start:self.end] != quote
             or _digest(event.content) != self.content_hash
             or not any(a <= self.start < self.end <= b for a, b in eligible_evidence_ranges(event))

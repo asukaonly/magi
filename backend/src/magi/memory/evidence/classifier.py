@@ -8,7 +8,7 @@ from typing import Callable
 from ...events.explicit_memory import FORGET_MEMORY_INTERACTION_KIND
 from ...events.recall_feedback import RECALL_FEEDBACK_INTERACTION_KIND
 from ..event_contracts import MemoryDomain, MemoryEvent
-from ..reply_feedback import LOCAL_FEEDBACK_REASON, feedback_scope
+from ..chat_learning import LOCAL_FEEDBACK_REASON, chat_learning_scope
 from .models import EvidenceClass, EvidenceClassification
 
 _HISTORY_IMPORT_DOCUMENT_EVENT_TYPE = "history_import.document"
@@ -90,16 +90,22 @@ EVIDENCE_RULES: tuple[_EvidenceRule, ...] = (
         and ctx.interaction_kind == RECALL_FEEDBACK_INTERACTION_KIND,
     ),
     _EvidenceRule(
+        name="user_declined_learning",
+        evidence_class=EvidenceClass.USER_REQUEST,
+        matches=lambda ctx: _is_user(ctx) and ctx.event.source == "chat"
+        and (ctx.event.metadata_json or {}).get("learning_declined") is True,
+    ),
+    _EvidenceRule(
         name=LOCAL_FEEDBACK_REASON,
         evidence_class=EvidenceClass.USER_REQUEST,
         matches=lambda ctx: _is_user(ctx) and ctx.event.source == "chat"
-        and feedback_scope(ctx.event.metadata_json) in {"turn", "relationship"},
+        and chat_learning_scope(ctx.event.metadata_json) in {"turn", "relationship"},
     ),
     _EvidenceRule(
         name="user_reply_feedback_instruction",
         evidence_class=EvidenceClass.USER_REQUEST,
         matches=lambda ctx: _is_user(ctx) and ctx.event.source == "chat"
-        and feedback_scope(ctx.event.metadata_json) == "user",
+        and chat_learning_scope(ctx.event.metadata_json) == "user",
     ),
     _EvidenceRule(
         name="assistant_content_type",
