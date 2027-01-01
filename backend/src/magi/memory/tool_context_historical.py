@@ -439,6 +439,8 @@ def _render_structured_results(
         raw_summary = result.get("summary")
         summary = raw_summary if isinstance(raw_summary, dict) else {}
         lines = [f"## Structured {domain.title()} Result"]
+        if scope := summary.get("scope_label"):
+            lines.append(f"- Counted scope: {scope}")
         coverage = result.get("coverage")
         partial = isinstance(coverage, dict) and coverage.get("can_claim_total") is False
         if partial:

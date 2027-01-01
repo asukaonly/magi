@@ -296,10 +296,7 @@ def _build_structured_summary(result: dict[str, Any]) -> str:
     if not isinstance(summary, dict):
         return "Structured memory result found."
     domain = str(result.get("domain") or "memory")
+    scope = f" ({summary['scope_label']})" if summary.get("scope_label") else ""
     if domain == "photo":
-        session_count = int(summary.get("session_count") or 0)
-        photo_count = int(summary.get("photo_count") or 0)
-        return (
-            "Structured photo recall found " f"{session_count} sessions and {photo_count} photos."
-        )
-    return "Structured memory result found."
+        return f"Structured photo recall{scope} found {summary['session_count']} sessions and {summary['photo_count']} photos."
+    return f"Structured {domain} memory result{scope} found."

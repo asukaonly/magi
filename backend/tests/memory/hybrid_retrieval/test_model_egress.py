@@ -8,9 +8,9 @@ import pytest
 
 from magi.llm.provider_bridge import LLMProviderBridge
 from magi.memory.hybrid_retrieval.models import RetrievalConfig, RetrievalPayload, RetrievalQuery
-from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+from magi.memory.hybrid_retrieval.recall_shape import FacetFilter, RecallShape
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
-from magi.memory.structured_recall.generic import expand_generic_structured_recall
+from magi.memory.structured_recall import expand_structured_recall
 
 LOCAL = "http://127.0.0.1:11434/v1"
 REMOTE = "https://model.example.test/v1"
@@ -97,6 +97,7 @@ async def test_grounding_sanitizes_eligible_relationship_and_query_on_actual_ada
 @pytest.mark.asyncio
 @pytest.mark.parametrize("local", [False, True])
 async def test_structured_counts_and_details_obey_destination(local):
+    facets = [{"name": "browser.domain", "text": "example.com"}, {"name": "browser.visit_count", "numeric": 1}]
     rows = [
         {
             "event_id": "a",
@@ -104,6 +105,7 @@ async def test_structured_counts_and_details_obey_destination(local):
             "l1_retrieval_scope": "fact_authoritative",
             "content": "Public rehearsal",
             "timestamp": 1,
+            "metadata_json": {"source_facets": facets},
         },
         {
             "event_id": "b",
@@ -111,15 +113,15 @@ async def test_structured_counts_and_details_obey_destination(local):
             "l1_retrieval_scope": "fact_authoritative",
             "content": PRIVATE,
             "timestamp": 2,
-            "metadata_json": {"exclude_from_llm": True},
+            "metadata_json": {"exclude_from_llm": True, "source_facets": facets},
         },
     ]
     store = SimpleNamespace(find_events_by_source_facets=AsyncMock(return_value=rows))
-    result = await expand_generic_structured_recall(
+    result = await expand_structured_recall(
         l1_store=store,
         request=RetrievalQuery(query="example.com", is_local_llm=local),
         recall_shape=RecallShape(
-            domain_hint="browser", operation="count", desired_coverage="exhaustive"
+            domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com")
         ),
         payload=RetrievalPayload(),
     )

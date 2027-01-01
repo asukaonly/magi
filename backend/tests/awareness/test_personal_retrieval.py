@@ -786,8 +786,8 @@ async def test_scoped_service_ranks_only_the_authorized_original(tmp_path, monke
 
 @pytest.mark.asyncio
 async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope_selection(tmp_path, monkeypatch):
-    from magi.memory.hybrid_retrieval.recall_shape import RecallShape
-    from magi.memory.structured_recall.generic import expand_generic_structured_recall
+    from magi.memory.hybrid_retrieval.recall_shape import FacetFilter, RecallShape
+    from magi.memory.structured_recall import expand_structured_recall
     from magi.memory.tool_context_historical import compact_historical_recall
 
     service, _, connections = setup_service(tmp_path, RetrievalPayload())
@@ -812,11 +812,11 @@ async def test_structured_recall_rechecks_unlisted_rows_and_coverage_after_scope
                 },
             })
     store = SimpleNamespace(find_events_by_source_facets=AsyncMock(return_value=rows))
-    shape = RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive")
+    shape = RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com"))
 
     async def query(request):
         payload = RetrievalPayload(trace={"recall_shape": shape.to_dict()})
-        result = await expand_generic_structured_recall(
+        result = await expand_structured_recall(
             l1_store=store, request=request, recall_shape=shape, payload=payload,
         )
         payload.structured_results.append(result)

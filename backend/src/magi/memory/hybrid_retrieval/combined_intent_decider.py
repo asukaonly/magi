@@ -87,6 +87,13 @@ class IntentDecider:
                     final_decision.planned_day = planned_day(
                         temporal, time_range, timezone_id=query_timezone,
                     )
+            # An unresolved restriction must never turn into an all-history total.
+            if final_decision.recall_shape.filter and time_range is None and (
+                inp.raw_time_range is not None
+                or llm_refinement.query_temporal is None
+                or llm_refinement.query_temporal.kind != "none"
+            ):
+                final_decision.recall_shape = replace(final_decision.recall_shape, filter=None)
             final_decision.time_range = time_range
             for plan in final_decision.plans:
                 plan.time_range = time_range

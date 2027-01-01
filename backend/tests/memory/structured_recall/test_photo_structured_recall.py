@@ -13,9 +13,9 @@ from magi.memory.event_contracts import (
     TomDepth,
 )
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
-from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+from magi.memory.hybrid_retrieval.recall_shape import FacetFilter, RecallShape
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
-from magi.memory.structured_recall.photo import expand_photo_structured_recall
+from magi.memory.structured_recall import expand_structured_recall
 
 
 def _migrated_l1_db_path(tmp_path):
@@ -31,7 +31,7 @@ def _migrated_l1_db_path(tmp_path):
 
 def _photo_event(
     event_id: str, content: str, *, timestamp: float, count: int,
-    place: str = "Tiankongzhicheng", alias: str = "Sky Tengji",
+    place: str = "Tiankongzhicheng", alias: str = "天空之城",
 ) -> MemoryEvent:
     return MemoryEvent(
         event_id=event_id,
@@ -89,7 +89,7 @@ def _photo_event(
 
 
 @pytest.mark.asyncio
-async def test_photo_structured_recall_expands_seed_to_complete_stats(tmp_path) -> None:
+async def test_photo_structured_recall_requires_source_declared_alias(tmp_path) -> None:
     db_path = _migrated_l1_db_path(tmp_path)
     store = build_l1_store(db_path=str(db_path), vector_enabled=False)
     await store.initialize()
@@ -137,10 +137,10 @@ async def test_photo_structured_recall_expands_seed_to_complete_stats(tmp_path) 
     await store.store(related_event)
     await store.store(other_event)
 
-    result = await expand_photo_structured_recall(
+    result = await expand_structured_recall(
         l1_store=store,
         request=RetrievalQuery(query="我在天空之城拍过几次照片", query_mode="cross_session"),
-        recall_shape=RecallShape(domain_hint="photo", operation="count", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="photo", operation="count", desired_coverage="exhaustive", filter=FacetFilter("location", "天空之城")),
         payload=RetrievalPayload(l1_events=[await store.get_event(seed_event.event_id)]),
     )
 
@@ -188,14 +188,14 @@ async def test_photo_structured_recall_uses_query_location_without_seed(tmp_path
     await store.store(tokyo_event)
     await store.store(other_event)
 
-    result = await expand_photo_structured_recall(
+    result = await expand_structured_recall(
         l1_store=store,
         request=RetrievalQuery(
             query="我在东京拍了什么照片",
             query_mode="experience_recall",
             user_id="user-1",
         ),
-        recall_shape=RecallShape(domain_hint="photo", operation="aggregate", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="photo", operation="aggregate", desired_coverage="exhaustive", filter=FacetFilter("location", "东京")),
         payload=RetrievalPayload(l1_events=[]),
     )
 
@@ -236,7 +236,7 @@ async def test_service_attaches_photo_structured_recall(tmp_path) -> None:
 
     payload = await svc._apply_structured_recall(
         request=RetrievalQuery(query="我在天空之城拍过几次照片", query_mode="cross_session"),
-        recall_shape=RecallShape(domain_hint="photo", operation="count", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="photo", operation="count", desired_coverage="exhaustive", filter=FacetFilter("location", "天空之城")),
         payload=RetrievalPayload(l1_events=[await store.get_event(seed_event.event_id)]),
     )
 

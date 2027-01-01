@@ -10,7 +10,7 @@ import pytest
 from magi.db.storage_proxy import EventRepositoryProxy
 from magi.memory.archives import reader
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
-from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+from magi.memory.hybrid_retrieval.recall_shape import FacetFilter, RecallShape
 from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l1.ports import FACET_PAGE_SIZE
@@ -53,7 +53,7 @@ async def _recall(memory, **kwargs):
     with bind_retained_scope(scope):
         return await HybridRetrievalService(memory)._apply_structured_recall(
             request=request, payload=RetrievalPayload(),
-            recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
+            recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com")),
         )
 
 

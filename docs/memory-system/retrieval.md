@@ -554,6 +554,19 @@ The `HybridRetrievalService` orchestrates cross-layer retrieval with mode-aware 
 - Generic topK recall is representative evidence, not an exhaustive count surface. Queries that ask for counts, totals, or full enumeration need an explicit coverage contract. When a source-backed structured recall provider can answer exhaustively, it must set `coverage.can_claim_total=true`; otherwise downstream prompts and UI must treat returned findings as samples, avoid total-count claims, and keep qualitative summaries bounded to patterns directly supported by the returned findings instead of inferring broader habits, preferences, diversity, or frequency.
 - Structured source-facet recall applies the same correction evidence blocklist before computing totals or claiming coverage. The answer path has no live L1 co-occurrence fallback that can synthesize ungoverned relationship claims.
 
+**Structured observation filters.** The lookup interpreter names the source
+field and copies its complete value from the current question. The host can
+count a single photo location, browser domain, music track, artist or album
+within resolved time and source bounds. No result, ranking, retrieval term
+or frequently occurring label supplies a missing filter. A missing or
+unresolved time verdict cannot turn a constrained search into an all-time
+total. Unsupported or ambiguous filters leave ordinary evidence available.
+The index supplies candidates. Original source declarations must match the
+selected field and value, preserving punctuation and separating albums,
+artists and tracks even when their names coincide. Only source-declared
+location and track aliases participate. The result states its exact scope.
+Missing, conflicting, negative or fractional counts cannot establish totals.
+
 **Structured observation windows.** The optional `event_search_v1` port
 pages active matches by facet name, normalized value, source and event ID
 under one event watermark. SQLite reads at most 256 index positions plus a

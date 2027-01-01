@@ -13,9 +13,9 @@ from magi.memory.event_contracts import (
     TomDepth,
 )
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
-from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+from magi.memory.hybrid_retrieval.recall_shape import FacetFilter, RecallShape
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
-from magi.memory.structured_recall.generic import expand_generic_structured_recall
+from magi.memory.structured_recall import expand_structured_recall
 
 
 def _migrated_l1_db_path(tmp_path):
@@ -64,7 +64,7 @@ def _event(
 
 
 @pytest.mark.asyncio
-async def test_browser_structured_recall_expands_seed_to_complete_visit_count(tmp_path) -> None:
+async def test_browser_structured_recall_uses_declared_domain_for_visit_count(tmp_path) -> None:
     db_path = _migrated_l1_db_path(tmp_path)
     store = build_l1_store(db_path=str(db_path), vector_enabled=False)
     await store.initialize()
@@ -111,10 +111,10 @@ async def test_browser_structured_recall_expands_seed_to_complete_visit_count(tm
     await store.store(related)
     await store.store(other)
 
-    result = await expand_generic_structured_recall(
+    result = await expand_structured_recall(
         l1_store=store,
         request=RetrievalQuery(query="example.com 浏览过几次", query_mode="cross_session"),
-        recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com")),
         payload=RetrievalPayload(l1_events=[await store.get_event(seed.event_id)]),
     )
 
@@ -127,7 +127,7 @@ async def test_browser_structured_recall_expands_seed_to_complete_visit_count(tm
 
 
 @pytest.mark.asyncio
-async def test_music_structured_recall_expands_artist_seed_to_complete_play_count(tmp_path) -> None:
+async def test_music_structured_recall_uses_declared_artist_for_play_count(tmp_path) -> None:
     db_path = _migrated_l1_db_path(tmp_path)
     store = build_l1_store(db_path=str(db_path), vector_enabled=False)
     await store.initialize()
@@ -177,11 +177,11 @@ async def test_music_structured_recall_expands_artist_seed_to_complete_play_coun
     await store.store(related)
     await store.store(other)
 
-    result = await expand_generic_structured_recall(
+    result = await expand_structured_recall(
         l1_store=store,
         request=RetrievalQuery(query="Artist A 听过几次", query_mode="cross_session"),
         recall_shape=RecallShape(
-            domain_hint="music", operation="count", desired_coverage="exhaustive"
+            domain_hint="music", operation="count", desired_coverage="exhaustive", filter=FacetFilter("artist", "Artist A")
         ),
         payload=RetrievalPayload(l1_events=[await store.get_event(seed.event_id)]),
     )
@@ -239,7 +239,7 @@ async def test_service_attaches_generic_structured_recall(tmp_path) -> None:
 
     payload = await svc._apply_structured_recall(
         request=RetrievalQuery(query="example.com 浏览过几次", query_mode="cross_session"),
-        recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com")),
         payload=RetrievalPayload(l1_events=[await store.get_event(seed.event_id)]),
     )
 
@@ -281,7 +281,7 @@ async def test_service_structured_recall_excludes_corrected_l1_events(tmp_path) 
             query="example.com 浏览过几次",
             query_mode="cross_session",
         ),
-        recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com")),
         payload=RetrievalPayload(l1_events=[]),
     )
 
@@ -331,7 +331,8 @@ async def test_count_window_reaches_structured_source_only_with_a_bound_operatio
             assert kwargs["event_context"]["request_kind"] == "memory:hybrid_retrieval_intent"
             return json.dumps({
                 "query_mode": "event_stream", "content_query": "example.com",
-                "recall_shape": {"operation": "count", "domain_hint": "browser"},
+                "recall_shape": {"operation": "count", "domain_hint": "browser",
+                                 "filter": {"by": "domain", "value": "example.com"}},
                 "query_temporal": {"kind": "rolling_window", "raw_expression": expression, "unit": "day", "count": 7},
             })
 
@@ -365,11 +366,11 @@ async def test_foreign_source_uses_declared_facets_and_respects_requested_scope(
             ([], None, 8), (["new_reader"], None, 4), (["missing"], None, None),
             ([], 1_710_000_000, 8), ([], 1_709_999_999, None),
         ):
-            result = await expand_generic_structured_recall(
+            result = await expand_structured_recall(
                 l1_store=store,
                 request=RetrievalQuery(query="example.org", user_id="user-1", source_filters=sources,
                                        time_range={"as_of": cutoff} if cutoff is not None else {}),
-                recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive"),
+                recall_shape=RecallShape(domain_hint="browser", operation="count", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.org")),
                 payload=RetrievalPayload(),
             )
             if expected is None:
@@ -394,9 +395,9 @@ async def test_updates_and_truncated_windows_do_not_prove_totals(limited):
     seed["l1_retrieval_scope"] = "fact_authoritative"
     rows = [dict(seed, event_id=str(i)) for i in range(1001 if limited else 1)]
     store = SimpleNamespace(find_events_by_source_facets=AsyncMock(return_value=rows))
-    result = await expand_generic_structured_recall(
+    result = await expand_structured_recall(
         l1_store=store, request=RetrievalQuery(query="Alice", user_id="user-1"),
-        recall_shape=RecallShape(domain_hint="music", operation="count", desired_coverage="exhaustive"),
+        recall_shape=RecallShape(domain_hint="music", operation="count", desired_coverage="exhaustive", filter=FacetFilter("artist", "Alice")),
         payload=RetrievalPayload(l1_events=[seed]),
     )
     assert result["coverage"]["kind"] == "partial"

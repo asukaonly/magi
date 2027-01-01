@@ -1,6 +1,5 @@
-"""Structured recall expanders."""
+"""Structured recall over declared source fields."""
 
-from .generic import expand_generic_structured_recall
-from .photo import expand_photo_structured_recall
+from .aggregation import expand_structured_recall
 
-__all__ = ["expand_generic_structured_recall", "expand_photo_structured_recall"]
+__all__ = ["expand_structured_recall"]

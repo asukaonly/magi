@@ -120,7 +120,8 @@ async def test_retained_source_fields_reach_chat_after_cleanup(tmp_path, monkeyp
             assert kwargs["event_context"]["request_kind"] == "memory:hybrid_retrieval_intent"
             return json.dumps({
                 "query_mode": "event_stream", "content_query": "example.com",
-                "recall_shape": {"operation": "count", "domain_hint": "browser"},
+                "recall_shape": {"operation": "count", "domain_hint": "browser",
+                                 "filter": {"by": "domain", "value": "example.com"}},
                 "query_temporal": {"kind": "rolling_window", "raw_expression": "last 180 days", "unit": "day", "count": 180},
             })
 
@@ -159,7 +160,7 @@ async def test_retained_source_fields_reach_chat_after_cleanup(tmp_path, monkeyp
 async def test_retained_list_obeys_scan_progress_and_discards_stale_rows(tmp_path, monkeypatch, outcome):
     from magi.memory.archives.progress import ArchiveCursorExpired, ArchiveScanTimeout
     from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
-    from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+    from magi.memory.hybrid_retrieval.recall_shape import FacetFilter, RecallShape
     from magi.memory.hybrid_retrieval.service import HybridRetrievalService
     from magi.memory.retrieval_projection import project_historical_recall
 
@@ -188,7 +189,7 @@ async def test_retained_list_obeys_scan_progress_and_discards_stale_rows(tmp_pat
         monkeypatch.setattr(store.archives, "search", search)
         service = HybridRetrievalService(store)
         request = RetrievalQuery(query="List all visits to example.com", user_id="u1", is_local_llm=True)
-        shape = RecallShape(domain_hint="browser", operation="enumerate", desired_coverage="exhaustive")
+        shape = RecallShape(domain_hint="browser", operation="enumerate", desired_coverage="exhaustive", filter=FacetFilter("domain", "example.com"))
 
         async def recall():
             return await service._apply_structured_recall(

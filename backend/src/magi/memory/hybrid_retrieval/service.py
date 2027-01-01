@@ -539,28 +539,12 @@ class HybridRetrievalService(
             return payload
         try:
             event_id_blocklist = self._structured_recall_event_id_blocklist(payload)
-            if recall_shape.domain_hint == "photo":
-                from ..structured_recall.photo import expand_photo_structured_recall
+            from ..structured_recall import expand_structured_recall
 
-                result = await expand_photo_structured_recall(
-                    l1_store=l1_store,
-                    request=request,
-                    recall_shape=recall_shape,
-                    payload=payload,
-                    event_id_blocklist=event_id_blocklist,
-                    archives=getattr(self._memory, "archives", None),
-                )
-            else:
-                from ..structured_recall.generic import expand_generic_structured_recall
-
-                result = await expand_generic_structured_recall(
-                    l1_store=l1_store,
-                    request=request,
-                    recall_shape=recall_shape,
-                    payload=payload,
-                    event_id_blocklist=event_id_blocklist,
-                    archives=getattr(self._memory, "archives", None),
-                )
+            result = await expand_structured_recall(
+                l1_store=l1_store, request=request, recall_shape=recall_shape, payload=payload,
+                event_id_blocklist=event_id_blocklist, archives=getattr(self._memory, "archives", None),
+            )
         except Exception as exc:  # noqa: BLE001
             logger.warning("structured recall failed: %s", exc, exc_info=True)
             payload.trace["structured_recall"] = "failed"

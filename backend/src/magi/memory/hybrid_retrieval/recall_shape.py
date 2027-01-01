@@ -1,7 +1,7 @@
 """Typed answer-shape contract for coverage-sensitive retrieval."""
 from __future__ import annotations
 from dataclasses import asdict, dataclass
-from typing import Literal, cast
+from typing import Literal, cast, get_args
 
 DialogueTarget = Literal["exchange", "reply", "unanchored_reply"]
 RecallDomain = Literal["photo", "browser", "music", "mail", "calendar", "notes", "unknown"]
@@ -30,6 +30,26 @@ def dialogue_target(shape: object, query: str) -> DialogueTarget | None:
     return "reply"
 
 
+FacetRole = Literal["location", "domain", "track", "artist", "album"]
+
+
+@dataclass(frozen=True)
+class FacetFilter:
+    """A proposed exact filter, independent of ranked search hits."""
+
+    by: FacetRole
+    value: str
+
+    @classmethod
+    def parse(cls, raw: object) -> FacetFilter | None:
+        if not isinstance(raw, dict) or set(raw) != {"by", "value"}:
+            return None
+        by, value = raw["by"], raw["value"]
+        if by not in get_args(FacetRole) or not isinstance(value, str) or not value.strip():
+            return None
+        return cls(by=by, value=value)
+
+
 @dataclass(frozen=True)
 class RecallShape:
     """Requested coverage is intent, never proof of exhaustive source coverage."""
@@ -41,6 +61,7 @@ class RecallShape:
     provider_hint: str = ""
     account_hint: str = ""
     required_fields: tuple[str, ...] = ("content",)
+    filter: FacetFilter | None = None
     time_basis: Literal["recorded", "planned_for"] = "recorded"
 
     def to_dict(self) -> dict[str, object]:
@@ -67,6 +88,7 @@ def parse_recall_shape(raw: object) -> RecallShape:
     return RecallShape(
         domain_hint=cast(RecallDomain, domain),
         operation=cast(RecallOperation, operation),
+        filter=FacetFilter.parse(raw.get("filter")),
         time_basis="planned_for" if raw.get("time_basis") == "planned_for" else "recorded",
         freshness="current" if raw.get("freshness") == "current" else "retained",
         search_query=str(raw.get("search_query") or "")[:4096],

@@ -17,14 +17,6 @@ from .governance import EventIdBlocklist, exclude_governed_events
 from .retained import retained_facets
 
 
-def scoped_seeds(
-    events: list[dict[str, Any]], request: RetrievalQuery,
-) -> list[dict[str, Any]]:
-    """A source restriction applies to the seed as well as to expanded matches."""
-    accept = recall_event_filter(request, ("fact_authoritative",))
-    return [row for row in events if accept(row) and row.get("correction_status") != "later_corrected"]
-
-
 async def read_facets(
     l1_store: Any,
     *,
