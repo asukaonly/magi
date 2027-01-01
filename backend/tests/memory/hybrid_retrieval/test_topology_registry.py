@@ -48,7 +48,6 @@ def _creator_traversal() -> TraversalPlan:
     spec = ANSWER_KIND_TOPOLOGIES["creator"]
     return TraversalPlan(
         seed_entity_ids=["user:u1"],
-        subject_scope="self",
         hop1=HopSpec(predicates=spec.primary_predicates,
                      object_types=spec.primary_object_types),
         limit=20,

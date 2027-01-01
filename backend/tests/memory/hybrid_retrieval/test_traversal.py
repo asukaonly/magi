@@ -49,22 +49,12 @@ async def test_batch_mode_forwards_typed_filters_and_evidence():
 
 
 @pytest.mark.asyncio
-async def test_get_fallback_when_no_subject_forwards_evidence():
+async def test_no_subject_never_reads_an_unbounded_graph():
     store = _store()
-    tp = TraversalPlan(
-        seed_entity_ids=[],
-        hop1=HopSpec(predicates=("LIKES",), object_types=()),
-        limit=20,
-    )
-    await execute_graph_traversal(
-        tp, store, temporal_clause=None, evidence_classes=["user_self_report"],
-    )
-    assert store.batch_get_relationships.await_count == 0
-    call = store.get_relationships.await_args_list[0]
-    assert call.kwargs["predicates"] == ["LIKES"]
-    assert call.kwargs["status_filters"] == ["active"]
-    assert call.kwargs["limit"] == 20
-    assert call.kwargs["evidence_classes"] == ["user_self_report"]
+    plan = TraversalPlan(hop1=HopSpec(predicates=("LIKES",)))
+    assert await execute_graph_traversal(plan, store) == []
+    store.batch_get_relationships.assert_not_awaited()
+    store.get_relationships.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -105,7 +95,7 @@ async def test_candidate_object_queries_preserve_each_object_filter_and_result()
         }
         for i in (1, 2)
     ]
-    store.get_relationships.side_effect = [[row] for row in rows]
+    store.batch_get_relationships.side_effect = [{"user:u1": [row]} for row in rows]
     spec = ANSWER_KIND_TOPOLOGIES["place"]
     tp = TraversalPlan(
         seed_entity_ids=["user:u1"], hop1=HopSpec(predicates=spec.primary_predicates), limit=20
@@ -115,21 +105,23 @@ async def test_candidate_object_queries_preserve_each_object_filter_and_result()
         store,
         candidate_object_ids=["place:cafe1", "place:cafe2"],
         evidence_classes=["user_self_report"],
-        per_candidate_limit=5,
+        temporal_clause=("observed_at <= ?", [99]),
     )
-    assert store.get_relationships.await_args_list == [
+    assert store.batch_get_relationships.await_args_list == [
         call(
-            subject_id="user:u1",
-            object_id=f"place:cafe{i}",
+            entity_ids=["user:u1"],
+            direction="outgoing",
+            target_object_id=f"place:cafe{i}",
+            temporal_clause=("observed_at <= ?", [99]),
             predicates=["VISITED", "LIKES", "DISLIKES"],
             status_filters=["active"],
-            limit=5,
+            limit_per_entity=20,
             evidence_classes=["user_self_report"],
         )
         for i in (1, 2)
     ]
     assert result == rows
-    store.batch_get_relationships.assert_not_awaited()
+    store.get_relationships.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

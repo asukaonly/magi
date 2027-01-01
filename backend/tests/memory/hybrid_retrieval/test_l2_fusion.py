@@ -167,7 +167,7 @@ class TestFuseCandidates:
         ]
 
     def test_multi_channel_boost(self):
-        plan = _make_plan(subject_scope="none", subject_candidates=[])
+        plan = _make_plan()
         e1 = {
             "triple_id": "t1",
             "subject_id": "user:test",

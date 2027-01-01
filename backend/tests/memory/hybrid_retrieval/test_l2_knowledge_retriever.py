@@ -187,31 +187,15 @@ class TestBatchForwarding:
 
 class TestSingleEntityForwarding:
     @pytest.mark.asyncio
-    async def test_structured_graph_fallback_forwards_evidence_classes(self):
-        """When the plan has no subject_ids the structured_graph channel
-        falls back to ``get_relationships`` (single-entity / unbounded).
-        It must forward ``evidence_classes`` like the batch path."""
+    async def test_no_subject_does_not_use_an_unscoped_graph_or_vector_lookup(self):
         store = _make_store()
-        # Build a plan with no subject_candidates so the fallback fires.
-        plan = L2GroundingPlan(
-            query_kind="preference",
-            predicate_candidates=[
-                GroundedPredicateCandidate(predicate="LIKES", family="preference"),
-            ],
-            temporal_context=TemporalContext(mode="none"),
-            allowed_evidence_classes={EvidenceClass.USER_SELF_REPORT.label},
-        )
-        assert not plan.subject_entity_ids
-
-        await retrieve_knowledge(plan, store)
-
-        # The fallback call is the only get_relationships call in this scenario.
-        get_calls = store.get_relationships.await_args_list
-        assert get_calls, "expected get_relationships fallback to fire"
-        for call in get_calls:
-            assert call.kwargs.get("evidence_classes") == [
-                EvidenceClass.USER_SELF_REPORT.label
-            ], f"single-entity fallback must forward evidence_classes; got {call}"
+        plan = _plan_with_subject(subject_candidates=[])
+        assert await retrieve_knowledge(
+            plan, store, embedding_service=AsyncMock(), edge_vector_index=AsyncMock(),
+        ) == []
+        store.get_relationships.assert_not_awaited()
+        store.batch_get_relationships.assert_not_awaited()
+        store.search_edges_by_embedding.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_place_topology_recall_pull_forwards_but_skips_located_in(self):
@@ -222,12 +206,9 @@ class TestSingleEntityForwarding:
         - VISITED/LIKES recall edges (MUST carry evidence_classes).
         """
         store = _make_store()
-        store.get_relationships = AsyncMock(side_effect=[
-            # LOCATED_IN result -> one candidate place
-            [{"triple_id": "t1", "subject_id": "place:cafe", "object_id": "city:sf"}],
-            # VISITED/LIKES recall result
-            [],
-        ])
+        store.get_relationships.return_value = [
+            {"triple_id": "t1", "subject_id": "place:cafe", "object_id": "city:sf"},
+        ]
 
         plan = L2GroundingPlan(
             query_kind="preference",
@@ -260,8 +241,8 @@ class TestSingleEntityForwarding:
             if c.kwargs.get("predicates") == ["LOCATED_IN"]
         ]
         recall_calls = [
-            c for c in store.get_relationships.await_args_list
-            if c.kwargs.get("predicates") != ["LOCATED_IN"]
+            c for c in store.batch_get_relationships.await_args_list
+            if c.kwargs.get("target_object_id") == "place:cafe"
         ]
 
         assert located_in_calls, "expected LOCATED_IN auxiliary lookup"

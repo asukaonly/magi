@@ -456,6 +456,14 @@ required subject or object stops the fact channels and records
 Direction and collective meaning come from typed fields, without query-word
 exceptions or first-candidate identity guesses.
 
+Outgoing and incoming lookups interpret the named subject as the starting
+endpoint. The opposite endpoint is the requested target. Both directions
+are eligible only when the plan permits both. Exact pairs cover every
+resolved subject and object. Scoped vector search checks identities and
+evidence classes before applying its neighbor limit. Graph, vector and
+topology candidates share the endpoint checks before fusion. A second hop
+requires a surviving first hop to the same intermediate identity.
+
 **Affinity is read-time aggregation, not a single predicate**. For different answer kinds, strong evidence differs:
 
 - Creator: `FOLLOWS`, explicit `LIKES`, `INTERESTED_IN`, repeated consumption

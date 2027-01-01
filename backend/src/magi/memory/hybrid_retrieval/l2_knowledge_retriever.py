@@ -38,6 +38,8 @@ async def retrieve_knowledge(
     Channels run concurrently. Each returns scored relationship dicts.
     Results are merged by triple_id (prefer lower vector_distance when duplicated).
     """
+    if not plan.subject_entity_ids or plan.fact_abstention_reason:
+        return []
     tasks = [
         _structured_graph_channel(plan, store, limit=limit),
         _edge_vector_channel(
@@ -60,8 +62,17 @@ async def retrieve_knowledge(
             topo_results, l1_store, user_id
         )
 
-    merged = _merge_channels(graph_results, vector_results, topo_results)
+    merged = [
+        edge for edge in _merge_channels(graph_results, vector_results, topo_results)
+        if plan.edge_exclusion(edge) is None
+    ]
     merged = await _filter_target_topology_constraints(plan, store, merged, limit=limit)
+    if plan.hop2_target_type:
+        bridges = {
+            edge.get(f"{plan.answer_side(edge)}_id")
+            for edge in merged if edge.get("_hop") != 2
+        }
+        merged = [e for e in merged if e.get("_hop") != 2 or e.get("subject_id") in bridges]
 
     for edge in merged:
         first_observed = edge.get("first_observed_at")
@@ -106,17 +117,17 @@ async def _filter_target_topology_constraints(
         predicate = links.get(constraint.field)
         if predicate is None or constraint.scope != "target" or not edges:
             continue
-        target_ids = {str(edge["object_id"]) for edge in edges if edge.get("object_id")}
+        targets = [(edge, plan.answer_side(edge)) for edge in edges]
+        target_ids = {str(edge[f"{side}_id"]) for edge, side in targets if edge.get(f"{side}_id")}
         if not target_ids:
             return []
 
         identity_bridges: dict[str, list[dict[str, Any]]] = {}
         if constraint.field == "platform":
             identity_ids = {
-                str(edge["object_id"])
-                for edge in edges
-                if edge.get("object_type") in {"person", "organization", "group"}
-                and edge.get("object_id")
+                str(edge[f"{side}_id"]) for edge, side in targets
+                if edge.get(f"{side}_type") in {"person", "organization", "group"}
+                and edge.get(f"{side}_id")
             }
             if identity_ids:
                 identity_bridges = await store.batch_get_relationships(
@@ -146,7 +157,7 @@ async def _filter_target_topology_constraints(
             for identity_id, rows in identity_bridges.items()
             if any(str(link["subject_id"]) in allowed for link in rows)
         })
-        edges = [edge for edge in edges if edge.get("object_id") in allowed]
+        edges = [edge for edge, side in targets if edge.get(f"{side}_id") in allowed]
     return edges
 
 
@@ -161,17 +172,12 @@ async def _structured_graph_channel(
     *,
     limit: int = 20,
 ) -> list[dict[str, Any]]:
-    """Query the knowledge graph using grounded SPO constraints.
-
-    P0: builds a TraversalPlan from the grounding plan and delegates the fetch
-    to the shared ``execute_graph_traversal``. Behavior (store calls/kwargs) is
-    preserved; the abstain rule (RFC #65/#67) lives in the executor.
-    """
+    """Traverse governed edges according to the resolved roles and evidence filters."""
     tc_sql, tc_params = build_knowledge_temporal_clause(plan.temporal_context)
     clause_arg = (tc_sql, tc_params) if tc_sql else None
 
     object_types = _extract_object_types(plan)
-    object_ids = _extract_explicit_object_ids(plan)
+    object_ids = plan.object_entity_ids or None
 
     hop2 = None
     max_hops = 1
@@ -181,7 +187,6 @@ async def _structured_graph_channel(
 
     traversal = TraversalPlan(
         seed_entity_ids=list(plan.subject_entity_ids),
-        subject_scope=plan.subject_scope,
         hop1=HopSpec(
             predicates=tuple(plan.expanded_predicates),
             object_types=tuple(object_types) if object_types else (),
@@ -261,7 +266,12 @@ async def _edge_vector_channel(
         )
 
     async def filter_edges(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        selected = [edge for edge in rows if edge.get("predicate") != SEMANTIC_EDGE_PREDICATE]
+        selected = [
+            edge for edge in rows
+            if edge.get("predicate") != SEMANTIC_EDGE_PREDICATE
+            and plan.edge_exclusion(edge) is None
+            and (not plan.allowed_evidence_classes or edge.get("evidence_class") in plan.allowed_evidence_classes)
+        ]
         if user_id and l1_store is not None:
             return await _filter_edges_by_l1_user_scope(selected, l1_store, user_id)
         return selected
@@ -292,7 +302,7 @@ async def _topology_channel(
     limit: int = 20,
 ) -> list[dict[str, Any]]:
     """Bounded topology patterns, dispatched by answer_kind (P0: 1-hop)."""
-    if not plan.subject_entity_ids:
+    if not plan.subject_entity_ids or plan.relation_direction == "incoming":
         return []
     if plan.answer_kind == "creator":
         return await _topology_creator(plan, store, limit=limit)
@@ -308,7 +318,6 @@ def _topology_traversal(plan: L2GroundingPlan, answer_kind: str, *, limit: int) 
     spec = ANSWER_KIND_TOPOLOGIES[answer_kind]
     return TraversalPlan(
         seed_entity_ids=list(plan.subject_entity_ids),
-        subject_scope=plan.subject_scope,
         hop1=HopSpec(
             predicates=spec.primary_predicates,
             object_types=spec.primary_object_types,
@@ -509,23 +518,10 @@ def _extract_object_types(plan: L2GroundingPlan) -> list[str] | None:
     return types if types else None
 
 
-def _extract_explicit_object_ids(plan: L2GroundingPlan) -> list[str] | None:
-    entity_ids: list[str] = []
-    for candidate in plan.object_candidates:
-        if candidate.source == "vector":
-            continue
-        if candidate.entity_id and candidate.entity_id not in entity_ids:
-            entity_ids.append(candidate.entity_id)
-    return entity_ids or None
-
-
 def _score_subject_match(edge: dict[str, Any], plan: L2GroundingPlan) -> float:
     if not plan.subject_entity_ids:
         return 0.5
-    subject_id = edge.get("subject_id", "")
-    if subject_id in plan.subject_entity_ids:
-        return 1.0
-    return 0.0
+    return 1.0 if plan.answer_side(edge) else 0.0
 
 
 def _score_predicate_match(edge: dict[str, Any], plan: L2GroundingPlan) -> float:
@@ -537,14 +533,12 @@ def _score_predicate_match(edge: dict[str, Any], plan: L2GroundingPlan) -> float
 
 
 def _score_object_constraints(edge: dict[str, Any], plan: L2GroundingPlan) -> float:
-    if not plan.object_constraints:
+    constraints = [c for c in plan.object_constraints if c.field == "object_type"]
+    if not constraints or edge.get("_hop") == 2:
         return 1.0
-    score = 1.0
-    for constraint in plan.object_constraints:
-        if constraint.field == "object_type":
-            if edge.get("object_type") != constraint.value:
-                score *= 0.3 if constraint.confidence > 0.8 else 0.6
-    return score
+    if edge.get(f"{plan.answer_side(edge)}_type") in {c.value for c in constraints}:
+        return 1.0
+    return 0.3 if any(c.confidence >= 0.8 for c in constraints) else 0.6
 
 
 __all__ = ["retrieve_knowledge"]

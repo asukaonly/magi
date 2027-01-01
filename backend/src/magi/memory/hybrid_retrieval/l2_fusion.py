@@ -118,33 +118,11 @@ def apply_structured_filter(
     Sets candidate.gate_status to 'filtered' if a high-confidence constraint fails.
     Sets gate_reason with the specific failure code.
     """
-    if (
-        plan.subject_scope == "self"
-        and plan.subject_entity_ids
-        and candidate.payload.get("_hop")
-        != 2  # hop2 edges reached via traversal: subject is the bridge, not the user
-    ):
-        scoped_entity_id = (
-            candidate.payload.get("object_id", "")
-            if plan.relation_direction == "incoming"
-            else candidate.payload.get("subject_id", "")
-        )
-        if scoped_entity_id and scoped_entity_id not in plan.subject_entity_ids:
-            if candidate.kind == "knowledge_edge":
-                candidate.gate_status = "filtered"
-                candidate.gate_reason = "subject_scope_mismatch"
-                return
-
-    allowed_object_types = {
-        str(constraint.value)
-        for constraint in plan.object_constraints
-        if constraint.field == "object_type" and constraint.confidence >= 0.8
-    }
-    if allowed_object_types and candidate.kind == "knowledge_edge":
-        object_type = candidate.payload.get("object_type", "")
-        if object_type not in allowed_object_types:
+    if candidate.kind == "knowledge_edge":
+        reason = plan.edge_exclusion(candidate.payload)
+        if reason:
             candidate.gate_status = "filtered"
-            candidate.gate_reason = "object_type_mismatch"
+            candidate.gate_reason = reason
             return
 
     if candidate.temporal_score <= 0.0:

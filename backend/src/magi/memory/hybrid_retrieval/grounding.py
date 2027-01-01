@@ -13,6 +13,7 @@ from ..l2.predicate_catalog import (
     get_spec,
 )
 from .topology_registry import ANSWER_KIND_TOPOLOGIES
+from .traversal import target_side
 from .models import AssertionQuery, IntentDecision, L2Conditions, SemanticConstraint, TemporalContext
 
 
@@ -71,7 +72,7 @@ class GroundedEntityCandidate:
     entity_type: str
     surface: str
     score: float
-    source: Literal["exact", "alias", "vector", "llm", "rule"] = "rule"
+    source: Literal["exact", "alias", "rule"] = "rule"
 
 
 @dataclass
@@ -138,6 +139,28 @@ class L2GroundingPlan:
     @property
     def object_entity_ids(self) -> list[str]:
         return [c.entity_id for c in self.object_candidates]
+
+    def answer_side(self, edge: dict[str, Any]) -> Literal["object", "subject"] | None:
+        """The first hop follows query roles. The second follows the verified bridge."""
+        if edge.get("_hop") == 2:
+            return "object"
+        return target_side(edge, self.subject_entity_ids, self.relation_direction)
+
+    def edge_exclusion(self, edge: dict[str, Any]) -> str | None:
+        side = self.answer_side(edge)
+        if side is None:
+            return "subject_scope_mismatch"
+        if edge.get("_hop") == 2:
+            return None
+        if self.object_candidates and edge.get(f"{side}_id") not in self.object_entity_ids:
+            return "object_scope_mismatch"
+        types = {
+            item.value for item in self.object_constraints
+            if item.field == "object_type" and item.confidence >= 0.8
+        }
+        if types and edge.get(f"{side}_type") not in types:
+            return "object_type_mismatch"
+        return None
 
 
 # ---------------------------------------------------------------------------

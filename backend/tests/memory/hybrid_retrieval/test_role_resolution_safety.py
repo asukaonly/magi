@@ -166,3 +166,94 @@ async def test_rewrite_cannot_supply_an_unmentioned_target(role_store):
         assert result["trace"]["grounding_plan"]["fact_abstention_reason"] == "unresolved_object"
     finally:
         await catalog.close()
+
+
+async def _add_relation(store, source, predicate, target, event_id, evidence_class="user_self_report"):
+    return await store.upsert_knowledge_edge(
+        subject_id=source, subject_type=source.split(":")[0],
+        predicate=predicate, object_id=target, object_type=target.split(":")[0],
+        evidence_event_ids=[event_id], confidence=0.9, observed_at=time.time(),
+        source_type="conversation", evidence_class=evidence_class,
+    )
+
+
+@pytest.mark.asyncio
+async def test_roles_and_evidence_restrict_real_vector_neighbors_before_ranking(role_store, tmp_path):
+    from types import SimpleNamespace
+
+    from magi.memory.embedding.embedding_service import EmbeddingResult
+    from magi.memory.embedding.sqlite_factory import SqliteVectorIndexFactory
+
+    store = role_store
+    catalog = L2EntityCatalog(db_path=store.db_path, vector_enabled=False)
+    factory = SqliteVectorIndexFactory(l1_db_path=str(tmp_path / "l1.db"), memory_db_path=store.db_path)
+    index = factory.create("l2_edges")
+    near = EmbeddingResult(model_name="controlled", dimension=2, vector=[1.0, 0.0])
+    far = EmbeddingResult(model_name="controlled", dimension=2, vector=[0.8, 0.6])
+    try:
+        for name in ("Ann", "Morgan", "Lee", "Joanna"):
+            await catalog.upsert_entity(entity_id="person:" + name, entity_type="person", canonical_name=name)
+        ann, morgan, lee, joanna = ("person:" + name for name in ("Ann", "Morgan", "Lee", "Joanna"))
+        forward = await _add_relation(store, ann, "KNOWS", joanna, "forward")
+        reverse = await _add_relation(store, joanna, "KNOWS", ann, "reverse")
+        peer = await _add_relation(store, joanna, "KNOWS", morgan, "peer")
+        decoys = [
+            await _add_relation(store, lee, "KNOWS", ann, "wrong-target"),
+            await _add_relation(store, ann, "KNOWS", lee, "wrong-direction"),
+            await _add_relation(store, lee, "KNOWS", morgan, "wrong-subject"),
+            await _add_relation(store, joanna, "FOLLOWS", ann, "observed", "external_observation"),
+        ]
+        await index.upsert_many([
+            {"entity_id": key, "embedding": near if key in decoys else far, "metadata": {}}
+            for key in [*decoys, forward, reverse, peer]
+        ])
+        await store.update_edge_embedding_status(triple_ids=[*decoys, forward, reverse, peer])
+        for with_vectors in (False, True):
+            handler = L2Handler(
+                store, catalog,
+                embedding_service=SimpleNamespace(embed_text=AsyncMock(return_value=near)) if with_vectors else None,
+                edge_vector_index=index if with_vectors else None,
+            )
+            for names, direction, expected in [
+                (["Ann"], "outgoing", {forward}),
+                (["Ann"], "incoming", {reverse}),
+                (["Ann"], "both", {forward, reverse}),
+                (["Ann", "Morgan"], "incoming", {reverse, peer}),
+                (["Ann", "Morgan"], "both", {forward, reverse, peer}),
+            ]:
+                frame = L2SemanticFrame(
+                    "relationship", "explicit" if len(names) == 1 else "multi", "person",
+                    subject_mentions=names, object_mentions=["Joanna"], relation_direction=direction,
+                )
+                result = await handler.execute(L2Conditions(
+                    content_query="Relationships between " + " and ".join([*names, "Joanna"]),
+                    predicates=["KNOWS"], allowed_evidence_classes={"user_self_report"},
+                    semantic_frame=frame, include_assertions=False, include_tom_snapshot=False,
+                    allow_soft_edges=False, limit=len(expected),
+                ), user_id="u1")
+                edges = result["relationships"]
+                assert {edge["triple_id"] for edge in edges} == expected
+                for edge in edges:
+                    assert ("edge_vector" in edge["_fusion_trace"]["channels"]) is with_vectors
+    finally:
+        await factory.close()
+        await catalog.close()
+
+
+@pytest.mark.asyncio
+async def test_incoming_second_hop_requires_visible_first_hop(role_store):
+    from types import SimpleNamespace
+
+    store = role_store
+    bridge = await _add_relation(store, "person:writer", "KNOWS", "user:u1", "bridge")
+    work = await _add_relation(store, "person:writer", "CREATES", "media:work", "work")
+    await _add_relation(store, "user:u1", "CREATES", "media:decoy", "decoy")
+    for visible, expected in [({"work", "decoy"}, set()), ({"work", "bridge", "decoy"}, {bridge, work})]:
+        handler = L2Handler(store, l1_store=SimpleNamespace(filter_ids_by_user=AsyncMock(return_value=visible)))
+        result = await handler.execute(L2Conditions(
+            content_query="What did people who know me create?",
+            semantic_frame=L2SemanticFrame("relationship", "self", "media", relation_direction="incoming"),
+            predicates=["KNOWS"], hop2_target_type="media", include_assertions=False,
+            include_tom_snapshot=False, allow_soft_edges=False,
+        ), user_id="u1")
+        assert {edge["triple_id"] for edge in result["relationships"]} == expected

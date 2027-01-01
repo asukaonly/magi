@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from .soft_edges import SEMANTIC_EDGE_PREDICATE
 
@@ -22,23 +22,16 @@ class TraversalPlan:
     """Graph traversal parameters supplied by the grounding layer."""
 
     seed_entity_ids: list[str] = field(default_factory=list)
-    subject_scope: str = "none"
     hop1: HopSpec = field(default_factory=HopSpec)
     hop2: Optional[HopSpec] = None
     max_hops: int = 1
     limit: int = 20
 
 
-__all__ = ["HopSpec", "TraversalPlan", "execute_graph_traversal"]
+__all__ = ["HopSpec", "TraversalPlan", "execute_graph_traversal", "target_side"]
 
 MIN_HARD_RESULTS = 3
 MAX_BRIDGES = 5
-
-
-@dataclass(frozen=True)
-class _HopFilters:
-    predicates: Optional[list[str]]
-    object_types: Optional[list[str]]
 
 
 async def execute_graph_traversal(
@@ -49,40 +42,37 @@ async def execute_graph_traversal(
     temporal_clause: Optional[tuple[str, list[Any]]] = None,
     evidence_classes: Optional[list[str]] = None,
     candidate_object_ids: Optional[list[str]] = None,
-    per_candidate_limit: int = 5,
 ) -> list[dict[str, Any]]:
-    """Execute a single typed hop, returning raw edge dicts.
-
-    Modes:
-    - candidate_object_ids given → per-object ``get_relationships`` (constraint
-      preprocessing already narrowed objects, e.g. place LOCATED_IN→cafes).
-    - subject_ids present → ``batch_get_relationships`` (the common recall path).
-    - no subject → ``get_relationships`` unbounded fallback.
-
-    Abstain (RFC #65/#67): no predicate AND no object_type AND no candidate set →
-    a pure subject dump (whole-profile junk); return [] and defer to edge_vector.
-    """
-    filters = _filters_for_hop(traversal.hop1)
+    """Read only edges anchored to the requested subjects and direction."""
+    if not traversal.seed_entity_ids:
+        return []
+    predicates = list(traversal.hop1.predicates) or None
+    types = list(traversal.hop1.object_types) or None
     if candidate_object_ids is not None:
-        return await _fetch_candidate_object_edges(
-            traversal,
-            store,
-            filters=filters,
+        hard_edges = await _fetch_candidate_object_edges(
+            traversal, store,
+            predicates=predicates,
             candidate_object_ids=candidate_object_ids,
+            relation_direction=relation_direction,
+            temporal_clause=temporal_clause,
             evidence_classes=evidence_classes,
-            per_candidate_limit=per_candidate_limit,
         )
+    elif predicates or types:
+        hard_edges = await _batch_fetch_edges(
+            store,
+            entity_ids=traversal.seed_entity_ids,
+            direction=relation_direction,
+            predicates=predicates,
+            # Storage filters physical objects. Incoming targets are physical subjects.
+            object_types=types if relation_direction == "outgoing" else None,
+            limit=traversal.limit,
+            temporal_clause=temporal_clause,
+            evidence_classes=evidence_classes,
+        )
+    else:
+        hard_edges = []
 
-    hard_edges = await _fetch_hop1_hard_edges(
-        traversal,
-        store,
-        filters=filters,
-        relation_direction=relation_direction,
-        temporal_clause=temporal_clause,
-        evidence_classes=evidence_classes,
-    )
-
-    if _should_fetch_hop1_soft_edges(traversal, hard_edges):
+    if candidate_object_ids is None and traversal.hop1.include_soft_edges and len(hard_edges) < MIN_HARD_RESULTS:
         hard_edges.extend(
             await _fetch_hop1_soft_edges(
                 traversal,
@@ -92,97 +82,51 @@ async def execute_graph_traversal(
             )
         )
 
-    if _should_expand_hop2(traversal, hard_edges):
-        hard_edges.extend(await _fetch_hop2_edges(traversal, store, hard_edges))
+    if traversal.max_hops >= 2 and traversal.hop2 and hard_edges:
+        hard_edges.extend(await _fetch_hop2_edges(traversal, store, hard_edges, relation_direction))
 
     return hard_edges
-
-
-def _filters_for_hop(hop: HopSpec) -> _HopFilters:
-    return _HopFilters(
-        predicates=list(hop.predicates) or None,
-        object_types=list(hop.object_types) or None,
-    )
 
 
 async def _fetch_candidate_object_edges(
     traversal: TraversalPlan,
     store: Any,
     *,
-    filters: _HopFilters,
+    predicates: list[str] | None,
     candidate_object_ids: list[str],
-    evidence_classes: Optional[list[str]],
-    per_candidate_limit: int,
-) -> list[dict[str, Any]]:
-    """Fetch object-constrained edges after topology preprocessing."""
-    subject_ids = traversal.seed_entity_ids
-    if not subject_ids:
-        return []
-
-    edges: list[dict[str, Any]] = []
-    # Cap candidates at `limit`, mirroring the original topology executor
-    # (preserved behavior; do not change in P0).
-    for candidate_id in candidate_object_ids[: traversal.limit]:
-        # temporal_clause intentionally omitted here: object set already narrowed
-        # by constraint preprocessing (matches original place-topology path).
-        rels = await store.get_relationships(
-            subject_id=subject_ids[0],  # single-subject context (preserved from original)
-            object_id=candidate_id,
-            predicates=filters.predicates,
-            status_filters=["active"],
-            limit=per_candidate_limit,
-            evidence_classes=evidence_classes,
-        )
-        edges.extend(rels)
-    return edges
-
-
-async def _fetch_hop1_hard_edges(
-    traversal: TraversalPlan,
-    store: Any,
-    *,
-    filters: _HopFilters,
     relation_direction: str,
     temporal_clause: Optional[tuple[str, list[Any]]],
     evidence_classes: Optional[list[str]],
 ) -> list[dict[str, Any]]:
-    # Abstain: neither a predicate nor an object-type constraint → topically
-    # unfiltered subject dump; yield no hard edges (soft fallback may still fire).
-    if filters.predicates is None and filters.object_types is None:
-        return []
+    """Read exact pairs in physical storage order, batching all sources per destination."""
+    pairs = []
+    if relation_direction in {"outgoing", "both"}:
+        pairs.append((traversal.seed_entity_ids, candidate_object_ids))
+    if relation_direction in {"incoming", "both"}:
+        pairs.append((candidate_object_ids, traversal.seed_entity_ids))
 
-    subject_ids = traversal.seed_entity_ids
-    if subject_ids:
-        return await _batch_fetch_edges(
-            store,
-            entity_ids=subject_ids,
-            direction=relation_direction,
-            predicates=filters.predicates,
-            object_types=filters.object_types,
-            limit=traversal.limit,
-            temporal_clause=temporal_clause,
-            evidence_classes=evidence_classes,
-        )
-
-    return await store.get_relationships(
-        predicates=filters.predicates,
-        status_filters=["active"],
-        object_types=filters.object_types,
-        limit=traversal.limit,
-        temporal_clause=temporal_clause,
-        evidence_classes=evidence_classes,
-    )
+    edges: list[dict[str, Any]] = []
+    for sources, destinations in pairs:
+        for destination in destinations:
+            rows = await store.batch_get_relationships(
+                entity_ids=sources, direction="outgoing", target_object_id=destination,
+                predicates=predicates, status_filters=["active"],
+                temporal_clause=temporal_clause, evidence_classes=evidence_classes,
+                limit_per_entity=traversal.limit,
+            )
+            edges.extend(_flatten_batch_result(rows))
+    return edges
 
 
-def _should_fetch_hop1_soft_edges(
-    traversal: TraversalPlan,
-    hard_edges: list[dict[str, Any]],
-) -> bool:
-    return (
-        traversal.hop1.include_soft_edges
-        and bool(traversal.seed_entity_ids)
-        and len(hard_edges) < MIN_HARD_RESULTS
-    )
+def target_side(
+    edge: dict[str, Any], seeds: list[str], direction: str,
+) -> Literal["object", "subject"] | None:
+    """Identify the endpoint opposite a verified query subject."""
+    if direction in {"outgoing", "both"} and edge.get("subject_id") in seeds:
+        return "object"
+    if direction in {"incoming", "both"} and edge.get("object_id") in seeds:
+        return "subject"
+    return None
 
 
 async def _fetch_hop1_soft_edges(
@@ -207,20 +151,17 @@ async def _fetch_hop1_soft_edges(
     )
 
 
-def _should_expand_hop2(
-    traversal: TraversalPlan,
-    hop1_edges: list[dict[str, Any]],
-) -> bool:
-    return traversal.max_hops >= 2 and traversal.hop2 is not None and bool(hop1_edges)
-
-
 async def _fetch_hop2_edges(
     traversal: TraversalPlan,
     store: Any,
     hop1_edges: list[dict[str, Any]],
+    direction: str,
 ) -> list[dict[str, Any]]:
-    """Expand hop1 object nodes toward hop2 answer types."""
-    bridge_ids = _collect_bridge_ids(hop1_edges)
+    """Start the second hop at the endpoint opposite each requested subject."""
+    bridge_ids = list(dict.fromkeys(
+        edge[f"{side}_id"] for edge in hop1_edges
+        if (side := target_side(edge, traversal.seed_entity_ids, direction)) and edge.get(f"{side}_id")
+    ))[:MAX_BRIDGES]
     if not bridge_ids:
         return []
 
@@ -254,12 +195,6 @@ async def _fetch_hop2_edges(
     for edge in results:
         edge["_hop"] = 2
     return results
-
-
-def _collect_bridge_ids(hop1_edges: list[dict[str, Any]]) -> list[str]:
-    return list(
-        dict.fromkeys(edge.get("object_id") for edge in hop1_edges if edge.get("object_id"))
-    )[:MAX_BRIDGES]
 
 
 async def _batch_fetch_edges(

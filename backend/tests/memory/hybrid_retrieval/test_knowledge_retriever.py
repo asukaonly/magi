@@ -105,7 +105,8 @@ class TestRetrieveKnowledge:
             result = await asyncio.wait_for(task, timeout=2)
         assert [edge["triple_id"] for edge in result] == ["graph-1", "vector-1"]
         assert result[0]["_channels"] == ["structured_graph"]
-        assert result[0]["_predicate_match_score"] == 1.0
+        # INTERESTED_IN expands LIKES without establishing the requested preference.
+        assert 0 < result[0]["_predicate_match_score"] < 1
         assert result[1]["_channels"] == ["edge_vector"]
         assert all(edge["_candidate_kind"] == "knowledge_edge" for edge in result)
         store.batch_get_relationships.assert_awaited_once()
