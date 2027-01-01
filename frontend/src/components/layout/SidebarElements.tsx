@@ -54,10 +54,13 @@ export function SidebarButton({ label, icon, active, onClick, count = 0 }: {
   return (
     <button type="button" onClick={onClick} aria-label={label} aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium hover:bg-[hsl(var(--sidebar-hover)/0.56)] focus-visible:ring-2 focus-visible:ring-ring',
-        active && 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-active)/0.74)] dark:font-semibold dark:hover:bg-[hsl(var(--sidebar-active))]',
+        'flex h-8.5 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring',
+        active
+          ? 'bg-[hsl(var(--sidebar-active)/0.68)] font-semibold text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-active)/0.74)] dark:font-semibold dark:hover:bg-[hsl(var(--sidebar-active))]'
+          : 'text-[hsl(var(--sidebar-foreground)/0.82)] hover:bg-[hsl(var(--sidebar-hover)/0.56)] hover:text-[hsl(var(--sidebar-active-foreground))] dark:hover:text-foreground',
       )}>
-      {icon}<span className="flex-1">{label}</span>
+      <span className={cn('shrink-0', active ? 'text-[hsl(var(--sidebar-active-foreground))]' : 'text-[hsl(var(--sidebar-muted))]')}>{icon}</span>
+      <span className="flex-1">{label}</span>
       {count > 0 && <span className="text-xs tabular-nums text-muted-foreground">{Math.min(count, 99)}</span>}
     </button>
   );
@@ -98,8 +101,8 @@ export function RecentSessionRow({
       className={cn(
         'group/session relative flex h-9 items-center rounded-lg transition-colors duration-150 ease-out',
         active
-          ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-subactive)/0.84)] dark:text-foreground'
-          : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))] dark:hover:text-foreground'
+          ? 'bg-[hsl(var(--sidebar-subactive))] text-[hsl(var(--sidebar-active-foreground))] shadow-[0_1px_2px_hsl(var(--shadow-color)/0.06)] ring-1 ring-[hsl(var(--sidebar-border)/0.75)] dark:bg-[hsl(var(--sidebar-subactive)/0.88)] dark:text-foreground dark:shadow-none dark:ring-[hsl(var(--border)/0.6)]'
+          : 'text-[hsl(var(--sidebar-foreground)/0.84)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))] dark:hover:text-foreground'
       )}
     >
       <button

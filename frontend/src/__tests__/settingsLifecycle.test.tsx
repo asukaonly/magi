@@ -28,6 +28,7 @@ beforeEach(() => {
   localStorage.clear();
   useDesktopPreferencesStore.setState({ autoStartSyncFailed: false });
   useThemeStore.getState().setMode('light');
+  useThemeStore.getState().setStyle('warm');
   mocks.controlGet.mockResolvedValue({ revision: 'a'.repeat(64), permission_mode: 'high_only', plan_approval_required: true });
   mocks.toolList.mockResolvedValue({ tools: [] });
   mocks.get.mockResolvedValue({ success: true, data: structuredClone(DEFAULT_SYSTEM_CONFIG) });
@@ -84,6 +85,27 @@ it('keeps a newer theme preview when an earlier save completes', async () => {
   expect(useThemeStore.getState().mode).toBe('system');
   expect(localStorage.getItem('magi-theme-mode')).toBe('dark');
   expect(result.current.dirty).toBe(true);
+});
+
+it('previews, saves, and discards visual theme style independently', async () => {
+  const { result } = renderHook(useSettings);
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  act(() => result.current.handleThemeStylePreviewChange('native'));
+  expect(result.current.draftThemeStyle).toBe('native');
+  expect(useThemeStore.getState().style).toBe('native');
+  expect(document.documentElement.dataset.themeStyle).toBe('native');
+  expect(result.current.dirty).toBe(true);
+
+  await act(() => result.current.handleDiscardChanges());
+  expect(result.current.draftThemeStyle).toBe('warm');
+  expect(useThemeStore.getState().style).toBe('warm');
+  expect(result.current.dirty).toBe(false);
+
+  act(() => result.current.handleThemeStylePreviewChange('native'));
+  await act(() => result.current.handleSaveChanges());
+  expect(localStorage.getItem('magi-theme-style')).toBe('native');
+  expect(result.current.dirty).toBe(false);
 });
 
 it('uses canonical values when the submitted draft has not changed', async () => {

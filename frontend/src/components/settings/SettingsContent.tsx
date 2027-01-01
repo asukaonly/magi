@@ -105,6 +105,8 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     patchDraftControlSettings,
     draftThemeMode,
     handleThemePreviewChange,
+    draftThemeStyle,
+    handleThemeStylePreviewChange,
     handleLanguageDraftChange,
     updateMemoryToggle,
     plugins,
@@ -247,8 +249,10 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
             fakeIpCompatibilityEnabled={typeof fakeIpCompatibilityEnabled === 'boolean' ? fakeIpCompatibilityEnabled : undefined}
             onFakeIpCompatibilityChange={(enabled) => handleToolDraftChange('web-fetch', 'allow_rfc2544_benchmark_range', enabled)}
             draftThemeMode={draftThemeMode}
+            draftThemeStyle={draftThemeStyle}
             patchDraftConfig={patchDraftConfig}
             onThemePreviewChange={handleThemePreviewChange}
+            onThemeStylePreviewChange={handleThemeStylePreviewChange}
             onLanguageDraftChange={handleLanguageDraftChange}
           />
         );

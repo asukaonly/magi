@@ -15,7 +15,7 @@ import { type ControlSettingsDTO, updateControlSettings } from '@/api/modules/co
 import { toolsApi, type ToolConfig } from '@/api/modules/tools';
 import { syncAutoStartPreference, syncCloseToTrayPreference, syncSkipQuitConfirmationPreference, syncStartMinimizedPreference } from '@/runtime/desktop';
 import { syncDesktopNotificationPreferences } from '@/runtime/desktop-notifications';
-import type { ThemeMode, ThemeState } from '@/stores/theme';
+import type { ThemeMode, ThemeStyle, ThemeState } from '@/stores/theme';
 import { useDesktopPreferencesStore } from '@/stores/desktop-preferences';
 import type { ToolDraftMap, SettingsConflictTarget } from '@/types/settings';
 import {
@@ -47,8 +47,13 @@ interface UseSettingsPersistenceParams {
   setSavedThemeMode: Dispatch<SetStateAction<ThemeMode>>;
   draftThemeMode: ThemeMode;
   setDraftThemeMode: Dispatch<SetStateAction<ThemeMode>>;
+  savedThemeStyle: ThemeStyle;
+  setSavedThemeStyle: Dispatch<SetStateAction<ThemeStyle>>;
+  draftThemeStyle: ThemeStyle;
+  setDraftThemeStyle: Dispatch<SetStateAction<ThemeStyle>>;
   tools: ToolConfig[];
   setThemeMode: ThemeState['setMode'];
+  setThemeStyle: ThemeState['setStyle'];
   fetchTimelineStatuses: () => Promise<void>;
   loadPlugins: (options?: { silent?: boolean }) => Promise<void>;
   loadTools: (options?: { silent?: boolean }) => Promise<void>;
@@ -87,8 +92,13 @@ export function useSettingsPersistence({
   setSavedThemeMode,
   draftThemeMode,
   setDraftThemeMode,
+  savedThemeStyle,
+  setSavedThemeStyle,
+  draftThemeStyle,
+  setDraftThemeStyle,
   tools,
   setThemeMode,
+  setThemeStyle,
   fetchTimelineStatuses,
   loadPlugins,
   loadTools,
@@ -112,6 +122,8 @@ export function useSettingsPersistence({
   const savingRef = useRef(false);
   const currentThemeRef = useRef(draftThemeMode);
   currentThemeRef.current = draftThemeMode;
+  const currentThemeStyleRef = useRef(draftThemeStyle);
+  currentThemeStyleRef.current = draftThemeStyle;
   const [embeddingPreflightPrompt, setEmbeddingPreflightPrompt] = useState<EmbeddingPreflightPrompt | null>(null);
   const embeddingPreflightResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
 
@@ -209,6 +221,7 @@ export function useSettingsPersistence({
       const controlDirty = serialize(savedControlSettings) !== serialize(draftControlSettings);
       const toolsDirty = serialize(savedToolDrafts) !== serialize(draftToolDrafts);
       const themeDirty = savedThemeMode !== draftThemeMode;
+      const themeStyleDirty = savedThemeStyle !== draftThemeStyle;
       let autoStartApplied = true;
       let persistedConfig = structuredClone(draftConfig);
 
@@ -317,6 +330,13 @@ export function useSettingsPersistence({
         }
         setSavedThemeMode(draftThemeMode);
       }
+      if (themeStyleDirty) {
+        setThemeStyle(draftThemeStyle, { persist: true });
+        if (currentThemeStyleRef.current !== draftThemeStyle) {
+          setThemeStyle(currentThemeStyleRef.current, { persist: false });
+        }
+        setSavedThemeStyle(draftThemeStyle);
+      }
       if (languageChanged) {
         persistLanguageSelection(persistedConfig.preferences.language);
         await previewLanguageSelection(persistedConfig.preferences.language);
@@ -360,8 +380,12 @@ export function useSettingsPersistence({
     savedThemeMode,
     setSavedThemeMode,
     draftThemeMode,
+    savedThemeStyle,
+    setSavedThemeStyle,
+    draftThemeStyle,
     tools,
     setThemeMode,
+    setThemeStyle,
     fetchTimelineStatuses,
     loadPlugins,
     loadTools,
@@ -376,6 +400,8 @@ export function useSettingsPersistence({
     setDraftToolDrafts(structuredClone(savedToolDrafts));
     setDraftThemeMode(savedThemeMode);
     setThemeMode(savedThemeMode, { persist: true });
+    setDraftThemeStyle(savedThemeStyle);
+    setThemeStyle(savedThemeStyle, { persist: true });
     await previewLanguageSelection(savedConfig.preferences.language);
   }, [
     connectionSettings,
@@ -388,6 +414,9 @@ export function useSettingsPersistence({
     savedThemeMode,
     setDraftThemeMode,
     setThemeMode,
+    savedThemeStyle,
+    setDraftThemeStyle,
+    setThemeStyle,
   ]);
 
   return {

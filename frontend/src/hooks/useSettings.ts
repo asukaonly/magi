@@ -13,7 +13,7 @@ import { type ControlSettingsDTO } from '@/api/modules/control';
 import { type PluginPackageState, type PluginRegistryEntry } from '@/api/modules/plugins';
 import { type ToolConfig } from '@/api/modules/tools';
 import { type SourceStatusItem } from '@/api/modules/sources';
-import { useThemeStore, type ThemeMode } from '@/stores/theme';
+import { useThemeStore, type ThemeMode, type ThemeStyle } from '@/stores/theme';
 import { useDesktopPreferencesStore } from '@/stores/desktop-preferences';
 import type {
   MemoryToggleFieldId,
@@ -65,6 +65,8 @@ export interface UseSettingsReturn {
   // Theme state (saved/draft)
   draftThemeMode: ThemeMode;
   handleThemePreviewChange: (mode: ThemeMode) => void;
+  draftThemeStyle: ThemeStyle;
+  handleThemeStylePreviewChange: (style: ThemeStyle) => void;
 
   // Language
   handleLanguageDraftChange: (value: string) => void;
@@ -126,6 +128,8 @@ export function useSettings(): UseSettingsReturn {
   const autoStartSyncFailed = useDesktopPreferencesStore(state => state.autoStartSyncFailed);
   const themeMode = useThemeStore((state) => state.mode);
   const setThemeMode = useThemeStore((state) => state.setMode);
+  const themeStyle = useThemeStore((state) => state.style);
+  const setThemeStyle = useThemeStore((state) => state.setStyle);
 
   // ========================================
   // State Declarations
@@ -134,6 +138,8 @@ export function useSettings(): UseSettingsReturn {
   // Theme state (saved/draft)
   const [savedThemeMode, setSavedThemeMode] = useState<ThemeMode>(themeMode);
   const [draftThemeMode, setDraftThemeMode] = useState<ThemeMode>(themeMode);
+  const [savedThemeStyle, setSavedThemeStyle] = useState<ThemeStyle>(themeStyle);
+  const [draftThemeStyle, setDraftThemeStyle] = useState<ThemeStyle>(themeStyle);
 
   const {
     loading,
@@ -157,6 +163,9 @@ export function useSettings(): UseSettingsReturn {
     themeMode,
     setSavedThemeMode,
     setDraftThemeMode,
+    themeStyle,
+    setSavedThemeStyle,
+    setDraftThemeStyle,
   });
 
   const {
@@ -225,8 +234,13 @@ export function useSettings(): UseSettingsReturn {
     setSavedThemeMode,
     draftThemeMode,
     setDraftThemeMode,
+    savedThemeStyle,
+    setSavedThemeStyle,
+    draftThemeStyle,
+    setDraftThemeStyle,
     tools,
     setThemeMode,
+    setThemeStyle,
     fetchTimelineStatuses,
     loadPlugins,
     loadTools,
@@ -254,7 +268,7 @@ export function useSettings(): UseSettingsReturn {
   const configDirty = useMemo(() => savedConfig !== draftConfig && savedConfigJson !== serialize(draftConfig), [savedConfig, draftConfig, savedConfigJson]);
   const controlDirty = useMemo(() => savedControlSettings !== draftControlSettings && savedControlJson !== serialize(draftControlSettings), [savedControlSettings, draftControlSettings, savedControlJson]);
   const toolsDirty = useMemo(() => savedToolDrafts !== draftToolDrafts && savedToolsJson !== serialize(draftToolDrafts), [savedToolDrafts, draftToolDrafts, savedToolsJson]);
-  const dirty = configDirty || controlDirty || toolsDirty || savedThemeMode !== draftThemeMode || connectionSettings.dirty;
+  const dirty = configDirty || controlDirty || toolsDirty || savedThemeMode !== draftThemeMode || savedThemeStyle !== draftThemeStyle || connectionSettings.dirty;
 
   // ========================================
   // Event Handlers
@@ -264,6 +278,11 @@ export function useSettings(): UseSettingsReturn {
     setDraftThemeMode(mode);
     setThemeMode(mode, { persist: false });
   }, [setThemeMode]);
+
+  const handleThemeStylePreviewChange = useCallback((style: ThemeStyle) => {
+    setDraftThemeStyle(style);
+    setThemeStyle(style, { persist: false });
+  }, [setThemeStyle]);
 
   // ========================================
   // Ref Handle
@@ -325,6 +344,8 @@ export function useSettings(): UseSettingsReturn {
     // Theme state
     draftThemeMode,
     handleThemePreviewChange,
+    draftThemeStyle,
+    handleThemeStylePreviewChange,
 
     // Language
     handleLanguageDraftChange,

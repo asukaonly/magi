@@ -2,20 +2,29 @@ import { create } from 'zustand';
 import { syncWindowCaptionColor } from '@/runtime/desktop';
 
 export const THEME_MODE_OPTIONS = ['system', 'light', 'dark'] as const;
+export const THEME_STYLE_OPTIONS = ['warm', 'native'] as const;
 
 export type ThemeMode = typeof THEME_MODE_OPTIONS[number];
+export type ThemeStyle = typeof THEME_STYLE_OPTIONS[number];
 export type ResolvedTheme = 'dark' | 'light';
 
 export interface ThemeState {
   mode: ThemeMode;
+  style: ThemeStyle;
   resolvedTheme: ResolvedTheme;
   setMode: (mode: ThemeMode, options?: { persist?: boolean }) => void;
+  setStyle: (style: ThemeStyle, options?: { persist?: boolean }) => void;
 }
 
 const STORAGE_KEY = 'magi-theme-mode';
+const STYLE_STORAGE_KEY = 'magi-theme-style';
 
 const isThemeMode = (value: string | null): value is ThemeMode => (
   THEME_MODE_OPTIONS.some((mode) => mode === value)
+);
+
+const isThemeStyle = (value: string | null): value is ThemeStyle => (
+  THEME_STYLE_OPTIONS.some((style) => style === value)
 );
 
 const safeGetItem = (key: string): string | null => {
@@ -69,42 +78,55 @@ const syncDesktopCaptionColor = (): void => {
   }
 };
 
-const applyTheme = (resolvedTheme: ResolvedTheme): void => {
+const applyTheme = (resolvedTheme: ResolvedTheme, style?: ThemeStyle): void => {
   if (typeof document === 'undefined') {
     return;
   }
   const root = document.documentElement;
   root.classList.remove('light', 'dark');
   root.classList.add(resolvedTheme);
+  if (style) {
+    root.dataset.themeStyle = style;
+  }
 
   syncDesktopCaptionColor();
 };
 
-export const initializeTheme = (): { mode: ThemeMode; resolvedTheme: ResolvedTheme } => {
+export const initializeTheme = (): { mode: ThemeMode; style: ThemeStyle; resolvedTheme: ResolvedTheme } => {
   const storedMode = safeGetItem(STORAGE_KEY);
   const mode: ThemeMode = isThemeMode(storedMode) ? storedMode : 'light';
+  const storedStyle = safeGetItem(STYLE_STORAGE_KEY);
+  const style: ThemeStyle = isThemeStyle(storedStyle) ? storedStyle : 'warm';
   const resolvedTheme = resolveTheme(mode);
 
   if (typeof window !== 'undefined') {
-    applyTheme(resolvedTheme);
+    applyTheme(resolvedTheme, style);
   }
 
-  return { mode, resolvedTheme };
+  return { mode, style, resolvedTheme };
 };
 
-export const useThemeStore = create<ThemeState>((set) => {
+export const useThemeStore = create<ThemeState>((set, get) => {
   const initialTheme = initializeTheme();
 
   return {
     mode: initialTheme.mode,
+    style: initialTheme.style,
     resolvedTheme: initialTheme.resolvedTheme,
     setMode: (mode, options) => {
       const resolved = resolveTheme(mode);
       if (options?.persist !== false) {
         safeSetItem(STORAGE_KEY, mode);
       }
-      applyTheme(resolved);
+      applyTheme(resolved, get().style);
       set({ mode, resolvedTheme: resolved });
+    },
+    setStyle: (style, options) => {
+      if (options?.persist !== false) {
+        safeSetItem(STYLE_STORAGE_KEY, style);
+      }
+      applyTheme(get().resolvedTheme, style);
+      set({ style });
     },
   };
 });

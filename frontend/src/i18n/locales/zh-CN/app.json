@@ -2560,6 +2560,7 @@
     "fields": {
       "language": "界面语言",
       "theme": "界面主题",
+      "themeStyle": "界面风格",
       "windowSettings": "窗口设置",
       "networkProxy": "网络代理",
       "proxyType": "代理类型",
@@ -2611,6 +2612,17 @@
       "system": "跟随系统"
     },
     "themeDesc": "选择主题可预览效果，保存后生效",
+    "themeStyle": {
+      "warm": {
+        "label": "暖纸编辑",
+        "description": "柔和暖白纸面搭配纯白输入卡片、深墨文字与陶土色点缀"
+      },
+      "native": {
+        "label": "清爽原生",
+        "description": "干净纯白画布搭配浅冷灰侧栏、高对比石墨字与清透蓝点缀"
+      }
+    },
+    "themeStyleDesc": "选择整体材质与配色风格，浅色与深色模式均适用",
     "developerSectionLabel": "开发者",
     "developerMode": {
       "title": "开发者模式",

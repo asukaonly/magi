@@ -9,7 +9,7 @@ import { configApi, DEFAULT_SYSTEM_CONFIG, type LanguageCode, type SystemConfig 
 import { requireConfiguration } from '@/api/config-contract';
 import { getErrorMessage } from '@/utils/error-handler';
 import { type ControlSettingsDTO, getControlSettings } from '@/api/modules/control';
-import type { ThemeMode } from '@/stores/theme';
+import type { ThemeMode, ThemeStyle } from '@/stores/theme';
 import type { MemoryToggleFieldId } from '@/types/settings';
 import {
   applyMemoryToggle,
@@ -20,6 +20,9 @@ interface UseSettingsConfigOptions {
   themeMode: ThemeMode;
   setSavedThemeMode: Dispatch<SetStateAction<ThemeMode>>;
   setDraftThemeMode: Dispatch<SetStateAction<ThemeMode>>;
+  themeStyle?: ThemeStyle;
+  setSavedThemeStyle?: Dispatch<SetStateAction<ThemeStyle>>;
+  setDraftThemeStyle?: Dispatch<SetStateAction<ThemeStyle>>;
 }
 
 interface UseSettingsConfigReturn {
@@ -46,6 +49,9 @@ export function useSettingsConfig({
   themeMode,
   setSavedThemeMode,
   setDraftThemeMode,
+  themeStyle,
+  setSavedThemeStyle,
+  setDraftThemeStyle,
 }: UseSettingsConfigOptions): UseSettingsConfigReturn {
   const { t } = useTranslation('app');
   const [initialConfig] = useState(getCachedSystemConfig);
@@ -130,7 +136,14 @@ export function useSettingsConfig({
       setConfigError(null);
       setSavedConfig(nextConfig);
       setDraftConfig(structuredClone(nextConfig));
-      if (!silent) { setSavedThemeMode(themeMode); setDraftThemeMode(themeMode); }
+      if (!silent) {
+        setSavedThemeMode(themeMode);
+        setDraftThemeMode(themeMode);
+        if (themeStyle) {
+          setSavedThemeStyle?.(themeStyle);
+          setDraftThemeStyle?.(themeStyle);
+        }
+      }
     } catch (error: unknown) {
       if (requestId !== configRequestId.current) return;
       const message = getErrorMessage(error) || t('settings.errorUnknown');
@@ -138,7 +151,7 @@ export function useSettingsConfig({
     } finally {
       if (requestId === configRequestId.current) setLoading(false);
     }
-  }, [setDraftThemeMode, setSavedThemeMode, t, themeMode, setSavedConfig]);
+  }, [setDraftThemeMode, setDraftThemeStyle, setSavedThemeMode, setSavedThemeStyle, t, themeMode, themeStyle, setSavedConfig]);
 
   const loadControlSettings = useCallback(async ({ silent = false, discardDraft = false }: { silent?: boolean; discardDraft?: boolean } = {}) => {
     const requestId = ++controlRequestId.current;

@@ -2560,6 +2560,7 @@
     "fields": {
       "language": "Interface Language",
       "theme": "Interface Theme",
+      "themeStyle": "Visual Style",
       "windowSettings": "Window",
       "networkProxy": "Network Proxy",
       "proxyType": "Proxy Type",
@@ -2611,6 +2612,17 @@
       "system": "System"
     },
     "themeDesc": "Preview a theme, then save your choice",
+    "themeStyle": {
+      "warm": {
+        "label": "Warm Paper",
+        "description": "Soft warm paper surface with crisp white cards and terracotta accents"
+      },
+      "native": {
+        "label": "Crisp Native",
+        "description": "Clean pure-white canvas with cool stone chrome and cobalt accents"
+      }
+    },
+    "themeStyleDesc": "Choose an overall surface and accent style; works with both light and dark modes",
     "developerSectionLabel": "Developer",
     "developerMode": {
       "title": "Developer Mode",

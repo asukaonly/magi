@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BackgroundDeliveryPanel } from '@/components/connections/BackgroundDeliveryPanel';
 import { CenterNotificationPolicy } from '@/components/connections/CenterNotificationPolicy';
@@ -13,7 +14,33 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { requestDesktopNotificationPermission } from '@/runtime/desktop-notifications';
-import { THEME_MODE_OPTIONS, type ThemeMode } from '@/stores/theme';
+import { THEME_MODE_OPTIONS, THEME_STYLE_OPTIONS, type ThemeMode, type ThemeStyle } from '@/stores/theme';
+
+const STYLE_SWATCHES: Record<ThemeStyle, {
+  sidebar: string;
+  canvas: string;
+  composer: string;
+  border: string;
+  accent: string;
+  ink: string;
+}> = {
+  warm: {
+    sidebar: '#f3efe9',
+    canvas: '#fcfaf7',
+    composer: '#ffffff',
+    border: '#e2dcd3',
+    accent: '#c25520',
+    ink: '#221d1a',
+  },
+  native: {
+    sidebar: '#f3f5f8',
+    canvas: '#ffffff',
+    composer: '#ffffff',
+    border: '#dfe3ea',
+    accent: '#1d6ce0',
+    ink: '#171b21',
+  },
+};
 
 interface SettingsPreferencesSectionProps {
   section: SettingsPreferencesSectionId;
@@ -21,8 +48,10 @@ interface SettingsPreferencesSectionProps {
   fakeIpCompatibilityEnabled: boolean | undefined;
   onFakeIpCompatibilityChange: (enabled: boolean) => void;
   draftThemeMode: ThemeMode;
+  draftThemeStyle?: ThemeStyle;
   patchDraftConfig: (updater: (draft: SystemConfig) => void) => void;
   onThemePreviewChange: (mode: ThemeMode) => void;
+  onThemeStylePreviewChange?: (style: ThemeStyle) => void;
   onLanguageDraftChange: (value: string) => void;
 }
 
@@ -67,8 +96,10 @@ export function SettingsPreferencesSection({
   fakeIpCompatibilityEnabled,
   onFakeIpCompatibilityChange,
   draftThemeMode,
+  draftThemeStyle = 'warm',
   patchDraftConfig,
   onThemePreviewChange,
+  onThemeStylePreviewChange,
   onLanguageDraftChange,
 }: SettingsPreferencesSectionProps) {
   const { t } = useTranslation('app');
@@ -121,6 +152,89 @@ export function SettingsPreferencesSection({
               onChange={(value) => onThemePreviewChange(value as ThemeMode)}
             />
           </SettingsGroup>
+
+          {onThemeStylePreviewChange ? (
+            <SettingsGroup
+              title={t('settings.fields.themeStyle')}
+              description={t('settings.themeStyleDesc')}
+            >
+              <div
+                role="radiogroup"
+                aria-label={t('settings.fields.themeStyle')}
+                className="grid max-w-2xl gap-3 sm:grid-cols-2"
+              >
+                {THEME_STYLE_OPTIONS.map((style) => {
+                  const selected = draftThemeStyle === style;
+                  const swatch = STYLE_SWATCHES[style];
+                  return (
+                    <button
+                      key={style}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      data-testid={`theme-style-option-${style}`}
+                      onClick={() => onThemeStylePreviewChange(style)}
+                      className={cn(
+                        'group flex flex-col gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                        selected
+                          ? 'border-primary bg-[hsl(var(--settings-card))] shadow-[0_1px_4px_hsl(var(--shadow-color)/0.06)]'
+                          : 'border-[hsl(var(--settings-subnav-border)/0.75)] bg-[hsl(var(--settings-card)/0.72)] hover:border-[hsl(var(--settings-subnav-border))] hover:bg-[hsl(var(--settings-card))]',
+                      )}
+                    >
+                      <div
+                        aria-hidden="true"
+                        className="flex h-20 w-full overflow-hidden rounded-lg border"
+                        style={{ borderColor: swatch.border, backgroundColor: swatch.sidebar }}
+                      >
+                        <div className="flex w-14 flex-col gap-1.5 p-2">
+                          <span className="h-1.5 w-7 rounded-full opacity-25" style={{ backgroundColor: swatch.ink }} />
+                          <span className="h-3.5 w-full rounded-sm shadow-xs" style={{ backgroundColor: swatch.composer }} />
+                          <span className="h-1.5 w-8 rounded-full opacity-20" style={{ backgroundColor: swatch.ink }} />
+                        </div>
+                        <div
+                          className="my-1 mr-1 flex flex-1 flex-col justify-between rounded-md border p-2"
+                          style={{ backgroundColor: swatch.canvas, borderColor: swatch.border }}
+                        >
+                          <div className="space-y-1">
+                            <span className="block h-1.5 w-3/4 rounded-full opacity-75" style={{ backgroundColor: swatch.ink }} />
+                            <span className="block h-1.5 w-1/2 rounded-full opacity-35" style={{ backgroundColor: swatch.ink }} />
+                          </div>
+                          <div
+                            className="flex items-center justify-between rounded-sm border px-1.5 py-1"
+                            style={{ backgroundColor: swatch.composer, borderColor: swatch.border }}
+                          >
+                            <span className="h-1 w-10 rounded-full opacity-25" style={{ backgroundColor: swatch.ink }} />
+                            <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: swatch.accent }} />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-foreground">
+                            {t(`settings.themeStyle.${style}.label`)}
+                          </div>
+                          <div className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                            {t(`settings.themeStyle.${style}.description`)}
+                          </div>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                            selected
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border text-transparent',
+                          )}
+                        >
+                          <Check className="h-3 w-3" />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </SettingsGroup>
+          ) : null}
 
           <SettingsGroup
             title={t('settings.developerMode.title')}

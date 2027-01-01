@@ -4,20 +4,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
   localStorage.removeItem('magi-theme-mode');
+  localStorage.removeItem('magi-theme-style');
   document.documentElement.className = '';
+  delete document.documentElement.dataset.themeStyle;
 });
 
 it.each([null, 'apricot', 'mist', 'matcha', 'persimmon'])(
   'defaults to light when the stored mode is %s',
   async (storedMode) => {
     if (storedMode !== null) localStorage.setItem('magi-theme-mode', storedMode);
-    const { useThemeStore, THEME_MODE_OPTIONS } = await import('@/stores/theme');
+    const { useThemeStore, THEME_MODE_OPTIONS, THEME_STYLE_OPTIONS } = await import('@/stores/theme');
 
     expect(THEME_MODE_OPTIONS).toEqual(['system', 'light', 'dark']);
-    expect(useThemeStore.getState()).toMatchObject({ mode: 'light', resolvedTheme: 'light' });
+    expect(THEME_STYLE_OPTIONS).toEqual(['warm', 'native']);
+    expect(useThemeStore.getState()).toMatchObject({ mode: 'light', style: 'warm', resolvedTheme: 'light' });
     expect(document.documentElement.className).toBe('light');
+    expect(document.documentElement.dataset.themeStyle).toBe('warm');
   },
 );
+
+it('switches and persists visual theme style independently of light/dark class', async () => {
+  localStorage.setItem('magi-theme-style', 'native');
+  const { useThemeStore } = await import('@/stores/theme');
+
+  expect(useThemeStore.getState()).toMatchObject({ mode: 'light', style: 'native', resolvedTheme: 'light' });
+  expect(document.documentElement.className).toBe('light');
+  expect(document.documentElement.dataset.themeStyle).toBe('native');
+
+  useThemeStore.getState().setStyle('warm', { persist: false });
+  expect(document.documentElement.dataset.themeStyle).toBe('warm');
+  expect(localStorage.getItem('magi-theme-style')).toBe('native');
+
+  useThemeStore.getState().setStyle('warm');
+  expect(localStorage.getItem('magi-theme-style')).toBe('warm');
+  expect(document.documentElement.className).toBe('light');
+});
 
 it('follows device appearance changes only while system mode is selected', async () => {
   const mediaQuery = Object.assign(new EventTarget(), { matches: true });
