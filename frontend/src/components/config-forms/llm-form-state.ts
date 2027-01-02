@@ -595,49 +595,28 @@ export const applySelectionDefaults = (
     return;
   }
 
-  if (provider.provider_type === 'custom') {
-    const models = resolvedModels.chat_models.filter((model) => !model.hidden);
-    const preferredModelId = selection.model || resolveProviderDefaultModel(registry, providerId, provider, scenario || 'core');
-    const matchedModel = models.find((model) => model.id === preferredModelId);
-    const fallbackModel = matchedModel || models[0];
-    if (fallbackModel) {
-      selection.model = fallbackModel.id;
-      selection.embedding_dimension = null;
-      if (!selection.capability_override_enabled) {
-        selection.capabilities = cloneCapabilities(fallbackModel.capabilities);
-        selection.limits = cloneLimits(fallbackModel.limits);
-        selection.provider_options = { ...(fallbackModel.provider_options_example || {}) };
-      }
-    } else {
-      selection.model = preferredModelId;
-      if (!selection.capability_override_enabled) {
-        selection.capabilities = cloneCapabilities(registry.custom_provider?.capabilities);
-        selection.limits = cloneLimits(registry.custom_provider?.limits);
-        selection.provider_options = { ...(registry.custom_provider?.provider_options_example || {}) };
-      }
-    }
-    return;
-  }
-
+  const custom = provider.provider_type === 'custom';
   const models = resolvedModels.chat_models.filter((model) => !model.hidden);
-  // Older IDs and account-specific deployments may be absent from the current presets.
-  if (selection.model && !models.some((model) => model.id === selection.model)) return;
   const preferredModelId = selection.model || resolveProviderDefaultModel(registry, providerId, provider, scenario || 'core');
   const matchedModel = models.find((model) => model.id === preferredModelId);
+  // Older IDs and account-specific deployments may be absent from the current presets.
+  if (!custom && selection.model && !matchedModel) return;
   const fallbackModel = matchedModel || models[0];
   if (fallbackModel) {
     selection.model = fallbackModel.id;
     selection.embedding_dimension = null;
     if (!selection.capability_override_enabled) {
-      selection.capabilities = cloneCapabilities({
-        vision: fallbackModel.capabilities.vision,
-        image_output: fallbackModel.capabilities.image_output,
-        tool_calling: fallbackModel.capabilities.tool_calling,
-        reasoning: fallbackModel.capabilities.reasoning,
-        embedding: false,
-      });
+      selection.capabilities = cloneCapabilities(fallbackModel.capabilities);
+      if (!custom) selection.capabilities.embedding = false;
       selection.limits = cloneLimits(fallbackModel.limits);
       selection.provider_options = { ...(fallbackModel.provider_options_example || {}) };
+    }
+  } else if (custom) {
+    selection.model = preferredModelId;
+    if (!selection.capability_override_enabled) {
+      selection.capabilities = cloneCapabilities(registry.custom_provider?.capabilities);
+      selection.limits = cloneLimits(registry.custom_provider?.limits);
+      selection.provider_options = { ...(registry.custom_provider?.provider_options_example || {}) };
     }
   }
 };
