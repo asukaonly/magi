@@ -6,7 +6,7 @@ import inspect
 from typing import Any
 
 import httpx
-from openai import AsyncOpenAI
+from openai import APITimeoutError, AsyncOpenAI, DefaultAsyncHttpxClient
 from magi.runtime_trace.media_usage import openai_media_usage
 
 from ..base import ImageGenerationAdapter
@@ -52,9 +52,10 @@ class OpenAIImagesAdapter(ImageGenerationAdapter):
         self._timeout = timeout
         self.capability = capability or self._default_capability_for_model(model)
 
-        self._http_client = httpx.AsyncClient(
+        self._http_client = DefaultAsyncHttpxClient(
             proxy=proxy_url,
             trust_env=False,
+            follow_redirects=False,
         )
         self._client = AsyncOpenAI(
             api_key=api_key, base_url=base_url.strip(), timeout=timeout, http_client=self._http_client,
@@ -131,7 +132,7 @@ class OpenAIImagesAdapter(ImageGenerationAdapter):
         )
 
     def _translate_error(self, exc: Exception) -> ImageGenProviderError:
-        if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        if isinstance(exc, (TimeoutError, APITimeoutError, httpx.TimeoutException)):
             return ImageGenTimeoutError(
                 "Image generation request timed out.",
                 provider_id=self.provider_id,

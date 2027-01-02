@@ -244,6 +244,7 @@ async def test_image_routing_requires_a_registry_or_explicit_service_endpoint(mo
     try:
         assert str(adapter._client.base_url).rstrip("/") == meta.default_base_url
         assert adapter.billing_context["endpoint_host"] == "catalog.invalid"
+        assert not adapter._http_client.follow_redirects
     finally:
         await adapter.aclose()
 
