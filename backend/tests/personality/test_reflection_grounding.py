@@ -54,6 +54,7 @@ def test_only_local_references_are_bound_and_each_entry_keeps_its_own_sources(ev
     payload = review_payload(grounded, window)
     assert "凳子" not in payload and "original" not in payload
     thoughts = json.loads(payload)["thoughts"]
+    assert all("attribution_context" not in thought for thought in thoughts)
     assert thoughts[0]["citations"] == [
         {"event_id": "a2", "author": "assistant", "session": 1, "turn": 1, "order": 2,
          "quote": "他肯定回你一句", "context": events["reply"]["content"], "source": "chat"}
@@ -62,6 +63,60 @@ def test_only_local_references_are_bound_and_each_entry_keeps_its_own_sources(ev
         {"event_id": "u3", "author": "user", "session": 1, "turn": 2, "order": 3,
          "quote": "我俩就坐那儿晒太阳呗", "context": events["other"]["content"], "source": "chat"}
     ]
+
+
+def test_isolated_user_quote_can_be_a_script_or_retracted_in_the_same_session():
+    messages = [
+        ("s", "unrelated", "user", "One turn too early"),
+        ("s", "setup", "user", "我在改广播剧。"),
+        ("s", "setup", "assistant", "哪句台词？"),
+        ("other", "setup", "user", "Another session"),
+        ("s", "line", "user", "我叫林宇。"),
+        ("s", "line", "assistant", "你好，林宇。"),
+        ("s", "correction", "user", "这是台词。"),
+        ("s", "correction", "assistant", "明白了。"),
+        ("s", "next", "user", "One turn too late"),
+    ]
+    events = {
+        str(i): dict(event_id=str(i), session_id=session, turn_id=turn, author_type=author,
+                     source="chat", content=text, timestamp=i)
+        for i, (session, turn, author, text) in enumerate(messages)
+    }
+    window = dialogue_window(list(events.values()))
+    drafts = ground_proposals([_draft("用户叫林宇。", ("u5", "我叫林宇。"))], window, events)
+    record, = json.loads(review_payload(drafts, window))["thoughts"]
+    assert [c["event_id"] for c in record["citations"]] == ["u5"]
+    assert record["attribution_context"] == [
+        {"author": "user", "session": 1, "turn": 2, "order": 2, "content": "我在改广播剧。"},
+        {"author": "assistant", "session": 1, "turn": 2, "order": 3, "content": "哪句台词？"},
+        {"author": "user", "session": 1, "turn": 5, "order": 7, "content": "这是台词。"},
+    ]
+
+
+def test_uncited_transcript_feedback_and_its_target_cannot_expand_review():
+    events = {
+        key: dict(event_id=key, user_id="u", session_id="s", turn_id=turn, author_type=role,
+                  source="chat", content=text, timestamp=i)
+        for i, (key, turn, role, text) in enumerate([
+            ("paste", "0", "user", "> Pasted speech"),
+            ("first", "1", "user", "First"),
+            ("question", "2", "user", "A question"),
+            ("answer", "2", "assistant", "Unselected.\nSelected."),
+            ("feedback", "3", "user", "Only this reply"),
+            ("last", "4", "user", "Last"),
+        ])
+    }
+    events["answer"]["_journal_reply_parts"] = {"part": "Selected."}
+    events["feedback"]["metadata_json"] = {
+        "reply_feedback_scope": "relationship", "feedback_target_turn_id": "2",
+        "feedback_target_message_id": "part",
+    }
+    window = dialogue_window(list(events.values()))
+    assert "reply_feedback" in window["feedback"]
+    drafts = [_draft("One", ("u2", "First")), _draft("Two", ("u6", "Last"))]
+    records = json.loads(review_payload(ground_proposals(drafts, window, events), window))["thoughts"]
+    assert len(records) == 2
+    assert all("attribution_context" not in t for t in records)
 
 
 @pytest.mark.parametrize(("text", "quote"), [

@@ -852,14 +852,19 @@ async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_origin
     assert [event["content"] for event in window] == texts
     assert [event["turn"] for event in window] == [1, 1, 2, 2, 3, 3]
     review = h.verify.await_args.args[0]
-    assert "小周" not in review and "真好" not in review
-    citations = json.loads(review)["thoughts"][0]["citations"]
+    assert "真好" not in review and "hidden-session" not in review
+    thought, = json.loads(review)["thoughts"]
+    assert [m["content"] for m in thought["attribution_context"]] == texts[2:4]
+    citations = thought["citations"]
     assert [(c["order"], c["turn"], c["author"]) for c in citations] == [
         (5, 3, "user"), (2, 1, "assistant"), (1, 1, "user"),
     ]
     row, = await h.store.rows("u1", "p1")
     assert set(json.loads(row["evidence_json"])["events"]) == {f"e{i}" for i in range(6)}
-    h.events.remove(messages[4])
+    detail = await h.service.detail("u1", "p1", row["id"])
+    assert [e.event_id for e in detail.evidence] == ["e0", "e1", "e4"]
+    # Even uncited framing can disqualify an interpretation, so it remains a withdrawal dependency.
+    h.events.remove(messages[2])
     assert not (await h.service.page("u1", "p1")).items
 
 

@@ -141,8 +141,39 @@ def ground_proposals(
     return result
 
 
+def _attribution_context(citations: list[dict], window: Mapping[str, dict], cited_turns: set[int]) -> list[dict]:
+    """Frame isolated user testimony without extending a dialogue already in the request."""
+    if any("reply_feedback" in citation for citation in citations):
+        return []
+    messages = window.values()
+    targets = {m["reply_feedback"]["target_event_id"] for m in messages if "reply_feedback" in m}
+    restricted = {m["turn"] for m in messages if "reply_feedback" in m or m["event_id"] in targets}
+    include: set[tuple[int, str]] = set()
+    for citation in citations:
+        if citation["author"] != "user":
+            continue
+        turns = [m["turn"] for m in messages if m["session"] == citation["session"] and m["author"] == "user"]
+        index = turns.index(citation["turn"])
+        previous = turns[index - 1] if index else None
+        following = turns[index + 1] if index + 1 < len(turns) else None
+        if previous in cited_turns or following in cited_turns:
+            continue
+        # A setup or question can change the speaker. The next user can retract the statement.
+        if previous is not None:
+            include.update(((previous, "user"), (previous, "assistant")))
+        if following is not None:
+            include.add((following, "user"))
+    return [
+        {key: m[key] for key in ("author", "order", "session", "turn", "content")}
+        for m in messages
+        if m["turn"] not in restricted and (m["turn"], m["author"]) in include
+        and all(span.kind is HistoryDocumentSpanKind.AUTHOR_PROSE for span in classify_history_document_spans(m["content"]))
+    ]
+
+
 def review_payload(thoughts: list[GroundedThought], window: Mapping[str, dict]) -> str:
-    """Only the cited prose or selected bubble may disambiguate an excerpt."""
+    """Keep uncited framing separate from the excerpts that can establish a fact."""
+    cited_turns = {window[ref.event_id]["turn"] for thought in thoughts for ref in thought.draft.citations}
     records = []
     for thought in thoughts:
         citations = []
@@ -159,5 +190,8 @@ def review_payload(thoughts: list[GroundedThought], window: Mapping[str, dict]) 
             if context != ref.quote:
                 citation["context"] = context
             citations.append(citation)
-        records.append({**thought.draft.model_dump(exclude={"citations"}), "citations": citations})
+        record = {**thought.draft.model_dump(exclude={"citations"}), "citations": citations}
+        if framing := _attribution_context(citations, window, cited_turns):
+            record["attribution_context"] = framing
+        records.append(record)
     return json.dumps({"thoughts": records}, ensure_ascii=False)

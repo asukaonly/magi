@@ -887,7 +887,14 @@ request allowance shared by reasoning and verdicts. Each candidate carries
 only its own attributed citations, order and local turn and session numbers.
 For a partial quotation, the reviewer also gets its containing authored span
 or authorized reply to resolve who spoke and what the quotation means.
-Other turns and previous thoughts cannot supply missing facts.
+If neither adjacent turn in the same authorized session window is cited
+in the request, a user statement can be a line of dialogue, an answer to
+a question, or later retracted. The host supplies the previous exchange
+and the next user message as separate `attribution_context`, in order.
+It excludes non-prose messages, explicit feedback and its target turns.
+Feedback reviews never expand this way. This context can disqualify an
+interpretation. It cannot supply missing facts or become a citation.
+It is already covered by the generation's withdrawal dependencies.
 
 The reviewer returns two strict booleans per candidate. `covered` requires
 the quotes alone to support each factual premise in the topic, content
