@@ -1580,7 +1580,7 @@ describe('config forms', () => {
     expect(configApi.discoverLLMProviderModels).toHaveBeenLastCalledWith(expect.objectContaining({
       service: 'embedding', provider_id: '__draft_preview__openai',
       provider: expect.objectContaining({ provider_type: 'openai' }),
-    }));
+    }), expect.any(AbortSignal));
     const confirm = await dialog.findByRole('button', { name: 'llm.providerConfiguration.addDiscovered' });
     expect(confirm).toBeDisabled();
     await user.click(dialog.getByRole('button', { name: 'fetched-model-2' }));
@@ -1601,7 +1601,10 @@ describe('config forms', () => {
     const dialog = within(screen.getByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'llm.providerConfiguration.providerKinds.custom' }));
     await user.click(dialog.getByRole('button', { name: 'llm.actions.fetchModels' }));
+    const signal = vi.mocked(configApi.discoverLLMProviderModels).mock.lastCall?.[1];
+    expect(signal?.aborted).toBe(false);
     await user.click(dialog.getByRole('button', { name: 'Z.ai' }));
+    expect(signal?.aborted).toBe(true);
     await user.click(dialog.getByRole('button', { name: /llm.providerConfiguration.serviceLabels.chat/ }));
     await act(async () => {
       finish({ models: ['previous-draft-only'], default_model: 'previous-draft-only' });

@@ -791,8 +791,8 @@ export const configApi = {
     unwrapGatewayPayload(await api.post<LLMProviderCatalog>('/llm/providers/catalog', payload)),
   getLLMCustomProviderTemplate: async (): Promise<LLMCustomProviderTemplateData> =>
     unwrapGatewayPayload(await api.get<LLMCustomProviderTemplateData>('/llm/providers/custom-template')),
-  discoverLLMProviderModels: async (payload: DiscoverLLMProviderModelsRequest): Promise<DiscoverLLMProviderModelsResponse> =>
-    discoveredModels.parse(unwrapGatewayPayload(await api.post<unknown>('/llm/providers/discover-models', payload))),
+  discoverLLMProviderModels: async (payload: DiscoverLLMProviderModelsRequest, signal: AbortSignal): Promise<DiscoverLLMProviderModelsResponse> =>
+    discoveredModels.parse(unwrapGatewayPayload(await api.post<unknown>('/llm/providers/discover-models', payload, { signal }))),
   testLLMProviderConnection: async (payload: TestLLMProviderConnectionRequest): Promise<TestLLMProviderConnectionResponse> =>
     unwrapGatewayPayload(await api.post<TestLLMProviderConnectionResponse>('/llm/providers/test', payload)),
   getOnboardingStatus: () => api.get<unknown>('/config/onboarding-status').then(parseOnboardingStatusResponse),

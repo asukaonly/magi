@@ -15,29 +15,32 @@ interface DiscoveryProps {
 
 export function ProviderModelDiscovery({ providerId, provider, service, onAdd }: DiscoveryProps) {
   const { t } = useTranslation('onboarding');
-  const revision = useRef(0);
+  const draftSignal = useRef<AbortSignal | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle');
   const [models, setModels] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
 
   useEffect(() => {
+    const controller = new AbortController();
+    draftSignal.current = controller.signal;
     setStatus('idle');
-    return () => { revision.current++; };
+    return () => controller.abort();
   }, [providerId, provider, service]);
 
   const discover = async () => {
-    const request = ++revision.current;
+    const signal = draftSignal.current;
+    if (!signal || signal.aborted || status === 'loading') return;
     setStatus('loading');
     try {
-      const response = await configApi.discoverLLMProviderModels({ provider_id: providerId, provider, service });
-      if (revision.current !== request) return;
+      const response = await configApi.discoverLLMProviderModels({ provider_id: providerId, provider, service }, signal);
+      if (signal.aborted) return;
       setFilter('');
       setModels(Array.from(new Set(response.models)));
       setSelected([]);
       setStatus('ready');
     } catch {
-      if (revision.current === request) setStatus('error');
+      if (!signal.aborted) setStatus('error');
     }
   };
 
