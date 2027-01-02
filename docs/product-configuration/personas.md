@@ -296,8 +296,11 @@ unchanged. Settings has no standalone `/settings` route.
 
 The persona page shows **Recent thoughts** with perspective, reflection and open
 question labels. Users can inspect evidence, stop using an interpretation, or carry
-it into a chat draft after selecting that persona. An empty list is normal; a failed
-background run is distinguished from no material. No unread badges are generated
+it into a chat draft after selecting that persona. Only thoughts reviewed for
+both evidence coverage and attribution are available. Earlier thoughts without
+these checks stay hidden. Original conversations and dismissed topics are
+preserved. A successful run can produce no eligible thoughts. A failed run
+is distinguished from no material. No unread badges are generated
 for internal thoughts. Application-only sharing observes its own daily limit and
 never changes explicitly requested reminder behavior.
 While chat stays visible and idle, an empty sharing check is retried every 30

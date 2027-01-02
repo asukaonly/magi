@@ -6,10 +6,13 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
-from magi.config.models import PersonalitySettings
+from magi.config.models import LLMScenario, PersonalitySettings
+from magi.llm.openai import OpenAIAdapter
 from magi.memory.l0.contracts import AttentionExchange
+from magi.personality import reflection_inference
 from magi.personality.loader import IdentityCore, PersonalityConfig
 from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_situation import ReflectionHints
@@ -21,8 +24,15 @@ async def guard():
     yield
 
 
+APPROVE = {"covered": True, "attributed": True}
+
+
+def _verdicts(*values):
+    return json.dumps({"reviews": values})
+
+
 @pytest.fixture
-def harness(tmp_path, ensure_db_schema, monkeypatch):
+async def harness(tmp_path, ensure_db_schema, monkeypatch):
     path = tmp_path / "growth.db"
     ensure_db_schema("growth_memory", path)
     settings = PersonalitySettings(enable_background_reflection=True)
@@ -46,15 +56,45 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
     evidence.recent.side_effect = recent
     draft = {"kind": "self_review", "topic": "Maintenance costs", "content": "I should consider maintenance alongside speed.",
              "applicability": "When evaluating engineering tradeoffs", "citations": [
-                 {"event_id": "e1", "quote": "maintenance costs"}, {"event_id": "e2", "quote": "only on speed"}]}
+                 {"event_id": "u1", "quote": "maintenance costs"}, {"event_id": "a2", "quote": "only on speed"}]}
     generate = AsyncMock(return_value=json.dumps({"thoughts": [draft]}))
     store = ReflectionStore(str(path))
-    service = PersonaJournalService(store=store, evidence=evidence, embedding_service=None,
-                                   personas=SimpleNamespace(get=AsyncMock(return_value=persona), get_by_slug=AsyncMock(return_value=persona), get_active_id=AsyncMock(return_value="p1")),
-                                   allow_events=AsyncMock(side_effect=lambda rows, persona: {r["event_id"] for r in rows}), generate=generate,
-                                   verify=AsyncMock(return_value='{"supported": [true]}'))
-    return SimpleNamespace(service=service, store=store, evidence=evidence, settings=settings, events=events,
-                           generate=generate, draft=draft, persona=persona)
+    verify = AsyncMock(return_value=_verdicts(APPROVE))
+    adapter = OpenAIAdapter(api_key="fixture", model="gpt-6-luna", base_url="https://journal.invalid/v1")
+
+    def get(scenario):
+        assert scenario == LLMScenario.MEMORY_SUMMARIZER
+        return adapter
+
+    async def respond(_transport, request):
+        assert request.url.host == "journal.invalid" and request.url.path == "/v1/responses"
+        body = json.loads(request.content)
+        assert body["store"] is False and "tools" not in body
+        assert body["text"]["format"] == {"type": "json_object"}
+        system, user = body["input"]
+        assert (system["role"], user["role"]) == ("system", "user")
+        if system["content"] == reflection_inference.GENERATION_PROMPT:
+            answer = await generate(user["content"])
+        else:
+            assert system["content"] == reflection_inference.REVIEW_PROMPT
+            assert body["reasoning"]["effort"] == "low" and body["max_output_tokens"] == 1024
+            answer = await verify(user["content"])
+        output = {"id": "m", "type": "message", "role": "assistant", "status": "completed",
+                  "content": [{"type": "output_text", "text": answer, "annotations": []}]}
+        return httpx.Response(200, json={"id": "r", "object": "response", "created_at": 1, "status": "completed",
+                                         "model": body["model"], "output": [output]})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    monkeypatch.setattr(reflection_inference, "get_scenario_llm_pool", lambda: SimpleNamespace(get=get))
+    service = PersonaJournalService(
+        store=store, evidence=evidence, embedding_service=None,
+        personas=SimpleNamespace(get=AsyncMock(return_value=persona), get_by_slug=AsyncMock(return_value=persona),
+                                 get_active_id=AsyncMock(return_value="p1")),
+        allow_events=AsyncMock(side_effect=lambda rows, persona: {r["event_id"] for r in rows}),
+    )
+    async with adapter._client:
+        yield SimpleNamespace(service=service, store=store, evidence=evidence, settings=settings, events=events,
+                              generate=generate, verify=verify, draft=draft, persona=persona)
 
 
 async def test_reflection_is_grounded_idempotent_and_only_used_when_relevant(harness):
@@ -241,7 +281,7 @@ async def test_dismissed_topic_cannot_be_recreated_by_new_run(harness):
     assert (await h.service.page("u1", "p1")).items == []
 
 
-@pytest.mark.parametrize("change", ["disabled", "clear", "delete", "persona"])
+@pytest.mark.parametrize("change", ["disabled", "clear", "delete", "persona", "identity"])
 async def test_generation_rechecks_admission_before_write(harness, change):
     h = harness
     async def generate(_prompt):
@@ -251,12 +291,14 @@ async def test_generation_rechecks_admission_before_write(harness, change):
             h.evidence.memory.memory_operation_epoch = lambda: 2
         elif change == "delete":
             h.events.pop()
+        elif change == "identity":
+            h.persona.identity_revision = 2
         else:
             h.persona.updated_at = 2
         return json.dumps({"thoughts": [h.draft]})
-    h.service._generate = generate
+    h.generate.side_effect = generate
     assert await h.service.reflect("u1", "p1") == "stale"
-    h.service._verify.assert_not_awaited()
+    h.verify.assert_not_awaited()
     assert (await h.service.page("u1", "p1")).items == []
 
 
@@ -268,8 +310,8 @@ async def test_unquoted_claim_rejected_and_disabled_feature_makes_no_call(harnes
     h.settings.enable_background_reflection = True
     h.draft["citations"][0]["quote"] = "invented source text"
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
-    with pytest.raises(ValueError, match="citation"):
-        await h.service.reflect("u1", "p1")
+    assert await h.service.reflect("u1", "p1") == "completed"
+    h.verify.assert_not_awaited()
     assert (await h.service.page("u1", "p1")).items == []
 
 
@@ -280,20 +322,46 @@ async def test_budget_is_shared_across_personas(harness):
     assert not await h.store.reserve("u1", "p3", "three", daily_limit=2)
 
 
-async def test_semantic_rejection_and_empty_batch_are_valid_noops(harness):
+@pytest.mark.parametrize("rejected", ["covered", "attributed"])
+async def test_either_semantic_failure_excludes_the_draft(harness, rejected):
     h = harness
-    h.service._verify.return_value = '{"supported": [false]}'
+    h.verify.return_value = _verdicts({**APPROVE, rejected: False})
     assert await h.service.reflect("u1", "p1") == "completed"
-    assert (await h.service.page("u1", "p1")).items == []
+    assert not (await h.service.page("u1", "p1")).items
 
 
-@pytest.mark.parametrize("verdicts", [["yes"], ["on"], [1], [True, False], []])
-async def test_untyped_or_misaligned_review_cannot_publish_a_thought(harness, verdicts):
+async def test_only_first_approved_draft_for_a_topic_is_published(harness):
     h = harness
-    h.service._verify.return_value = json.dumps({"supported": verdicts})
+    first = dict(h.draft, content="I failed to consider maintenance.")
+    second = dict(h.draft, kind="perspective", topic="maintenance costs", content="Costs matter.")
+    h.generate.return_value = json.dumps({"thoughts": [h.draft, first, second]})
+    h.verify.return_value = _verdicts({**APPROVE, "attributed": False}, APPROVE, APPROVE)
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert len(json.loads(h.verify.await_args.args[0])["thoughts"]) == 3
+    (stored,) = await h.store.rows("u1", "p1")
+    assert h.store.thought(stored).content == first["content"]
+
+
+async def test_empty_generation_is_a_completed_noop(harness):
+    h = harness
+    h.generate.return_value = '{"thoughts":[]}'
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert await h.service.reflect("u1", "p1") == "unchanged_or_budget"
+    h.verify.assert_not_awaited()
+
+
+@pytest.mark.parametrize("response", [
+    {"supported": [True]}, {"reviews": []}, {"reviews": [APPROVE, APPROVE]},
+    {"reviews": [{"covered": "yes", "attributed": True}]}, {"reviews": [{"covered": True, "attributed": 1}]},
+    {"reviews": [{"covered": True}]}, {"reviews": [{**APPROVE, "extra": True}]},
+])
+async def test_untyped_or_misaligned_review_cannot_publish_a_thought(harness, response):
+    h = harness
+    h.verify.return_value = json.dumps(response)
     with pytest.raises(ValueError):
         await h.service.reflect("u1", "p1")
-    assert (await h.service.page("u1", "p1")).items == []
+    page = await h.service.page("u1", "p1")
+    assert not page.items and page.last_status == "failed"
 
 
 async def test_sharing_requires_opt_in_and_is_at_most_once_per_day(harness):
@@ -323,7 +391,7 @@ async def test_assistant_only_claim_removed_before_review_without_losing_valid_s
     }
     h.generate.return_value = json.dumps({"thoughts": [unsupported, h.draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
-    reviewed = json.loads(h.service._verify.await_args.args[0])
+    reviewed = json.loads(h.verify.await_args.args[0])
     assert [item["topic"] for item in reviewed["thoughts"]] == ["Maintenance costs"]
     assert [c["author"] for c in reviewed["thoughts"][0]["citations"]] == ["user", "assistant"]
     assert "evidence" not in reviewed
@@ -335,14 +403,68 @@ async def test_only_authored_material_reaches_independent_review_and_publication
     h.events[0]["content"] += "\n\n> I care only about speed."
     pasted = {
         **h.draft, "topic": "Quoted preference",
-        "citations": [{"event_id": "e1", "quote": "I care only about speed."}, h.draft["citations"][1]],
+        "citations": [{"event_id": "u1", "quote": "I care only about speed."}, h.draft["citations"][1]],
     }
     h.generate.return_value = json.dumps({"thoughts": [pasted, h.draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
-    reviewed = json.loads(h.service._verify.await_args.args[0])
+    reviewed = json.loads(h.verify.await_args.args[0])
     assert [item["topic"] for item in reviewed["thoughts"]] == ["Maintenance costs"]
-    assert "I care only about speed" not in h.service._verify.await_args.args[0]
+    assert "I care only about speed" not in h.verify.await_args.args[0]
     assert [thought.topic for thought in (await h.service.page("u1", "p1")).items] == ["Maintenance costs"]
+
+
+@pytest.mark.parametrize("invented", [
+    "我爸嘴上说清静，可把凳子搬到门口，就是盼着有人路过。",
+    "他说“那我还落个清静”。",
+    "Their neighbour said ‘It was too late’.",
+])
+async def test_invented_speech_is_reviewed_separately_from_self_criticism(harness, invented):
+    h = harness
+    h.events[0]["content"] = "他把凳子搬到门口了。希望热闹一点。"
+    h.events[1]["content"] = "他肯定回你一句，‘那我还落个清静。’"
+    bad = dict(h.draft, kind="perspective", topic="A fact", content=invented,
+               citations=[{"event_id": "u1", "quote": "他把凳子搬到门口了"}])
+    good = dict(h.draft, topic="Self-review", content="我偏说“那我还落个清静”，其实没依据。",
+                citations=[{"event_id": "a2", "quote": "他肯定回你一句，‘那我还落个清静。’"}])
+    h.generate.return_value = json.dumps({"thoughts": [bad, good]})
+    h.verify.return_value = _verdicts({"covered": True, "attributed": False}, APPROVE)
+    assert await h.service.reflect("u1", "p1") == "completed"
+    wrong, right = json.loads(h.verify.await_args.args[0])["thoughts"]
+    assert wrong["content"] == invented and wrong["citations"][0]["author"] == "user"
+    assert right["citations"][0]["author"] == "assistant"
+    thought, = (await h.service.page("u1", "p1")).items
+    assert thought.content == good["content"] and thought.citations[0].event_id == "e2"
+
+
+async def test_invalid_reference_or_quote_cannot_sink_a_grounded_sibling(harness):
+    h = harness
+    h.generate.return_value = json.dumps({"thoughts": [
+        dict(h.draft, citations=[{"event_id": "e2", "quote": "only on speed"}]),
+        dict(h.draft, citations=[{"event_id": "a2", "quote": "I promised to call"}]),
+        h.draft,
+    ]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    record, = json.loads(h.verify.await_args.args[0])["thoughts"]
+    assert [c["event_id"] for c in record["citations"]] == ["u1", "a2"]
+    thought, = (await h.service.page("u1", "p1")).items
+    assert [c.event_id for c in thought.citations] == ["e1", "e2"]
+
+
+async def test_self_review_can_quote_the_personas_own_avoided_phrases(harness):
+    h = harness
+    h.persona.config.idiolect.vocab_avoided = ["好的", "收到"]
+    h.events[0]["content"] = "请别再连着说‘好的，收到’。"
+    h.events[1]["content"] = "好的，收到。"
+    h.draft.update(topic="确认语", content="对方刚让我停用，我却又说了一遍“好的，收到”。",
+                   applicability="确认收到请求时", citations=[
+                       {"event_id": "u1", "quote": h.events[0]["content"]},
+                       {"event_id": "a2", "quote": h.events[1]["content"]},
+                   ])
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    h.verify.assert_awaited_once()
+    thought, = (await h.service.page("u1", "p1")).items
+    assert thought.content == h.draft["content"]
 
 
 async def _make_descendant(h):
@@ -353,9 +475,7 @@ async def _make_descendant(h):
     h.events.extend([dict(event, event_id="new-" + event["event_id"], turn_id="late", session_id="second")
                      for event in h.events])
     h.evidence.recent.return_value = h.events[2:]
-    successor = dict(h.draft, topic="Schedule", citations=[
-        {**c, "event_id": "new-" + c["event_id"]} for c in h.draft["citations"]
-    ])
+    successor = dict(h.draft, topic="Schedule")
     h.generate.return_value = json.dumps({"thoughts": [successor]})
     assert await h.service.reflect("u1", "p1") == "completed"
     assert len(json.loads(h.generate.await_args.args[0])["previous_thoughts"]) == 1
@@ -385,9 +505,12 @@ async def test_forgetting_withdraws_derivatives_of_previous_thoughts(harness, so
 async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(harness):
     h = harness
     h.events.append(dict(h.events[0], event_id="e3", turn_id="third", content="A child announced each subway stop."))
+    h.draft["citations"][1]["event_id"] = "a3"
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
     item = (await h.service.page("u1", "p1")).items[0]
-    assert len((await h.service.detail("u1", "p1", item.id)).evidence) == 2
+    assert [e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]] == ["u1", "u2", "a3"]
+    assert {e.event_id for e in (await h.service.detail("u1", "p1", item.id)).evidence} == {"e1", "e2"}
     h.service._allow_events.side_effect = lambda rows, persona: {r["event_id"] for r in rows} - {"e3"}
     with pytest.raises(KeyError):
         await h.service.detail("u1", "p1", item.id)
@@ -401,7 +524,7 @@ async def test_review_cannot_publish_after_prior_thought_lost_support(harness, c
     h = harness
     first, _ = await _make_descendant(h)
     h.events.append(dict(h.events[0], event_id="third", session_id="second", turn_id="third",
-                         content="Reopen the maintenance schedule."))
+                         timestamp=h.events[-1]["timestamp"] + 1, content="Reopen the maintenance schedule."))
     h.evidence.recent.return_value = h.events[2:]
     h.settings.reflection_daily_limit = 5
 
@@ -412,11 +535,37 @@ async def test_review_cannot_publish_after_prior_thought_lost_support(harness, c
             h.events.pop(0)
         else:
             h.events[0]["content"] += " changed"
-        return '{"supported":[true]}'
+        return _verdicts(APPROVE)
 
-    h.service._verify.side_effect = review
+    h.verify.reset_mock()
+    h.verify.side_effect = review
     assert await h.service.reflect("u1", "p1") == "stale"
+    h.verify.assert_awaited_once()
     assert not (await h.service.page("u1", "p1")).items
+
+
+async def test_single_verdict_receipts_cannot_authorize_reuse_or_block_fresh_review(harness, monkeypatch):
+    h = harness
+    h.settings.enable_proactive_sharing = True
+    with monkeypatch.context() as legacy:
+        # Reproduce the previous receipt and run key, which bound memory governance alone.
+        legacy.setattr(h.service, "_governance_revision", h.evidence.governance_revision)
+        assert await h.service.reflect("u1", "p1") == "completed"
+        (item,) = (await h.service.page("u1", "p1")).items
+
+    assert not (await h.service.page("u1", "p1")).items
+    with pytest.raises(KeyError):
+        await h.service.detail("u1", "p1", item.id)
+    assert not (await h.service.chat_state(user_id="u1", persona_id="p1", query="maintenance", preview=True)).entries
+    assert (await h.store.rows("u1", "p1"))[0]["status"] == "active"
+    assert (await h.service.share("u1")).thought is None
+    assert not await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance")
+
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert not json.loads(h.generate.await_args.args[0])["previous_thoughts"]
+    assert h.verify.await_count == 2
+    (fresh,) = (await h.service.page("u1", "p1")).items
+    assert fresh.id != item.id
 
 
 async def test_incomplete_manifests_fail_closed_and_are_scrubbed_on_forget(harness):
@@ -462,7 +611,7 @@ async def test_limit_hides_prior_interpretation_without_deleting_it(harness, fie
     h = harness
     h.events[0]["content"] = "爸爸在门口坐了一会儿。"
     h.draft.update(kind="perspective", topic="门口", content="爸爸坐了一会儿。",
-                   applicability="谈起门口的场景", citations=[{"event_id": "e1", "quote": "门口坐了一会儿"}])
+                   applicability="谈起门口的场景", citations=[{"event_id": "u1", "quote": "门口坐了一会儿"}])
     h.draft[field] = "他其实是在等人吧。"
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     await h.service.reflect("u1", "p1")
@@ -482,7 +631,7 @@ async def test_limit_hides_prior_interpretation_without_deleting_it(harness, fie
     h.events.append(dict(h.events[0], event_id="new", turn_id="new", content="门口坐了一会儿"))
     assert await h.service.reflect("u1", "p1") == "completed"
     assert not json.loads(h.generate.await_args.args[0])["previous_thoughts"]
-    assert h.service._verify.await_count == 1
+    assert h.verify.await_count == 1
     assert await growth.delete_norm("u1", saved.norm_id)
     assert (await h.service.page("u1", "p1")).items[0].id == item.id
     assert (await h.service.share("u1")).thought.id == item.id
@@ -587,9 +736,9 @@ async def test_limit_arriving_during_generation_aborts_review(harness):
         await _apply_limit(h, "今天别主动找我。")
         return json.dumps({"thoughts": [h.draft]})
 
-    h.service._generate = generate
+    h.generate.side_effect = generate
     assert await h.service.reflect("u1", "p1") == "stale"
-    h.service._verify.assert_not_awaited()
+    h.verify.assert_not_awaited()
     assert not await h.store.rows("u1", "p1")
 
 
@@ -600,7 +749,7 @@ async def test_unrelated_material_does_not_inherit_withdrawal_dependencies(harne
                      dict(h.events[1], event_id="later2", content="How about maintenance costs?")])
     h.evidence.recent.return_value = h.events[2:]
     h.draft.update(kind="perspective", topic="Puzzle", content="I like this puzzle.",
-                   citations=[{"event_id": "later", "quote": "finished a puzzle"}])
+                   citations=[{"event_id": "u1", "quote": "finished a puzzle"}])
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
     assert json.loads(h.generate.await_args.args[0])["previous_thoughts"] == []
@@ -615,7 +764,7 @@ async def test_persona_switch_revokes_each_journal_use(harness, stage):
     active.side_effect = ["p1"] * ["generate", "review", "publish"].index(stage) + ["other"]
     assert await h.service.reflect("u1", "p1") == "stale"
     assert h.generate.await_count == int(stage != "generate")
-    assert h.service._verify.await_count == int(stage == "publish")
+    assert h.verify.await_count == int(stage == "publish")
     assert not await h.store.rows("u1", "p1")
 
 
@@ -623,7 +772,8 @@ async def test_reloading_authorization_at_review_rolls_back_the_whole_publicatio
     h = harness
     assert await h.service.reflect("u1", "p1") == "completed"
     initial = await h.store.rows("u1", "p1")
-    h.events.append(dict(h.events[0], event_id="e3", turn_id="third", content="Different exchange."))
+    h.events.append(dict(h.events[0], event_id="e3", turn_id="third",
+                         timestamp=h.events[-1]["timestamp"] + 1, content="Different exchange."))
     h.generate.return_value = json.dumps({"thoughts": [h.draft, dict(h.draft, topic="A second view")]})
 
     async def reload_settings(_):
@@ -632,10 +782,12 @@ async def test_reloading_authorization_at_review_rolls_back_the_whole_publicatio
             "magi.personality.persona_journal_service.get_config",
             lambda: SimpleNamespace(agent=SimpleNamespace(personality=renewed)),
         )
-        return '{"supported":[true,true]}'
+        return _verdicts(APPROVE, APPROVE)
 
-    h.service._verify.side_effect = reload_settings
+    h.verify.reset_mock()
+    h.verify.side_effect = reload_settings
     assert await h.service.reflect("u1", "p1") == "stale"
+    h.verify.assert_awaited_once()
     assert await h.store.rows("u1", "p1") == initial
 
 
@@ -664,7 +816,7 @@ async def test_quiet_journal_requires_user_material_and_never_splits_a_late_corr
     h.generate.assert_not_awaited()
     h.events[2]["author_type"] = "user"
     assert await h.service.reflect("u1", "p1") == "completed"
-    assert {e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]} == {"e1", "e2"}
+    assert {e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]} == {"u1", "a2"}
 
 
 async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_original_reply(harness):
@@ -683,9 +835,9 @@ async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_origin
                    messages[5], messages[2], messages[4], messages[3], messages[1], messages[0]]
     h.draft.update(topic="等待", content="我当时以为卡住是件难过的事，后来才听出这几秒让你开心。",
                    applicability="当再次聊起这段早会时", citations=[
-                       {"event_id": "e4", "quote": "最让我开心的就是这几秒钟"},
-                       {"event_id": "e1", "quote": "你慢慢说"},
-                       {"event_id": "e0", "quote": "我当场卡了好一会儿"},
+                       {"event_id": "u5", "quote": "最让我开心的就是这几秒钟"},
+                       {"event_id": "a2", "quote": "你慢慢说"},
+                       {"event_id": "u1", "quote": "我当场卡了好一会儿"},
                    ])
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
@@ -694,7 +846,7 @@ async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_origin
     window = json.loads(incoming)["events"]
     assert [event["content"] for event in window] == texts
     assert [event["turn"] for event in window] == [1, 1, 2, 2, 3, 3]
-    review = h.service._verify.await_args.args[0]
+    review = h.verify.await_args.args[0]
     assert "小周" not in review and "真好" not in review
     citations = json.loads(review)["thoughts"][0]["citations"]
     assert [(c["order"], c["turn"], c["author"]) for c in citations] == [
@@ -774,8 +926,8 @@ def bubble_feedback(harness):
     h.service._allow_events = partial(verified_originals, store)
     h.draft.update(
         topic="Venting", content="My suggestion came too soon.", applicability="During a complaint",
-        citations=[{"event_id": "later-user", "quote": "When I vent"},
-                   {"event_id": "early-assistant", "quote": "Make a plan."}],
+        citations=[{"event_id": "u3", "quote": "When I vent"},
+                   {"event_id": "a2", "quote": "Make a plan."}],
     )
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     return h
@@ -787,11 +939,14 @@ async def test_feedback_review_targets_exact_bubble_and_binds_both_sources(bubbl
     prompt = h.generate.await_args.args[0]
     assert "second-bubble" not in prompt
     events = json.loads(prompt)["events"]
-    anchor = {"scope": "relationship", "target_event_id": "early-assistant"}
+    anchor = {"scope": "relationship", "target_event_id": "a2"}
     assert events[2]["reply_feedback"] == {**anchor, "bubble": "Make a plan."}
-    reviewed = h.service._verify.await_args.args[0]
-    assert "All that work!" not in reviewed and "don't make plans" not in reviewed
-    assert json.loads(reviewed)["thoughts"][0]["citations"][0]["reply_feedback"] == anchor
+    reviewed = h.verify.await_args.args[0]
+    assert "All that work!" not in reviewed and "Bad day." not in reviewed
+    feedback, reply = json.loads(reviewed)["thoughts"][0]["citations"]
+    assert feedback["reply_feedback"] == anchor
+    assert feedback["context"] == "When I vent, don't make plans."
+    assert reply["quote"] == "Make a plan." and "context" not in reply
     assert len((await h.service.page("u1", "p1")).items) == 1
     # The combined reply and its first source ID stay identical.
     h.transcript["early"][2].message_id = "different-bubble"
@@ -839,14 +994,14 @@ async def test_feedback_is_only_evidence_for_review_of_the_target(bubble_feedbac
     if unsupported == "other_bubble":
         h.draft["citations"][1]["quote"] = "All that work!"
     elif unsupported == "wrong_turn":
-        h.draft["citations"][1] = {"event_id": "later-assistant", "quote": "Got it."}
+        h.draft["citations"][1] = {"event_id": "a4", "quote": "Got it."}
     else:
         h.draft["kind"] = "perspective"
         if unsupported == "missing_answer":
             h.draft["citations"].pop()
     h.generate.return_value = json.dumps({"thoughts": [h.draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
-    h.service._verify.assert_not_awaited()
+    h.verify.assert_not_awaited()
     assert not (await h.service.page("u1", "p1")).items
 
 
@@ -927,5 +1082,5 @@ async def test_target_changed_during_generation_is_never_sent_for_review(bubble_
     h.events[1]["content"] = "All that work!\nReally.\nMake a plan."
     h.generate.side_effect = resegment
     assert await h.service.reflect("u1", "p1") == "stale"
-    h.service._verify.assert_not_awaited()
+    h.verify.assert_not_awaited()
     assert not await h.store.rows("u1", "p1")

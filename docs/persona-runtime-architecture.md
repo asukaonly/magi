@@ -860,22 +860,45 @@ counting the 24 prompt inputs. A very old conversation can stay out of this
 window. A missing source or a message longer than 1,800 characters cannot
 supply a shortened or reconstructed quote. Assistant messages alone cannot
 start a run. Memory owns source reads, correction and
-forget barriers. Each excerpt must occur in the supplied window. At publication
-and on every read, a user excerpt must fall entirely inside the same authored
-prose boundaries used by L2. A citation has no offsets, so every occurrence
-must qualify. Code, pasted exchanges, block quotes and words clipped solely
-from a quoted literal cannot establish user testimony. The sender may still
-report speech with its attribution. The host rejects assistant-only testimony
-about other people and checks attributed quotations.
-The generator sees messages in occurrence order with request-local session
-and turn numbers. A missing or ambiguous user turn cannot be paired with a
-nearby reply. A later message is evidence of what the user actually said,
-without implying approval, causality or a general convention. The independent
-reviewer sees each thought's attributed excerpts with the same order and
-turn numbers, never the other messages in the window. It returns one
-JSON boolean per thought, in order. Coerced values and mismatched counts
-cannot authorize publication. The reviewer must judge paraphrases and
-unsupported inferences. Its verdict is fallible.
+forget barriers.
+
+The generator sees messages in occurrence order. The host assigns local
+session, turn and message references (for example `u1` and `a2`). A missing
+or ambiguous user turn cannot be paired with a nearby reply. The generator
+selects self-contained quotations before interpreting them. It must include
+the original speaker, scope, framing and any correction the entry relies on.
+The host resolves these references within that request. Only durable L1
+event IDs enter the journal and its citations.
+
+Each candidate needs one to five literal excerpts of at most 500 characters
+each. A self-review must cite the persona's reply. A perspective or open
+question needs a user source. At publication and on every read, each user
+excerpt must fall entirely inside the same authored prose boundaries used
+by L2. A citation has no offsets, so every occurrence must qualify within
+one continuous span. Code, pasted exchanges, block quotes and words clipped
+solely from a quoted literal cannot establish user testimony. The sender can
+still report someone else's speech. An unbound reference, invalid excerpt
+or ineligible role removes that candidate independently of its siblings.
+
+An empty eligible batch ends the attempt without a review call. Otherwise
+one separate request reviews up to three candidates in order. It uses the
+same configured summarizer with low reasoning effort and a 1,024-token
+request allowance shared by reasoning and verdicts. Each candidate carries
+only its own attributed citations, order and local turn and session numbers.
+For a partial quotation, the reviewer also gets its containing authored span
+or authorized reply to resolve who spoke and what the quotation means.
+Other turns and previous thoughts cannot supply missing facts.
+
+The reviewer returns two strict booleans per candidate. `covered` requires
+the quotes alone to support each factual premise in the topic, content
+and applicability, including assumptions in a question. `attributed` checks
+who said or experienced what, negation, scope and certainty against the
+original context. Assistant text documents what the persona wrote. Later
+speech alone cannot establish approval or causation. Both judgments must
+pass. A malformed response or a count mismatch fails the batch. Neither
+judgment is a guarantee. The host verifies provenance and enforces usage
+limits without guessing speakers from wording or counting avoided phrases
+in a self-critique. Spoken style remains a foreground rendering concern.
 
 Turn-only feedback and its reply stay outside the reflection window. For
 explicit relationship or general feedback, the chat owner verifies the scope
@@ -886,8 +909,9 @@ that answer using verified transcript boundaries. A missing, changed or
 out-of-window target withholds the feedback and its response.
 
 A thought citing explicit feedback must be a self-review with both the user's
-words and an excerpt of that exact bubble. The independent reviewer gets
-the link and the cited excerpts only. Feedback never lets the journal set
+words and an excerpt of that exact bubble. The reviewer receives the link.
+When it needs context for that answer, it sees only the selected bubble.
+Feedback never lets the journal set
 preferences, grant permissions or change persona configuration. The generation
 receipt binds the bubble alongside the existing source dependencies. A later
 change to the selected bubble invalidates the thought even if the combined
@@ -903,8 +927,13 @@ later turn always read fresh data.
 The growth-memory owner stores thoughts and bounded-run receipts in dedicated
 tables, independently of relationship counters and milestones. Existing ungrounded
 journal milestones remain historical records and are not injected into prompts.
-User suppression is durable by persona and topic. A newer thought on the same
-topic retires the old one.
+The governance revision binds both memory policy and the coverage and
+attribution review contract. Approvals from the earlier single-verdict
+contract are ineligible for display, sharing, chat and future generation.
+The run key also binds this revision, so eligible material can be processed
+under the new contract within the normal attempt budget. User suppression
+remains durable by persona and topic. The first approved draft for a topic
+wins within a batch. A later run can supersede it.
 
 The citations shown in detail are a subset of the withdrawal dependencies.
 The latter include identities and digests for **every** generation input,
@@ -946,8 +975,8 @@ without repeating a protected inference. The entry type and an apology do
 not override a restriction in its topic, content or applicability. Withholding
 is reversible when the restriction ends. A request against proactive contact can still
 allow explicit discussion and never cancels a scheduled user task. Host checks
-of topics, attributed speech and inferred motives are conservative lexical
-checks and cannot prove semantic compliance.
+of restricted topics and inferred motives are conservative lexical checks
+and cannot prove semantic compliance.
 
 Chat pins the recipient and session and takes an authorized snapshot of the
 norms and selected thoughts. Before provider dispatch it rechecks the selected

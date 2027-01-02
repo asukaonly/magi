@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from magi.personality.reflection_grounding import dialogue_window, has_grounded_authorship, review_payload
+from magi.personality.reflection_grounding import dialogue_window, ground_proposals, grounded_contexts, review_payload
 from magi.personality.reflection_models import ReflectionDraft
 
 
@@ -30,51 +30,62 @@ def events():
 @pytest.mark.parametrize("kind", ["perspective", "open_question"])
 def test_reply_alone_cannot_supply_external_premises(events, kind):
     thought = _draft("用户说这是她最开心的几秒。", ("reply", "他肯定回你一句"), kind=kind)
-    assert not has_grounded_authorship(thought, events)
-
-
-@pytest.mark.parametrize("content", [
-    "我爸嘴上说清静，可把凳子搬到门口，就是盼着有人路过。",
-    "他说“那我还落个清静”。",
-    "Their neighbour said ‘It was too late’.",
-])
-def test_true_citations_cannot_launder_invented_speech(events, content):
-    thought = _draft(content, ("user", "他把凳子搬到门口了"), ("other", "我俩就坐那儿晒太阳呗"))
-    assert not has_grounded_authorship(thought, events)
+    assert not grounded_contexts(thought, events)
 
 
 def test_real_user_quote_and_review_of_own_mistake_remain_eligible(events):
     thought = _draft("他说“那我俩就坐那儿晒太阳呗”。", ("other", "那我俩就坐那儿晒太阳呗"))
-    assert has_grounded_authorship(thought, events)
+    assert grounded_contexts(thought, events) == [events["other"]["content"]]
     review = _draft("我说得太肯定了，不该替人猜。", ("reply", "他肯定回你一句"), kind="self_review")
-    assert has_grounded_authorship(review, events)
-    review.content = "用户说他把凳子搬到了门口。"
-    assert not has_grounded_authorship(review, events)
+    assert grounded_contexts(review, events) == [events["reply"]["content"]]
+    assert not grounded_contexts(_draft("My response", ("user", "门口"), kind="self_review"), events)
 
 
-def test_uncited_words_and_other_thoughts_are_not_review_evidence(events):
-    one = _draft("我猜错了。", ("reply", "他肯定回你一句"), kind="self_review")
-    two = _draft("两个人坐着也好。", ("other", "我俩就坐那儿晒太阳呗"))
+def test_only_local_references_are_bound_and_each_entry_keeps_its_own_sources(events):
+    one = _draft("我猜错了。", ("a2", "他肯定回你一句"), kind="self_review")
+    two = _draft("两个人坐着也好。", ("u3", "我俩就坐那儿晒太阳呗"))
     window = dialogue_window([
         dict(events[key], event_id=key, session_id="original", turn_id=turn, timestamp=i)
         for i, (key, turn) in enumerate([("user", "a"), ("reply", "a"), ("other", "b")])
     ])
-    payload = review_payload([one, two], window)
-    assert "清静" not in payload and "凳子" not in payload
+    forged = _draft("A real ID outside the prompt", ("user", "门口"))
+    grounded = ground_proposals([one, forged, two], window, events)
+    assert [item.draft.citations[0].event_id for item in grounded] == ["reply", "other"]
+    payload = review_payload(grounded, window)
+    assert "凳子" not in payload and "original" not in payload
     thoughts = json.loads(payload)["thoughts"]
     assert thoughts[0]["citations"] == [
-        {"event_id": "reply", "author": "assistant", "session": 1, "turn": 1, "order": 2, "quote": "他肯定回你一句", "source": "chat"}
+        {"event_id": "a2", "author": "assistant", "session": 1, "turn": 1, "order": 2,
+         "quote": "他肯定回你一句", "context": events["reply"]["content"], "source": "chat"}
     ]
     assert thoughts[1]["citations"] == [
-        {"event_id": "other", "author": "user", "session": 1, "turn": 2, "order": 3, "quote": "我俩就坐那儿晒太阳呗", "source": "chat"}
+        {"event_id": "u3", "author": "user", "session": 1, "turn": 2, "order": 3,
+         "quote": "我俩就坐那儿晒太阳呗", "context": events["other"]["content"], "source": "chat"}
     ]
+
+
+@pytest.mark.parametrize(("text", "quote"), [
+    ("阿勇不吃香菜。", "不吃香菜"),
+    ("他在北京上学，我已经工作了。", "在北京上学"),
+    ("I do not love coffee.", "love coffee"),
+    ("In my book the narrator says: I own two cats.", "I own two cats."),
+])
+def test_clipped_quote_cannot_hide_subject_or_negation(events, text, quote):
+    user = dict(events["user"], event_id="original", session_id="private", turn_id="turn",
+                timestamp=1, content=text + "\n\n> excluded transcript")
+    window = dialogue_window([user])
+    grounded = ground_proposals([_draft("View", ("u1", quote))], window, {"original": user})
+    thought, = json.loads(review_payload(grounded, window))["thoughts"]
+    citation, = thought["citations"]
+    assert citation["quote"] == quote and citation["context"].strip() == text
+    assert citation["author"] == "user" and citation["event_id"] == "u1"
 
 
 def test_incomplete_or_changed_citation_fails_closed_on_read(events):
     thought = _draft("聊得不错。", ("user", "希望热闹一点"))
-    assert not has_grounded_authorship(thought, {})
+    assert not grounded_contexts(thought, {})
     events["user"]["content"] = " " * 1800 + "希望热闹一点"
-    assert not has_grounded_authorship(thought, events)
+    assert not grounded_contexts(thought, events)
 
 
 def test_ambiguous_unbound_or_out_of_order_responses_never_supply_a_pair():
@@ -84,9 +95,9 @@ def test_ambiguous_unbound_or_out_of_order_responses_never_supply_a_pair():
     assert not dialogue_window([user, dict(user, event_id="copy"), reply])
     assert not dialogue_window([dict(user, turn_id=""), reply])
     for invalid in (dict(reply, session_id="other"), dict(reply, timestamp=3)):
-        assert [r["event_id"] for r in dialogue_window([user, invalid])] == ["u"]
+        assert list(dialogue_window([user, invalid])) == ["u"]
     second = dict(user, event_id="another", session_id="other", timestamp=8)
-    assert [r["session"] for r in dialogue_window([second, reply, user])] == [1, 1, 2]
+    assert [r["session"] for r in dialogue_window([second, reply, user]).values()] == [1, 1, 2]
 
 
 @pytest.mark.parametrize(("text", "excerpt"), [
@@ -103,9 +114,9 @@ def test_ambiguous_unbound_or_out_of_order_responses_never_supply_a_pair():
 ])
 def test_user_citation_needs_author_prose_in_the_original_message(events, text, excerpt):
     events["user"]["content"] = text
-    assert not has_grounded_authorship(_draft("A detail", ("user", excerpt)), events)
+    assert not grounded_contexts(_draft("A detail", ("user", excerpt)), events)
     review = _draft("I assumed too much", ("reply", "他肯定回你一句"), ("user", excerpt), kind="self_review")
-    assert not has_grounded_authorship(review, events)
+    assert not grounded_contexts(review, events)
 
 
 @pytest.mark.parametrize(("text", "excerpt"), [
@@ -118,7 +129,7 @@ def test_user_citation_needs_author_prose_in_the_original_message(events, text, 
 ])
 def test_user_evidence_can_include_attributed_speech_and_exclude_unrelated_material(events, text, excerpt):
     events["user"]["content"] = text
-    assert has_grounded_authorship(_draft("A detail", ("user", excerpt)), events)
+    assert grounded_contexts(_draft("A detail", ("user", excerpt)), events)
 
 
 @pytest.mark.parametrize("changes", [
@@ -128,4 +139,4 @@ def test_user_evidence_can_include_attributed_speech_and_exclude_unrelated_mater
 def test_replayed_thoughts_require_eligible_unclipped_native_chat(events, changes):
     events["user"].update(content="fact")
     events["user"].update(changes)
-    assert not has_grounded_authorship(_draft("A detail", ("user", "fact")), events)
+    assert not grounded_contexts(_draft("A detail", ("user", "fact")), events)

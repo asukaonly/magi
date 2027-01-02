@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from _shared.memory_events import correct_original
+from _shared.memory_model_transport import summary_transport
 from _shared.memory_stores import build_memory_store
 from magi.config.models import PersonalitySettings
 from magi.context.assembler import PromptContextAssembler
@@ -604,14 +605,14 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
             "topic": "深夜爵士放松",
             "content": "用户夜间经常借爵士乐舒缓压力。",
             "applicability": "聊到深夜听歌或放松方式时",
-            "citations": [{"event_id": "e1", "quote": "深夜循环听爵士乐"}],
+            "citations": [{"event_id": "u1", "quote": "深夜循环听爵士乐"}],
         },
         {
             "kind": "open_question",
             "topic": "周末数据库迁移",
             "content": "数据库迁移的窗口安排是否需要提前备份验证。",
             "applicability": "讨论数据库变更计划时",
-            "citations": [{"event_id": "e2", "quote": "数据库迁移放到周末"}],
+            "citations": [{"event_id": "u2", "quote": "数据库迁移放到周末"}],
         },
     ]
     service = PersonaJournalService(
@@ -623,10 +624,15 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
             get_active_id=AsyncMock(return_value="p1"),
         ),
         allow_events=AsyncMock(side_effect=lambda rows, persona: {r["event_id"] for r in rows}),
-        generate=AsyncMock(return_value=json.dumps({"thoughts": drafts}, ensure_ascii=False)),
-        verify=AsyncMock(return_value='{"supported": [true, true]}'),
     )
-    assert await service.reflect("u1", "p1") == "completed"
+    replies = [
+        json.dumps({"thoughts": drafts}, ensure_ascii=False),
+        json.dumps({"reviews": [{"covered": True, "attributed": True}] * 2}),
+    ]
+    async with summary_transport(replies=replies) as (pool, calls):
+        monkeypatch.setattr("magi.personality.reflection_inference.get_scenario_llm_pool", lambda: pool)
+        assert await service.reflect("u1", "p1") == "completed"
+        assert len(calls) == 2
 
     # Cross-wording semantic match ("旋律" does not literally appear in thought text).
     semantic_hits = await service.relevant(

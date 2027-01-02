@@ -25,9 +25,15 @@ class ReflectionBatch(BaseModel):
     thoughts: list[ReflectionDraft] = Field(max_length=3)
 
 
+class ReflectionVerdict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    covered: bool
+    attributed: bool
+
+
 class ReflectionReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    supported: list[bool] = Field(max_length=3)
+    reviews: list[ReflectionVerdict] = Field(min_length=1, max_length=3)
 
 
 class PersonaReflection(ReflectionDraft):

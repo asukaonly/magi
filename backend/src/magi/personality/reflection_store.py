@@ -63,11 +63,11 @@ class ReflectionStore:
         now = time.time()
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            cursor = await db.execute(
+            (usage,) = await db.execute_fetchall(
                 "SELECT COALESCE(SUM(attempts),0) FROM persona_reflection_runs WHERE user_id=? AND created_at>?",
                 (user_id, now - 86400),
             )
-            if (await cursor.fetchone())[0] >= daily_limit:
+            if usage[0] >= daily_limit:
                 return False
             cursor = await db.execute("SELECT status, created_at FROM persona_reflection_runs WHERE run_key=?", (run_key,))
             previous = await cursor.fetchone()
@@ -116,10 +116,14 @@ class ReflectionStore:
         still_current: Callable[[], Awaitable[bool]],
     ) -> bool:
         """Keep the reviewed batch and its supersessions invisible until the last policy check."""
+        # One active entry per topic. Only reviewed drafts can claim the first slot.
+        topics: dict[str, ReflectionDraft] = {}
+        for draft in drafts:
+            topics.setdefault(draft.topic.strip().casefold(), draft)
+
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            for draft in drafts:
-                topic = draft.topic.strip().casefold()
+            for topic, draft in topics.items():
                 identity = hashlib.sha256(f"{run_key}:{topic}".encode()).hexdigest()
                 cursor = await db.execute(
                     "SELECT 1 FROM persona_reflections WHERE user_id=? AND persona_id=? AND topic=? AND status='dismissed'",
@@ -133,9 +137,9 @@ class ReflectionStore:
                     (user_id, persona_id, topic, identity, persona_revision),
                 )
                 await db.execute(
-                    "INSERT OR IGNORE INTO persona_reflections "
+                    "INSERT INTO persona_reflections "
                     "(id,user_id,persona_id,topic,content_json,evidence_json,persona_revision,governance_revision,created_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                     (identity, user_id, persona_id, topic, draft.model_dump_json(), lineage.model_dump_json(),
                      persona_revision, governance_revision, time.time()),
                 )

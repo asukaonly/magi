@@ -51,19 +51,18 @@ def feedback_anchors(material: Mapping[str, dict]) -> dict[str, FeedbackAnchor |
     return anchors
 
 
-def grounded_feedback(draft: ReflectionDraft, material: Mapping[str, dict]) -> bool:
-    """A reaction to one bubble can ground self-review of that bubble alone."""
+def feedback_targets(draft: ReflectionDraft, material: Mapping[str, dict]) -> dict[str, str] | None:
+    """Bind each reviewed answer to its selected bubble. None means invalid feedback."""
     anchors = feedback_anchors(material)
-    for citation in draft.citations:
-        if citation.event_id not in anchors:
-            continue
-        anchor = anchors[citation.event_id]
-        if anchor is None or draft.kind != "self_review":
-            return False
-        parts = [c.quote for c in draft.citations if c.event_id == anchor.target_event_id]
-        if not parts or not all(quote in anchor.bubble for quote in parts):
-            return False
-    return True
+    targets: dict[str, str] = {}
+    cited = {citation.event_id for citation in draft.citations}
+    for identity in cited.intersection(anchors):
+        anchor = anchors[identity]
+        if not anchor or draft.kind != "self_review" or anchor.target_event_id not in cited:
+            return None
+        if targets.setdefault(anchor.target_event_id, anchor.bubble) != anchor.bubble:
+            return None
+    return targets
 
 
 def journal_digests(material: Mapping[str, dict]) -> dict[str, str]:

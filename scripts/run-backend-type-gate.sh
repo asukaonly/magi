@@ -318,7 +318,9 @@ BOUNDARY_TARGETS=(
   magi/context/conversation_language.py magi/personality/communication.py
   magi/personality/reflection_situation.py magi/personality/reflection_selection.py
   magi/personality/reflection_policy.py magi/personality/reflection_grounding.py
-  magi/personality/reflection_models.py
+  magi/personality/reflection_models.py magi/personality/reflection_inference.py
+  magi/personality/reflection_lineage.py magi/personality/reflection_feedback.py
+  magi/personality/reflection_store.py magi/personality/persona_journal_service.py
   # control
   magi/control/common
   # core
