@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import base64
-from io import BytesIO
 from typing import Any
-
-from PIL import Image, UnidentifiedImageError
 
 from magi.runtime_trace.media_usage import openai_media_usage
 
@@ -20,6 +16,7 @@ from magi_plugin_sdk.image_generation.types import (
     ImageGenerationRequest,
     ImageGenerationResponse,
 )
+from .reference_image import encode_reference_image
 from .http_common import join_url, parse_json_response, provider_error_from_body, translate_httpx_error
 
 MINIMAX_DEFAULT_BASE_URL = "https://api.minimaxi.com/v1"
@@ -164,14 +161,8 @@ class MiniMaxImageAdapter(ImageGenerationAdapter):
 
 
 def _reference_uri(image: bytes) -> str:
-    try:
-        with Image.open(BytesIO(image)) as reference:
-            mime = Image.MIME.get(reference.format or "")
-            if mime not in {"image/png", "image/jpeg", "image/webp", "image/heif", "image/heic"}:
-                raise ValueError("Unsupported reference image format.")
-    except (UnidentifiedImageError, ValueError, OSError) as exc:
-        raise ImageGenInvalidParameterError("Unsupported reference image.", field="reference_images") from exc
-    return f"data:{mime};base64," + base64.b64encode(image).decode("ascii")
+    mime, data = encode_reference_image(image)
+    return f"data:{mime};base64,{data}"
 
 
 def _coerce_image_base64_values(value: Any) -> list[str]:

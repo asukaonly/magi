@@ -1619,6 +1619,7 @@ providers:
       - gemini-helium
       - gemini-3.5-flash-lite
       - gemini-embedding-2
+      - gemini-nano-banana-3
       - gemini-nano-banana-2.1
       - gemini-3-pro-image
     display_name: Google Gemini
@@ -1870,6 +1871,25 @@ providers:
           input_per_million_tokens: 0.2
           source: https://ai.google.dev/gemini-api/docs/pricing
     image_generation_models:
+      - id: gemini-nano-banana-3
+        label: Nano Banana 3
+        supported_sizes: [1024x1024, 1024x768, 768x1024, 1792x1024, 1024x1792, 2048x2048, 4096x4096, 8192x8192]
+        supports_reference: true
+        supported_qualities: [auto, high, medium, low]
+        max_n: 1
+        native_protocol: gemini_interactions
+        cost:
+          currency: USD
+          input_per_million_tokens: 1.5
+          image_input_per_million_tokens: 1.5
+          output_per_million_tokens: 7.5
+          image_output_per_million_tokens: 30
+          source_note: Image output, text output and thinking are billed separately from actual response usage. Per-image
+            equivalents exclude input and thinking.
+          source: https://aistudio.google.com/docs/models/gemini-nano-banana-3
+          verified_on: '2027-01-02'
+          endpoint_hosts:
+            - generativelanguage.googleapis.com
       - id: gemini-nano-banana-2.1
         label: Nano Banana 2.1
         supported_sizes: [1024x1024, 1024x768, 768x1024, 1792x1024, 1024x1792]

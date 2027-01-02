@@ -282,3 +282,69 @@ def test_image_generation_rejects_an_interactive_plan_even_for_known_models():
     assert not is_image_generation_supported(**params)
     with pytest.raises(ImageGenInvalidParameterError):
         create_image_generation_adapter(**params, timeout=20)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size,resolution,mime", [
+    ("1024x1024", "1K", "image/png"), ("2048x2048", "2K", "image/png"),
+    ("4096x4096", "4K", "image/jpeg"), ("8192x8192", "8K", "image/jpeg"),
+])
+async def test_nano_banana_3_accepts_ordered_reference_images(size, resolution, mime):
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+    from magi.config.models import LLMProviderSettings
+    from magi.llm.connection import provider_registry
+    from magi.llm.image_generation.factory import create_image_generation_adapter
+
+    provider = LLMProviderSettings(provider_type="gemini", api_key="fixture")
+    provider.services.image_generation.enabled = True
+    model = "gemini-nano-banana-3"
+    adapter = create_image_generation_adapter(
+        provider_id="personal", provider_settings=provider, registry=provider_registry(), model=model, timeout=20
+    )
+    await adapter.aclose()
+    client = _FakeHttpClient({
+        "status": "completed", "steps": [{"type": "model_output", "content": [
+            {"type": "image", "mime_type": mime, "data": "YQ=="},
+        ]}],
+    })
+    adapter._client = client
+    refs = []
+    for fmt, color in [("PNG", "white"), ("JPEG", "blue")]:
+        buf = BytesIO()
+        Image.new("RGB", (2, 2), color).save(buf, format=fmt)
+        refs.append(buf.getvalue())
+    result = await adapter.generate(ImageGenerationRequest(
+        prompt="Blend", model=model, size=size, reference_images=refs,
+    ))
+    assert client.url == "https://generativelanguage.googleapis.com/v1beta/interactions"
+    assert client.payload["input"] == [
+        {"type": "text", "text": "Blend"},
+        {"type": "image", "mime_type": "image/png", "data": base64.b64encode(refs[0]).decode()},
+        {"type": "image", "mime_type": "image/jpeg", "data": base64.b64encode(refs[1]).decode()},
+    ]
+    assert client.payload["store"] is False
+    assert client.payload["response_format"] == {
+        "type": "image", "aspect_ratio": "1:1", "image_size": resolution, "mime_type": mime,
+    }
+    assert result.images[0].mime == mime
+    assert not {"request", "response"} & result.raw_metadata.keys()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model,images", [
+    ("gemini-nano-banana-3", [b"bad image"]),
+    ("gemini-nano-banana-3", [b"x"] * 15),
+    ("gemini-nano-banana-2.1", [b"bad image"]),
+])
+async def test_gemini_rejects_unsupported_inline_input_locally(model, images):
+    adapter = GeminiImageAdapter(provider_id="gemini", api_key="fixture", model=model)
+    await adapter.aclose()
+    client = _FakeHttpClient({})
+    adapter._client = client
+    with pytest.raises(ImageGenInvalidParameterError) as raised:
+        await adapter.generate(ImageGenerationRequest(model=model, prompt="Edit", reference_images=images))
+    assert raised.value.field == "reference_images"
+    assert client.url is None

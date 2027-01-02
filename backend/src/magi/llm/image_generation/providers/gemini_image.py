@@ -15,6 +15,7 @@ from magi_plugin_sdk.image_generation.types import (
     ImageGenerationRequest,
     ImageGenerationResponse,
 )
+from .reference_image import encode_reference_image
 from .http_common import join_url, parse_json_response, translate_httpx_error
 
 GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -26,6 +27,8 @@ GEMINI_SUPPORTED_SIZES = [
     "1024x1792",
 ]
 GEMINI_SUPPORTED_QUALITIES = ["auto", "high", "medium", "low"]
+_NANO_BANANA_3 = "gemini-nano-banana-3"
+_LARGE_SQUARES = {"2048x2048": "2K", "4096x4096": "4K", "8192x8192": "8K"}
 _SIZE_TO_ASPECT_RATIO = {
     "1024x1024": "1:1",
     "1024x768": "4:3",
@@ -55,7 +58,8 @@ class GeminiImageAdapter(ImageGenerationAdapter):
         self._timeout = timeout
         self._base_url = _normalize_gemini_base_url(base_url)
         self.capability = capability or ImageGenerationCapability(
-            supported_sizes=list(GEMINI_SUPPORTED_SIZES),
+            supported_sizes=GEMINI_SUPPORTED_SIZES + (list(_LARGE_SQUARES) if model == _NANO_BANANA_3 else []),
+            supports_reference=model == _NANO_BANANA_3,
             supported_qualities=list(GEMINI_SUPPORTED_QUALITIES),
             max_n=1,
         )
@@ -74,15 +78,25 @@ class GeminiImageAdapter(ImageGenerationAdapter):
             raise ImageGenInvalidParameterError("Gemini generates one image per request.", field="n", provider_id=self.provider_id)
         size = self.normalize_size(req.size)
         quality = self.normalize_quality(req.quality)
+        image_size = _LARGE_SQUARES.get(size, "2K" if quality == "high" else "1K")
+        content: str | list[dict[str, str]] = req.prompt
+        if req.reference_images:
+            if len(req.reference_images) > 14:
+                raise ImageGenInvalidParameterError("At most 14 reference images are supported.", field="reference_images")
+            content = [{"type": "text", "text": req.prompt}]
+            for image in req.reference_images:
+                mime, data = encode_reference_image(image)
+                content.append({"type": "image", "mime_type": mime, "data": data})
         return {
             "model": req.model or self._model,
-            "input": req.prompt,
+            "input": content,
             "store": False,
             "response_format": {
                 "type": "image",
-                "mime_type": "image/png",
-                "aspect_ratio": _SIZE_TO_ASPECT_RATIO[size],
-                "image_size": "2K" if quality == "high" else "1K",
+                # Prefer JPEG at large resolutions to fit the chat attachment limit.
+                "mime_type": "image/jpeg" if image_size in {"4K", "8K"} else "image/png",
+                "aspect_ratio": "1:1" if size in _LARGE_SQUARES else _SIZE_TO_ASPECT_RATIO[size],
+                "image_size": image_size,
             },
         }
 
@@ -113,8 +127,7 @@ class GeminiImageAdapter(ImageGenerationAdapter):
         return ImageGenerationResponse(
             images=images,
             model=model,
-            raw_metadata={"provider_id": self.provider_id, "request": payload, "response": body,
-                          "usage": gemini_image_usage(body.get("usage"))},
+            raw_metadata={"provider_id": self.provider_id, "usage": gemini_image_usage(body.get("usage"))},
         )
 
 
@@ -141,7 +154,7 @@ def _extract_gemini_images(body: dict[str, Any]) -> list[ImageArtifact]:
                 continue
             data, mime = part.get("data"), part.get("mime_type")
             if isinstance(data, str) and data and mime in {"image/png", "image/jpeg", "image/webp"}:
-                images.append(ImageArtifact(b64=data, mime=mime, raw_metadata=dict(part)))
+                images.append(ImageArtifact(b64=data, mime=mime))
     return images
 
 

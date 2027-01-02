@@ -20,13 +20,14 @@ def test_image_text_and_image_tokens_are_not_priced_as_a_flat_image_count():
     assert calculate_image_generation_cost(provider='openai', model='gpt-image-2.6-sunburst', image_count=1) == (None, None)
 
 
-def test_gemini_separate_thoughts_are_charged_once_as_text():
+@pytest.mark.parametrize("model", ["gemini-nano-banana-2.1", "gemini-nano-banana-3"])
+def test_gemini_separate_thoughts_are_charged_once_as_text(model):
     usage = gemini_image_usage({'total_input_tokens': 100, 'total_output_tokens': 1140, 'total_thought_tokens': 30,
         'input_tokens_by_modality': [{'modality': 'text', 'tokens': 50}, {'modality': 'image', 'tokens': 50}],
         'output_tokens_by_modality': [{'modality': 'text', 'tokens': 20}, {'modality': 'image', 'tokens': 1120}]})
     assert usage['output_tokens'] == 1170
     assert usage['text_output_tokens'] == 50
-    assert calculate_image_generation_cost(provider='gemini', model='gemini-nano-banana-2.1', image_count=1,
+    assert calculate_image_generation_cost(provider='gemini', model=model, image_count=1,
                                            usage=usage)[0] == pytest.approx(.034125)
 
 
