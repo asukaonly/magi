@@ -163,9 +163,6 @@
   }
 
   .light .timeline-reading-surface {
-    --primary: var(--sidebar-active-foreground);
-    --ring: var(--primary);
-    --memory-accent: var(--primary);
     --memory-muted: 30 12% 40%;
   }
 
@@ -254,7 +251,7 @@
     --memory-muted: 28 8% 44%;
     --memory-accent: var(--primary);
     --memory-accent-soft: 28 38% 91%;
-    --memory-accent-foreground: 0 0% 100%;
+    --memory-accent-foreground: var(--primary-foreground);
     --memory-tag-bg: 36 24% 97%;
     --memory-tag-border: 34 14% 87%;
     --memory-input-bg: 0 0% 100%;

@@ -94,7 +94,7 @@ export const MonthGridPicker: React.FC<MonthGridPickerProps> = ({
               {monthFormatter.format(new Date(viewYear, m - 1, 1))}
               {isToday && !isSelected && (
                 <span
-                  className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-foreground/80"
+                  className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary"
                   aria-hidden="true"
                 />
               )}

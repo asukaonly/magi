@@ -50,7 +50,7 @@ export function LLMProviderModelListPane({
             {activeModelId === model.id ? (
               <span
                 aria-hidden="true"
-                className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-[hsl(var(--settings-nav-active-foreground)/0.7)]"
+                className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-primary"
               />
             ) : null}
             <div className="flex items-center justify-between gap-3">

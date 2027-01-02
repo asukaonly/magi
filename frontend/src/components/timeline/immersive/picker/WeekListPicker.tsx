@@ -157,7 +157,7 @@ export const WeekListPicker: React.FC<WeekListPickerProps> = ({
               <span>{formatWeekRange(weekStart, weekEnd, locale)}</span>
               {isCurrentWeek && !isSelected && (
                 <span
-                  className="h-1 w-1 rounded-full bg-foreground/80"
+                  className="h-1 w-1 rounded-full bg-primary"
                   aria-hidden="true"
                 />
               )}

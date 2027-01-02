@@ -98,7 +98,7 @@ export function PendingReviewGroups({
             </Button>
             <Button
               type="button"
-              variant="ghost"
+              variant="default"
               size="sm"
               className={MEMORY_PRIMARY_ACTION_CLASS}
               disabled={batchBusy || selectedPlanReviewIds.size === 0}
@@ -136,7 +136,7 @@ export function PendingReviewGroups({
                 <MemoryEvidenceButton target={{ title: copy.title, eventIds: review.proposed.evidence_events }} onCorrect={() => onReview(review, 'edit')} onChanged={onChanged} />
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="default"
                   size="sm"
                   className={MEMORY_PRIMARY_ACTION_CLASS}
                   disabled={busy}
@@ -210,7 +210,7 @@ export function PendingReviewGroups({
             body=""
             meta={t('memory.pending.conflictMeta')}
             actions={group === 'deferred' ? (
-              <Button variant="ghost" size="sm" className={MEMORY_PRIMARY_ACTION_CLASS}
+              <Button variant="default" size="sm" className={MEMORY_PRIMARY_ACTION_CLASS}
                 disabled={busy} onClick={() => onConflict(conflict, 'restore')}>
                 {t('memory.pending.actions.restore')}
               </Button>

@@ -187,15 +187,15 @@ export const MoodCalendar: React.FC<MoodCalendarProps> = ({
                 // Selection styling differs by scale: day/hour uses a single
                 // ring; week/month uses a soft band so a 7-cell range reads
                 // as a continuous strip rather than a row of individual rings.
-                isSelected && scale === "day" && "ring-1 ring-foreground",
-                isSelected && scale === "hour" && "ring-1 ring-foreground",
-                isSelected && (scale === "week" || scale === "month") && "bg-foreground/10",
+                isSelected && scale === "day" && "ring-1 ring-primary",
+                isSelected && scale === "hour" && "ring-1 ring-primary",
+                isSelected && (scale === "week" || scale === "month") && "bg-primary/15",
               )}
             >
               <span className="relative z-10">{cell.dayNumber}</span>
               {isToday && (
                 <span
-                  className="absolute bottom-0.5 left-1/2 z-10 h-1 w-1 -translate-x-1/2 rounded-full bg-foreground/80"
+                  className="absolute bottom-0.5 left-1/2 z-10 h-1 w-1 -translate-x-1/2 rounded-full bg-primary"
                   aria-hidden="true"
                 />
               )}

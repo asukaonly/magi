@@ -88,3 +88,12 @@ it('never matches light theme token rules while dark native mode is active', () 
   );
   expect(matchesLightNative).toBe(true);
 });
+
+it('keeps timeline reading surfaces on the active theme primary color instead of black ink', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const timelineBlocks = [...css.matchAll(/([^{}]*timeline-reading-surface[^{}]*)\{([^{}]*)\}/g)];
+  expect(timelineBlocks.length).toBeGreaterThan(0);
+  for (const [, selector, body] of timelineBlocks) {
+    expect(body, `Surface rule "${selector.trim()}" must not override --primary`).not.toMatch(/--primary\s*:/);
+  }
+});

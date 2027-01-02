@@ -131,7 +131,7 @@ export function ReviewActions({
     <div className="flex flex-wrap items-center gap-1">
       <Button
         type="button"
-        variant="ghost"
+        variant="default"
         size="sm"
         className={MEMORY_PRIMARY_ACTION_CLASS}
         disabled={busy}
@@ -170,7 +170,7 @@ export function ConflictActions({
     <div className="flex flex-wrap items-center gap-1">
       <Button
         type="button"
-        variant="ghost"
+        variant="default"
         size="sm"
         className={MEMORY_PRIMARY_ACTION_CLASS}
         disabled={busy}

@@ -552,7 +552,7 @@ const LogsDialog: React.FC<LogsDialogProps> = ({ open, serverId, onClose }) => {
             {t('settings.mcp.refresh')}
           </Button>
           <DialogClose asChild>
-            <Button type="button" size="sm">{t('settings.mcp.editor.cancel')}</Button>
+            <Button type="button" variant="outline" size="sm">{t('settings.mcp.editor.cancel')}</Button>
           </DialogClose>
         </DialogFooter>
       </DialogContent>
