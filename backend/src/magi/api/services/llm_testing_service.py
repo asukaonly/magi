@@ -14,9 +14,7 @@ from ... import i18n as core_i18n
 from ...config.llm_registry import (
     LLMProviderRegistryModel,
     build_default_llm_provider_registry,
-    find_provider_meta,
     load_llm_provider_registry,
-    resolve_provider_plan_meta,
 )
 from ...config.models import LLMProviderSettings, ThinkingDepth
 from ...config import get_config
@@ -191,22 +189,9 @@ async def test_llm_provider_connection(
         provider=_sanitize_log_value(provider),
     )
     runtime_provider = LLMProviderSettings.model_validate(provider.model_dump())
-    provider_type = str(
-        getattr(
-            getattr(runtime_provider, "provider_type", ""), "value", runtime_provider.provider_type
-        )
-        or provider_id
-    )
-    registry_meta = find_provider_meta(get_llm_provider_registry(), provider_type)
-    effective_meta = (
-        resolve_provider_plan_meta(registry_meta, runtime_provider.provider_plan)
-        if registry_meta is not None
-        else None
-    )
     adapter = build_adapter_from_provider(
         runtime_provider,
         model=model,
-        default_base_url=effective_meta.default_base_url if effective_meta else None,
         adapter_factory=create_llm_adapter,
     )
     bridge = LLMProviderBridge(adapter)

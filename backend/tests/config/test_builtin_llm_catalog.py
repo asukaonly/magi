@@ -115,7 +115,7 @@ def test_subscription_plan_catalog_and_runtime_enforce_interactive_only_policy(
     monkeypatch, provider_id, plan_id
 ):
     registry = _load_registry()
-    monkeypatch.setattr("magi.llm.scenario_pool._load_provider_registry", lambda: registry)
+    monkeypatch.setattr("magi.llm.connection.provider_registry", lambda: registry)
     provider = next(item for item in registry.providers if item.id == provider_id)
     plan = next(item for item in provider.plans if item.id == plan_id)
     effective = resolve_provider_plan_meta(provider, plan_id)
@@ -248,3 +248,49 @@ def test_recommendations_preserve_metadata_and_scope_saved_selections():
     old = next(m for e in saved if e.id == "work" for m in e.resolved_chat_models if m.id == "gpt-5.2")
     assert old.cost.input_per_million_tokens == 1.75 and old.capabilities.tool_calling
     assert "gpt-5.2" not in {m.id for m in saved[0].resolved_chat_models}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider_id,plan_id",
+    [(p.id, plan) for p in _load_registry().providers for plan in [None, *(s.id for s in p.plans)]],
+)
+async def test_bare_provider_uses_its_own_endpoint_in_runtime_and_preview(
+    monkeypatch, provider_id, plan_id
+):
+    from magi.llm.draft import resolve_adapter_for_scenario
+    from magi.llm.factory import create_llm_adapter
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://unrelated.invalid/v1")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://unrelated.invalid")
+    meta = next(p for p in _load_registry().providers if p.id == provider_id)
+    effective = resolve_provider_plan_meta(meta, plan_id)
+    config = AppConfig(llm=LLMSettings(
+        providers={"work": LLMProviderSettings(
+            provider_type=provider_id, provider_plan=plan_id, api_key="dummy",
+        )},
+        selections={"core": LLMSelectionSettings(provider_id="work", model=effective.default_model)},
+    ))
+    monkeypatch.setattr("magi.llm.draft.get_config", lambda: config)
+    runtime = ScenarioLLMPool(config=config, adapter_factory=create_llm_adapter)
+    for adapter in (runtime.get(LLMScenario.CORE), resolve_adapter_for_scenario(LLMScenario.CORE, llm_settings=config.llm)):
+        try:
+            assert str(adapter._client.base_url).rstrip("/") == effective.default_base_url.rstrip("/")
+        finally:
+            await adapter._client.close()
+
+
+def test_embedding_endpoint_override_and_unresolved_addresses(monkeypatch):
+    from magi.llm.connection import resolve_base_url
+
+    provider = LLMProviderSettings(provider_type="dashscope", base_url="https://instance.test/v1")
+    provider.services.embedding.base_url = "https://embedding.test/v1"
+    provider.services.chat.base_url = "   "
+    assert resolve_base_url(provider, LLMScenario.EMBEDDING) == "https://embedding.test/v1"
+    assert resolve_base_url(provider, LLMScenario.CORE) == "https://instance.test/v1"
+    provider.services.embedding.base_url = provider.base_url = None
+    assert resolve_base_url(provider, LLMScenario.EMBEDDING) == "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    monkeypatch.setattr("magi.llm.connection.provider_registry", LLMProviderRegistryModel)
+    for item in [provider, LLMProviderSettings(provider_type="custom", api_format="anthropic")]:
+        with pytest.raises(ValueError, match="missing a base URL"):
+            resolve_base_url(item, LLMScenario.CORE)

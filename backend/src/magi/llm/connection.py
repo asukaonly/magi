@@ -1,0 +1,57 @@
+"""Resolve a model connection before choosing an SDK or sending credentials."""
+
+from __future__ import annotations
+
+from ..config.loader import get_llm_provider_registry_file
+from ..config.llm_registry import (
+    LLMProviderRegistryModel,
+    find_provider_meta,
+    find_provider_plan,
+    load_llm_provider_registry,
+)
+from ..config.models import LLMProvider, LLMProviderSettings, LLMScenario, effective_service_base_url
+
+
+def provider_registry() -> LLMProviderRegistryModel:
+    return load_llm_provider_registry(
+        get_llm_provider_registry_file(), fallback=LLMProviderRegistryModel()
+    )
+
+
+def transport_for(provider: LLMProviderSettings) -> str:
+    """Keep the provider identity separate from the transport of a custom gateway."""
+    if provider.provider_type != LLMProvider.CUSTOM:
+        return provider.provider_type.value
+    api_format = (provider.api_format or "openai").strip().lower()
+    if api_format == "openai":
+        return LLMProvider.CUSTOM.value
+    if api_format == "anthropic":
+        return LLMProvider.ANTHROPIC.value
+    raise ValueError(f"Unsupported custom provider api_format: {provider.api_format}")
+
+
+def resolve_base_url(
+    provider: LLMProviderSettings,
+    scenario: LLMScenario,
+    *,
+    registry: LLMProviderRegistryModel | None = None,
+) -> str:
+    """Require the selected provider's endpoint, even when its SDK has a default."""
+    service = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
+    explicit = effective_service_base_url(provider, service)
+    provider_type = provider.provider_type.value
+    meta = find_provider_meta(registry or provider_registry(), provider_type)
+    plan_id = (provider.provider_plan or "").strip()
+    if plan_id:
+        plan = find_provider_plan(meta, plan_id) if meta else None
+        if not plan:
+            raise ValueError(f"Unknown LLM provider plan '{plan_id}' for provider '{provider_type}'")
+        if plan.allowed_scenarios is not None and scenario not in plan.allowed_scenarios:
+            raise ValueError(f"LLM provider plan '{plan_id}' does not allow scenario '{scenario.value}'")
+        default = plan.default_base_url
+    else:
+        default = meta.default_base_url if meta else None
+    address = explicit or (default or "").strip()
+    if not address:
+        raise ValueError(f"LLM provider '{provider_type}' is missing a base URL for scenario '{scenario.value}'")
+    return address

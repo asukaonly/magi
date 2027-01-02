@@ -2,19 +2,11 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import Callable
 
 from ..config import AppConfig
-from ..config.loader import get_llm_provider_registry_file
-from ..config.llm_registry import (
-    LLMProviderRegistryModel,
-    find_provider_meta,
-    load_llm_provider_registry,
-)
-from ..config.llm_registry_model_resolution import find_provider_plan
-from ..config.models import LLMProvider
-from ..config.models import LLMScenario, LLMSelectionSettings, effective_service_base_url
+from ..config.models import LLMProvider, LLMScenario, LLMSelectionSettings
+from .connection import resolve_base_url, transport_for
 from .model_context import ModelContextProfile, ResolvedModel, model_context_from_selection
 
 AdapterFactory = Callable[..., object]
@@ -35,14 +27,6 @@ def scenario_selection(config: AppConfig, scenario: LLMScenario) -> LLMSelection
     if fallback is None:
         return None
     return config.llm.selections.get(fallback.value)
-
-
-@lru_cache(maxsize=1)
-def _load_provider_registry() -> LLMProviderRegistryModel:
-    return load_llm_provider_registry(
-        get_llm_provider_registry_file(),
-        fallback=LLMProviderRegistryModel(),
-    )
 
 
 class ScenarioLLMPool:
@@ -139,7 +123,7 @@ class ScenarioLLMPool:
             raise ValueError(
                 f"LLM scenario '{scenario.value}' references disabled provider '{selection.provider_id}'"
             )
-        self._validate_provider_plan_scenario(provider, scenario)
+        base_url = resolve_base_url(provider, scenario)
         service = (
             provider.services.embedding
             if scenario == LLMScenario.EMBEDDING
@@ -150,9 +134,8 @@ class ScenarioLLMPool:
             raise ValueError(
                 f"LLM provider '{selection.provider_id}' has {service_label} service disabled for scenario '{scenario.value}'"
             )
-        provider_type = self._resolve_runtime_provider_type(provider, selection.model)
+        provider_type = transport_for(provider)
         api_key = str(service.api_key or provider.api_key or "").strip()
-        base_url = effective_service_base_url(provider, service)
         plugin_provider = (
             self._plugin_provider_available is not None
             and self._plugin_provider_available(provider_type)
@@ -165,15 +148,6 @@ class ScenarioLLMPool:
             raise ValueError(
                 f"LLM provider '{selection.provider_id}' is missing an API key for scenario '{scenario.value}'"
             )
-        if (
-            provider_type == LLMProvider.CUSTOM.value
-            and not base_url
-            and not plugin_provider
-        ):
-            raise ValueError(
-                f"LLM provider '{selection.provider_id}' is missing a base URL for scenario '{scenario.value}'"
-            )
-
         proxy_url = (
             self._config.network.proxy_url()
             if hasattr(self._config, "network")
@@ -203,80 +177,5 @@ class ScenarioLLMPool:
             configurator(adapter)
         return adapter
 
-    @staticmethod
-    def _validate_provider_plan_scenario(
-        provider: object, scenario: LLMScenario
-    ) -> None:
-        provider_plan = str(getattr(provider, "provider_plan", "") or "").strip()
-        if not provider_plan:
-            return
-
-        provider_type = str(
-            getattr(
-                getattr(provider, "provider_type", ""),
-                "value",
-                getattr(provider, "provider_type", ""),
-            )
-            or ""
-        ).strip()
-        provider_meta = find_provider_meta(_load_provider_registry(), provider_type)
-        plan = (
-            find_provider_plan(provider_meta, provider_plan)
-            if provider_meta is not None
-            else None
-        )
-        if plan is None:
-            raise ValueError(
-                f"Unknown LLM provider plan '{provider_plan}' for provider '{provider_type}'"
-            )
-        if plan.allowed_scenarios is None or scenario in plan.allowed_scenarios:
-            return
-
-        raise ValueError(
-            f"LLM provider plan '{provider_plan}' does not allow scenario '{scenario.value}'"
-        )
-
     def _selection_for_scenario(self, scenario: LLMScenario) -> object | None:
         return scenario_selection(self._config, scenario)
-
-    @staticmethod
-    def _resolve_runtime_provider_type(
-        provider: object, selected_model: str | None = None
-    ) -> str:
-        """Pick the adapter ``provider_type`` for ``create_llm_adapter``.
-
-        For non-custom providers this is just the declared ``provider_type``.
-        For custom providers we look at ``api_format`` to decide which
-        adapter (OpenAI or Anthropic transport) to use; vendor-specific
-        dialects (reasoning payload shape, tool-calling format, ...) are
-        no longer baked into the provider name. The runtime picks them
-        up later from ``ModelVendor`` declared on the resolved model meta
-        (with a model-id-based heuristic as a last-resort default).
-        """
-        del selected_model  # vendor inference moved to ProviderBridgeOptionsMixin
-        provider_type = str(
-            getattr(
-                getattr(provider, "provider_type", ""),
-                "value",
-                getattr(provider, "provider_type", ""),
-            )
-        )
-        if provider_type != LLMProvider.CUSTOM.value:
-            return provider_type
-
-        api_format = (
-            str(getattr(provider, "api_format", "") or "openai").strip().lower()
-        )
-        if api_format == "anthropic":
-            return LLMProvider.ANTHROPIC.value
-        if api_format == "openai":
-            # Custom OpenAI-compatible gateway. Keep ``custom`` as the
-            # adapter-level provider name; ProviderBridgeOptionsMixin
-            # resolves the actual vendor (and therefore the reasoning
-            # dialect) per-model from the resolved registry / overrides
-            # / model-id heuristic, not from this string.
-            return LLMProvider.CUSTOM.value
-
-        raise ValueError(
-            f"Unsupported custom provider api_format: {getattr(provider, 'api_format', None)}"
-        )

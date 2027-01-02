@@ -301,7 +301,7 @@ class LLMProviderSettings(BaseModel):
 
 def effective_service_base_url(provider: LLMProviderSettings, service: LLMProviderConnectionSettings) -> str:
     """Resolve the endpoint used by a model service on this provider."""
-    return str(service.base_url or provider.base_url or "").strip()
+    return (service.base_url or "").strip() or (provider.base_url or "").strip()
 
 
 class LLMSelectionSettings(BaseModel):
