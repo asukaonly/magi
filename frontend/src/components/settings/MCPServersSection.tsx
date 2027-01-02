@@ -50,11 +50,11 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { buildPayload, draftFromServer, draftsFromImportJson, EMPTY_DRAFT, type DraftState } from './mcpDraft';
 
 const STATE_BADGE: Record<MCPServerStatus['state'], string> = {
-  connected: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:status-success',
-  connecting: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:status-warning',
+  connected: 'status-success border-status-success/30',
+  connecting: 'status-warning border-status-warning/30',
   disconnected: 'bg-muted text-muted-foreground border-muted-foreground/20',
   disabled: 'bg-muted text-muted-foreground border-muted-foreground/20',
-  error: 'bg-destructive/15 text-destructive border-destructive/30 dark:status-error',
+  error: 'status-error border-status-error/30',
 };
 
 interface ServerEditorDrawerProps {
@@ -642,7 +642,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
                     {d.transportKind} · {d.transportKind === 'stdio' ? d.command : d.url}
                   </span>
                   {conflict ? (
-                    <span className="ml-auto text-xs text-amber-600 dark:text-status-warning">
+                    <span className="ml-auto text-xs text-status-warning">
                       {t('settings.mcp.import.conflict')}
                     </span>
                   ) : null}

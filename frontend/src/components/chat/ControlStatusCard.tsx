@@ -37,9 +37,9 @@ const cardMotionProps = (shouldReduceMotion: boolean) => ({
 
 const toneClassNameByTone = {
   neutral: 'border-border/60 bg-muted/40 text-muted-foreground',
-  warning: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:status-warning dark:border-status-warning/30',
-  danger: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:status-error dark:border-status-error/30',
-  success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:status-success dark:border-status-success/30',
+  warning: 'status-warning border-status-warning/30 dark:status-warning',
+  danger: 'status-error border-status-error/30 dark:status-error',
+  success: 'status-success border-status-success/30 dark:status-success',
 } as const;
 
 type BackgroundTaskPendingPresentation = Extract<

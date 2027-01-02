@@ -32,9 +32,9 @@ const statusClassName = (status: L0AttentionItem['status']): string => {
     case 'background':
       return 'bg-muted text-muted-foreground';
     case 'resolved':
-      return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+      return 'status-success';
     case 'superseded':
-      return 'bg-amber-500/10 text-amber-700 dark:text-amber-300';
+      return 'status-warning';
   }
 };
 
@@ -219,8 +219,8 @@ export const L0Tab: React.FC<L0TabProps> = ({
                             <span className={cn(
                               'rounded-full px-2 py-0.5 text-[11px] font-medium',
                               item.evidence_mode === 'direct'
-                                ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                                : 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
+                                ? 'status-info'
+                                : 'bg-muted text-muted-foreground'
                             )}>
                               {t(`memory.l0.evidenceModes.${item.evidence_mode}`)}
                             </span>

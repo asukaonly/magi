@@ -66,7 +66,7 @@ export function MemoryRestoreWarnings({ warnings }: { warnings: string[] }) {
   }
 
   return (
-    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3">
+    <div className="rounded-xl border border-status-warning/25 bg-[hsl(var(--status-warning-bg)/0.38)] px-4 py-3">
       <div className="text-sm font-medium text-foreground">
         {t('settings.memory.dataManagement.restore.reviewWarnings')}
       </div>

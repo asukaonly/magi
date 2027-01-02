@@ -313,7 +313,7 @@ export function PersonaCreationPanel({
 
         {compatibilityRetry ? (
           <div
-            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-warning/30 bg-[hsl(var(--status-warning-bg)/0.55)] px-3 py-2.5"
             role="alert"
             data-testid="persona-fake-ip-compatibility"
           >

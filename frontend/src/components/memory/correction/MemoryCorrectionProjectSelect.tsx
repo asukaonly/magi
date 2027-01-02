@@ -61,7 +61,7 @@ export function MemoryCorrectionProjectSelect({
           {t('memory.correction.projectLoading', { defaultValue: '正在读取可选项目…' })}
         </div>
       ) : loadError ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200" role="alert">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-warning/25 status-warning px-3 py-2 text-sm leading-5" role="alert">
           <span>{t('memory.correction.projectLoadFailed', { defaultValue: '暂时无法读取项目列表。' })}</span>
           <Button
             id="memory-correction-project-retry"

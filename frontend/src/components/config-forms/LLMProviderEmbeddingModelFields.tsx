@@ -51,7 +51,7 @@ export function LLMProviderEmbeddingModelFields({
         <span className="text-sm font-medium">{t('llm.modelFields.dimensions')}</span>
         <div
           className={cn(
-            'flex flex-wrap items-center gap-2 rounded-xl bg-background/80 p-2 ring-1 ring-inset ring-border/55 shadow-[0_1px_2px_rgba(15,23,42,0.04)]',
+            'flex flex-wrap items-center gap-2 rounded-xl bg-background/80 p-2 ring-1 ring-inset ring-border/55 shadow-[0_1px_2px_hsl(var(--shadow-color)/0.04)]',
             isSettingsSurface && 'rounded-lg'
           )}
         >

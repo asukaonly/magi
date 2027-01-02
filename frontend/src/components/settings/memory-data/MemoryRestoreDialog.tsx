@@ -292,7 +292,7 @@ export function MemoryRestoreDialog({
               <LoadingSpinner />
               {t('settings.memory.dataManagement.restore.inspecting')}
               {pollingInterrupted ? (
-                <span className="max-w-md text-center text-xs leading-5 text-amber-700 dark:text-amber-300">
+                <span className="max-w-md text-center text-xs leading-5 text-status-warning">
                   {t('settings.memory.dataManagement.operation.reconnecting')}
                 </span>
               ) : null}

@@ -125,7 +125,7 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
           </div>
         </div>
       ) : <p className="text-xs leading-5 text-muted-foreground">{t('personality.trial.private')}</p>}
-      {options.blocked && <p role="status" className="text-sm text-amber-700 dark:text-amber-400">{missingFields.length
+      {options.blocked && <p role="status" className="text-sm text-status-warning">{missingFields.length
         ? t('personality.trial.missing', { fields: missingFields.join('、') }) : t('personality.trial.blocked')}</p>}
       <div ref={log} role="log" aria-label={t('personality.trial.transcript')}
         className="max-h-[clamp(13rem,82vh-22rem,27rem)] min-h-52 space-y-5 overflow-y-auto rounded-xl bg-muted/40 p-4 [overflow-wrap:anywhere]">

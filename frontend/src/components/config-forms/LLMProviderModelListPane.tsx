@@ -39,11 +39,11 @@ export function LLMProviderModelListPane({
             className={cn(
               'relative w-full rounded-xl border px-3 py-2.5 text-left transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45',
               activeModelId === model.id
-                ? 'border-border/70 bg-background text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)]'
+                ? 'border-border/70 bg-background text-foreground shadow-[0_1px_2px_hsl(var(--shadow-color)/0.06)]'
                 : 'border-transparent text-muted-foreground hover:border-border/45 hover:bg-background/70 hover:text-foreground',
               isSettingsSurface &&
                 (activeModelId === model.id
-                  ? 'rounded-md border-[hsl(var(--settings-subnav-border)/0.95)] bg-background/95 shadow-[0_2px_8px_rgba(15,23,42,0.04)]'
+                  ? 'rounded-md border-[hsl(var(--settings-subnav-border)/0.95)] bg-background/95 shadow-[0_2px_8px_hsl(var(--shadow-color)/0.04)]'
                   : 'rounded-md hover:bg-background/60')
             )}
           >

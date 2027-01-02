@@ -376,8 +376,8 @@ export function SettingsPrivacySection({
                   className={cn(
                     'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
                     secretStorage.secure
-                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-status-success'
-                      : 'bg-amber-500/15 text-amber-700 dark:text-status-warning',
+                      ? 'status-success'
+                      : 'status-warning',
                   )}
                 >
                   {secretStorage.secure ? <ShieldCheck className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}

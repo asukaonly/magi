@@ -254,9 +254,9 @@ export function MemoryCorrectionHistory({
                     historyStatus === 'cancelled' || historyStatus === 'content_deleted'
                       ? 'bg-muted text-muted-foreground'
                       : historyStatus === 'scheduled'
-                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/35 dark:text-blue-300'
+                      ? 'status-info'
                       : historyStatus === 'active'
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-300'
+                      ? 'status-success'
                       : 'bg-muted text-muted-foreground'
                   )}>
                     {historyStatus === 'content_deleted'
@@ -414,7 +414,7 @@ export function MemoryCorrectionHistory({
       ) : null}
 
       {error ? (
-        <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm leading-5 text-red-700 dark:bg-red-950/30 dark:text-red-300">
+        <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-error/25 status-error px-3 py-2 text-sm leading-5">
           <span>{error}</span>
           {!loading && !history ? (
             <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => void loadHistory()}>

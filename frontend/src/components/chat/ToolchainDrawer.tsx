@@ -55,8 +55,8 @@ const statusTone: Record<string, string> = {
   running: 'text-[hsl(var(--trace-status-running-fg))] bg-[hsl(var(--trace-status-running-bg))] border-[hsl(var(--trace-status-running-border))]',
   pending: 'text-[hsl(var(--trace-status-pending-fg))] bg-[hsl(var(--trace-status-pending-bg))] border-[hsl(var(--trace-status-pending-border))]',
   failed: 'text-[hsl(var(--trace-status-failed-fg))] bg-[hsl(var(--trace-status-failed-bg))] border-[hsl(var(--trace-status-failed-border))]',
-  partial: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-status-warning dark:bg-amber-900/20 dark:border-amber-700',
-  uncertain: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-status-warning dark:bg-amber-900/20 dark:border-amber-700',
+  partial: 'status-warning border-status-warning/30',
+  uncertain: 'status-warning border-status-warning/30',
   blocked: 'text-[hsl(var(--trace-status-failed-fg))] bg-[hsl(var(--trace-status-failed-bg))] border-[hsl(var(--trace-status-failed-border))]',
   suspended: 'text-[hsl(var(--trace-status-pending-fg))] bg-[hsl(var(--trace-status-pending-bg))] border-[hsl(var(--trace-status-pending-border))]',
   cancelled: 'text-[hsl(var(--trace-status-pending-fg))] bg-[hsl(var(--trace-status-pending-bg))] border-[hsl(var(--trace-status-pending-border))]',
@@ -327,7 +327,7 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
 };
 
 const ContinuationNotice = ({ children }: { children: React.ReactNode }) => (
-  <div className="rounded-md border border-amber-300/40 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:status-warning dark:border-status-warning/30">
+  <div className="rounded-md border border-status-warning/30 status-warning px-4 py-3 text-sm">
     {children}
   </div>
 );
@@ -376,12 +376,12 @@ const ContextSentPanel = ({
               : t('chat.trace.contextSent.cloudProvider')}
           </span>
           {contextSent.redacted && (
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:status-success dark:border-status-success/30">
+            <span className="rounded-full border border-status-success/30 status-success px-2 py-0.5 text-[11px]">
               {t('chat.trace.contextSent.redactedBadge')}
             </span>
           )}
           {contextSent.excludedLocalOnlyCount > 0 && (
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:status-warning dark:border-status-warning/30">
+            <span className="rounded-full border border-status-warning/30 status-warning px-2 py-0.5 text-[11px]">
               {t('chat.trace.contextSent.excludedCount', {
                 count: contextSent.excludedLocalOnlyCount,
               })}

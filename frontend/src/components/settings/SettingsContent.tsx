@@ -553,7 +553,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
           <div data-testid="settings-main-footer" className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5">
             <p role={autoStartSyncFailed ? 'alert' : undefined} className={cn(
               'text-[13px] leading-5 transition-colors duration-150',
-              settingsValidationMessage ? 'font-medium text-amber-700 dark:text-amber-300' : dirty ? 'text-primary font-medium' : 'text-muted-foreground'
+              settingsValidationMessage ? 'font-medium text-status-warning' : dirty ? 'text-primary font-medium' : 'text-muted-foreground'
             )}>
               {settingsValidationMessage || (autoStartSyncFailed ? t('settings.autoStartSyncFailed') : dirty ? t('settings.pendingChanges') : t('settings.allChangesSaved'))}
             </p>

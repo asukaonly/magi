@@ -135,7 +135,7 @@ export const L2TheoryOfMindSection: React.FC<L2TheoryOfMindSectionProps> = ({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-green-600 hover:bg-green-100 dark:hover:bg-green-900/30"
+                      className="h-7 w-7 text-status-success hover:bg-[hsl(var(--status-success-bg)/0.7)] hover:text-status-success"
                       disabled={actionLoading || assertion.user_feedback === 'confirmed'}
                       onClick={asEventHandler(() => onSubmitAssertionFeedback(assertion.assertion_id, 'confirmed'))}
                       title={t('memory.l2.confirmAssertion')}
@@ -147,7 +147,7 @@ export const L2TheoryOfMindSection: React.FC<L2TheoryOfMindSectionProps> = ({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-red-600 hover:bg-red-100 dark:hover:bg-red-900/30"
+                      className="h-7 w-7 text-status-error hover:bg-[hsl(var(--status-error-bg)/0.7)] hover:text-status-error"
                       disabled={actionLoading}
                       onClick={() => onRequestAssertionCorrection(assertion, 'remove')}
                       title={t('memory.l2.rejectAssertion')}

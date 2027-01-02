@@ -593,7 +593,7 @@ export function MemoryCorrectionDialog({
                           {t('memory.correction.entitySearching', { defaultValue: '正在搜索…' })}
                         </p>
                       ) : entitySearchError ? (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                        <p className="text-xs text-status-warning">
                           {t('memory.correction.entitySearchFailed', { defaultValue: '暂时无法搜索更多对象，已保留当前选项。' })}
                         </p>
                       ) : null}
@@ -649,7 +649,7 @@ export function MemoryCorrectionDialog({
                 />
               </FormField>
 
-              <div className="rounded-xl border border-blue-200/70 bg-blue-50/70 px-4 py-3 text-xs leading-5 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
+              <div className="rounded-xl border border-status-info/25 status-info px-4 py-3 text-xs leading-5">
                 {isRecordError
                   ? t('memory.correction.impact.recordError', {
                       defaultValue: '保存后，之后相关的回答会使用这次修正；原始来源和修改记录仍会保留。',
@@ -799,7 +799,7 @@ function CorrectionSuccess({
   return (
     <div className="min-h-0 overflow-y-auto px-6 py-8 sm:px-8 sm:py-10" role="status" aria-live="polite">
       <div className="mx-auto max-w-lg text-center">
-        <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden="true" />
+        <CheckCircle2 className="mx-auto h-10 w-10 text-status-success" aria-hidden="true" />
         <DialogTitle className="mt-4 text-xl">
           {t('memory.correction.success.title', { defaultValue: '已经按你的意思修正' })}
         </DialogTitle>
@@ -849,7 +849,7 @@ function CorrectionSuccess({
             {t('memory.correction.success.scheduledUpdate', { defaultValue: '到设定时间后，相关总结会自动更新。' })}
           </p>
         ) : result.derivation_state === 'failed' ? (
-          <p className="mt-4 text-xs leading-5 text-amber-700 dark:text-amber-300">
+          <p className="mt-4 text-xs leading-5 text-status-warning">
             {t('memory.correction.success.backgroundUpdateFailed', {
               defaultValue: '这次修正已经生效，但相关总结暂时没能更新；你可以稍后再查看。',
             })}

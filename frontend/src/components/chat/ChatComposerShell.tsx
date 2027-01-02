@@ -208,7 +208,7 @@ export const ChatComposerShell = ({
         />
       </div>
       {draftSaveWarning && !answeringAsk && !feedbackMode ? (
-        <p role="status" className="px-4 pb-1.5 text-xs text-amber-700 dark:text-status-warning">
+        <p role="status" className="px-4 pb-1.5 text-xs text-status-warning">
           {t(draftSaveWarning === 'clear_failed' ? 'offline.draftClearUnsaved'
             : draftSaveWarning === 'unavailable' ? 'offline.draftUnavailable' : 'offline.draftUnsaved')}
         </p>

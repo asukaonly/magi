@@ -9,9 +9,9 @@ import {
 } from '@/components/memory/memoryActionStyles';
 
 const TONE_DOT_CLASS: Record<'amber' | 'green' | 'blue', string> = {
-  amber: 'bg-amber-500/80 dark:bg-amber-400/80',
-  green: 'bg-emerald-500/80 dark:bg-emerald-400/80',
-  blue: 'bg-sky-500/80 dark:bg-sky-400/80',
+  amber: 'bg-status-warning',
+  green: 'bg-status-success',
+  blue: 'bg-status-info',
 };
 
 export function PendingSection({

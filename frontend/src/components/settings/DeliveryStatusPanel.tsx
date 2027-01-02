@@ -44,6 +44,6 @@ export function DeliveryStatusPanel() {
         <td>{new Date(item.updated_at_ms).toLocaleString(i18n.resolvedLanguage)}</td>
       </tr>)}</tbody>
     </table></div>}
-    {deliveries.some(item => item.state === 'uncertain') && <p className="text-sm text-amber-600 dark:text-status-warning">{t('settings.deliveryStatus.uncertainHint')}</p>}
+    {deliveries.some(item => item.state === 'uncertain') && <p className="text-sm text-status-warning">{t('settings.deliveryStatus.uncertainHint')}</p>}
   </section>;
 }

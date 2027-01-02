@@ -123,7 +123,7 @@ export function LLMRerankerModelPanel({
                     </Button>
                   )}
                   {selectedModel.downloaded && !isDownloading && (
-                    <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+                    <span className="flex items-center gap-1 text-xs text-status-success">
                       <Check className="h-3.5 w-3.5" />
                       {tApp('settings.memory.fields.reranker_download.downloaded')}
                     </span>

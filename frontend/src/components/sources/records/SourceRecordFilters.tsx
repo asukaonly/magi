@@ -101,7 +101,7 @@ export function SourceRecordFilters({
           </PopoverTrigger>
           <PopoverContent
             align="start"
-            className="w-80 max-w-[calc(100vw-1rem)] border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-panel-elevated))] p-2 text-[hsl(var(--memory-title))] shadow-[0_18px_36px_rgba(15,23,42,0.08)]"
+            className="w-80 max-w-[calc(100vw-1rem)] border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-panel-elevated))] p-2 text-[hsl(var(--memory-title))] shadow-[0_18px_36px_hsl(var(--shadow-color)/0.08)] dark:shadow-[0_18px_36px_hsl(var(--shadow-color)/0.45)]"
           >
             <div className="grid gap-1">
               {SOURCE_DETAIL_TIME_RANGES.map((value) => (

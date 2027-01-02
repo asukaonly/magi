@@ -151,13 +151,13 @@ const getPermissionStatusKey = (status: PluginPermissionStatus): string => {
 
 const renderPermissionIcon = (status: PluginPermissionStatus) => {
   if (status === 'granted') {
-    return <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-status-success" aria-hidden="true" />;
+    return <ShieldCheck className="h-5 w-5 text-status-success" aria-hidden="true" />;
   }
   if (status === 'denied') {
-    return <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-status-warning" aria-hidden="true" />;
+    return <ShieldAlert className="h-5 w-5 text-status-warning" aria-hidden="true" />;
   }
   if (status === 'not_determined') {
-    return <Shield className="h-5 w-5 text-amber-500" aria-hidden="true" />;
+    return <Shield className="h-5 w-5 text-status-warning" aria-hidden="true" />;
   }
   return <Shield className="h-5 w-5 text-muted-foreground" aria-hidden="true" />;
 };

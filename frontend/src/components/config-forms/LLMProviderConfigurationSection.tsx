@@ -412,7 +412,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                       </span>
                     ) : null}
                     {providerIssues.length > 0 ? (
-                      <span className="block text-[13px] leading-6 text-amber-700 dark:text-amber-300">
+                      <span className="block text-[13px] leading-6 text-status-warning">
                         {formatValidationIssue(providerIssues[0])}
                       </span>
                     ) : null}
@@ -523,7 +523,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             {draftProvider ? (
               <>
                 {draftValidationIssues.length > 0 ? (
-                  <div className="space-y-1 rounded-lg bg-amber-50/75 px-3 py-2.5 text-xs leading-5 text-amber-900 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.18)] dark:bg-amber-500/10 dark:text-amber-100 dark:shadow-[inset_0_0_0_1px_rgba(251,191,36,0.18)]">
+                  <div className="space-y-1 rounded-lg border border-status-warning/30 status-warning px-3 py-2.5 text-xs leading-5">
                     {draftValidationIssues.map((issue, index) => (
                       <p key={`${issue.code}-${issue.serviceName}-${index}`} className="flex gap-2">
                         <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -574,7 +574,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                           onChange={handleDraftProviderPlanChange}
                         />
                         {draftProviderPlanRestrictsBackground ? (
-                          <span className="block text-xs leading-5 text-amber-700 dark:text-amber-300">
+                          <span className="block text-xs leading-5 text-status-warning">
                             {t('llm.providerPlans.backgroundNotice')}
                           </span>
                         ) : null}

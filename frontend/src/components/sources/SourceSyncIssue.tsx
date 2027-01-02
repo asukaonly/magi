@@ -98,7 +98,7 @@ export function SourceSyncIssue({ message, failure, sourceName, onAuthorize, fir
   return (
     <div role="alert" className="rounded-xl bg-muted/60 p-4 text-sm">
       <div className="flex items-start gap-3">
-        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-2">
           <p className="font-medium">{t(recovery?.title ?? 'sourceRecovery.failed')}</p>
           <p className="wrap-break-word text-muted-foreground wrap-anywhere">{guidance}</p>

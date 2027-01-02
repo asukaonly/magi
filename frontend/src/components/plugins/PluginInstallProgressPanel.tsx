@@ -37,7 +37,7 @@ export const PluginInstallProgressPanel = ({
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 text-sm font-medium text-foreground">
             {snapshot.status === 'completed' ? (
-              <CheckCircle2 className={cn(statusIconClassName, 'text-emerald-500')} />
+              <CheckCircle2 className={cn(statusIconClassName, 'text-status-success')} />
             ) : snapshot.status === 'failed' ? (
               <XCircle className={cn(statusIconClassName, 'text-destructive')} />
             ) : (

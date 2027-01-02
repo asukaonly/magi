@@ -313,7 +313,7 @@ export function ProviderServicesEditor({
                 )}
               </div>
               {serviceValidationIssues.length > 0 ? (
-                <div className="space-y-1 rounded-md bg-amber-50/75 px-3 py-2 text-xs leading-5 text-amber-900 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.18)] dark:bg-amber-500/10 dark:text-amber-100 dark:shadow-[inset_0_0_0_1px_rgba(251,191,36,0.18)]">
+                <div className="space-y-1 rounded-md border border-status-warning/30 status-warning px-3 py-2 text-xs leading-5">
                   {serviceValidationIssues.map((issue, index) => (
                     <p key={`${issue.code}-${issue.serviceName}-${index}`} className="flex gap-2">
                       <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

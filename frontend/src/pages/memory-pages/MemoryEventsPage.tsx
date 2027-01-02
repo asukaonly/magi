@@ -199,7 +199,7 @@ export const MemoryEventsPage = () => {
       ) : l1LoadFailed ? (
         <div className="flex min-h-0 flex-1 items-start justify-center px-6 pt-[clamp(3.5rem,11vh,7rem)]" role="alert">
           <div className="max-w-md text-center">
-            <AlertCircle className="mx-auto h-5 w-5 text-red-600" aria-hidden="true" />
+            <AlertCircle className="mx-auto h-5 w-5 text-status-error" aria-hidden="true" />
             <h2 className="mt-3 text-base font-semibold text-[hsl(var(--memory-title))]">
               {t('memory.pages.events.loadFailedTitle')}
             </h2>

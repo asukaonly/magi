@@ -2,10 +2,10 @@ import type { ChatPortraitObservation } from '@/api/modules/memoryPortrait';
 import { cn } from '@/lib/utils';
 
 const dotColors: Record<ChatPortraitObservation['kind'], string> = {
-  reflection: 'bg-amber-600/70',
-  assertion: 'bg-rose-500/70',
-  relationship: 'bg-cyan-600/70',
-  procedure: 'bg-emerald-600/70',
+  reflection: 'bg-status-warning/80',
+  assertion: 'bg-status-error/80',
+  relationship: 'bg-status-info/80',
+  procedure: 'bg-status-success/80',
 };
 
 export const PortraitCard = ({ observation }: { observation: ChatPortraitObservation }) => {

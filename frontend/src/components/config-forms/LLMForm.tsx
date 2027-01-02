@@ -597,7 +597,7 @@ const LLMForm: React.FC<LLMFormProps> = ({
       )}
     >
       {validationIssues.length > 0 ? (
-        <div className="space-y-1 rounded-lg border border-amber-300/55 bg-amber-50/75 px-3 py-2.5 text-xs leading-5 text-amber-900 dark:border-amber-300/25 dark:bg-amber-500/10 dark:text-amber-100">
+        <div className="space-y-1 rounded-lg border border-status-warning/30 status-warning px-3 py-2.5 text-xs leading-5">
           {validationIssues.slice(0, 3).map((issue, index) => (
             <p key={`${issue.code}-${issue.providerId}-${issue.serviceName}-${index}`} className="flex gap-2">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

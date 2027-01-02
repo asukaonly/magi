@@ -112,13 +112,13 @@ export function DelegationCard({
       return <Loader2 className="h-4 w-4 animate-spin text-primary" />;
     }
     if (lifecycle === 'finished' || lifecycle === 'applied') {
-      return <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-status-success" />;
+      return <CheckCircle2 className="h-4 w-4 text-status-success" />;
     }
     if (lifecycle === 'failed') {
-      return <XCircle className="h-4 w-4 text-rose-600 dark:text-status-error" />;
+      return <XCircle className="h-4 w-4 text-status-error" />;
     }
     if (lifecycle === 'cancelled') {
-      return <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-status-warning" />;
+      return <AlertTriangle className="h-4 w-4 text-status-warning" />;
     }
     if (lifecycle === 'discarded') {
       return <Trash2 className="h-4 w-4 text-muted-foreground" />;
@@ -145,8 +145,8 @@ export function DelegationCard({
     <div
       className={cn(
         'rounded-md border bg-card/60 px-3 py-2 text-xs',
-        lifecycle === 'failed' && 'border-rose-300/60 dark:border-status-error/40',
-        lifecycle === 'finished' || lifecycle === 'applied' ? 'border-emerald-300/60 dark:border-status-success/40' : 'border-border/60',
+        lifecycle === 'failed' && 'border-status-error/40',
+        lifecycle === 'finished' || lifecycle === 'applied' ? 'border-status-success/40' : 'border-border/60',
       )}
     >
       <div className="flex items-center justify-between gap-2">
@@ -178,7 +178,7 @@ export function DelegationCard({
       </div>
 
       {actionError && (
-        <div className="mt-2 rounded border border-rose-300/40 bg-rose-50/40 px-2 py-1 text-rose-700 dark:status-error dark:border-status-error/30">
+        <div className="mt-2 rounded border border-status-error/30 status-error px-2 py-1">
           {actionError}
         </div>
       )}
@@ -209,10 +209,10 @@ export function DelegationCard({
             </div>
           )}
           {errorMessage && (
-            <div className="rounded border border-rose-300/40 bg-rose-50/40 px-2 py-1.5 text-rose-800 dark:status-error dark:border-status-error/30">
+            <div className="rounded border border-status-error/30 status-error px-2 py-1.5">
               <div>{errorMessage}</div>
               {errorMessage.toLowerCase().includes('not a git repository') && (
-                <div className="mt-1 text-rose-700/90 dark:text-status-error">
+                <div className="mt-1 text-status-error">
                   {t('chat.delegation.notAGitRepoHint')}
                   <a
                     className="ml-1 inline-flex items-center gap-1 underline"
@@ -251,7 +251,7 @@ export function DelegationCard({
             </div>
           )}
           {applyOutcome && !applyOutcome.applied && applyOutcome.rejects.length > 0 && (
-            <div className="rounded border border-rose-300/40 bg-rose-50/40 px-2 py-1.5 text-rose-800 dark:status-error dark:border-status-error/30">
+            <div className="rounded border border-status-error/30 status-error px-2 py-1.5">
               <div className="font-medium mb-1">{t('chat.delegation.applyFailed')}</div>
               <ul className="list-disc pl-4 font-mono text-[11px]">
                 {applyOutcome.rejects.map((r) => <li key={r}>{r}</li>)}
@@ -288,7 +288,7 @@ export function DelegationCard({
             </div>
           )}
           {lifecycle === 'applied' && (
-            <div className="text-emerald-700 dark:text-status-success inline-flex items-center gap-1">
+            <div className="text-status-success inline-flex items-center gap-1">
               <CheckCircle2 className="h-3 w-3" />
               {t('chat.delegation.appliedNote', {
                 count: applyOutcome?.files_applied?.length ?? filesChanged.length,

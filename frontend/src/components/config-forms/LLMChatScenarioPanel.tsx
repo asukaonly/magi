@@ -137,8 +137,8 @@ export function LLMChatScenarioPanel({
         <div
           role="alert"
           className={cn(
-            'mt-3 flex items-start gap-2 rounded-lg border border-amber-300/45 bg-amber-50/80 px-3 py-2.5 text-xs text-amber-900 shadow-[0_1px_2px_rgba(120,53,15,0.06)] dark:border-amber-300/30 dark:bg-amber-500/10 dark:text-amber-100',
-            isSettingsSurface && 'rounded-md border border-amber-300/40 bg-amber-50/72 px-3 py-2.5 text-amber-900 shadow-none dark:border-amber-300/25 dark:bg-amber-500/10 dark:text-amber-100'
+            'mt-3 flex items-start gap-2 rounded-lg border border-status-warning/30 status-warning px-3 py-2.5 text-xs shadow-[0_1px_2px_hsl(var(--shadow-color)/0.06)]',
+            isSettingsSurface && 'rounded-md shadow-none'
           )}
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

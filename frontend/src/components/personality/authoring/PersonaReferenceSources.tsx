@@ -27,7 +27,7 @@ type Discovery = PersonaReferenceDossier['discovery_status'];
 export function DiscoveryNotice({ status, paused = false }: { status: Discovery; paused?: boolean }) {
   const { t } = useTranslation('onboarding');
   if (!status || status === 'completed') return null;
-  return <span role={paused ? 'alert' : 'status'} className="mt-1 block text-xs leading-5 text-amber-700 dark:text-amber-400">
+  return <span role={paused ? 'alert' : 'status'} className="mt-1 block text-xs leading-5 text-status-warning">
     {paused && <span>{t('personaPreview.reference.discovery.paused')} · </span>}
     {t(`personaPreview.reference.discovery.${status}`)}
   </span>;
@@ -121,7 +121,7 @@ export function PersonaReferenceSources({ dossier, descriptionOnly, onRefresh }:
     <details data-testid="persona-reference-sources" className="rounded-lg border border-border/50 bg-background/60 px-3 py-2 text-xs">
       <summary className="cursor-pointer leading-5 text-foreground">
         <span>{t(`personaPreview.reference.${summary}`, { count: verifiedPages.size })}</span>
-        {failed > 0 && <span className="ml-2 text-amber-700 dark:text-amber-400">
+        {failed > 0 && <span className="ml-2 text-status-warning">
           {t('personaPreview.reference.failedCount', { count: failed })}
         </span>}
         <DiscoveryNotice status={discovery} />

@@ -241,7 +241,7 @@ export function MemoryBackupDialog({
               </p>
             </div>
           ) : (
-            <label className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm">
+            <label className="flex items-start gap-3 rounded-xl border border-status-warning/25 bg-[hsl(var(--status-warning-bg)/0.38)] px-4 py-3 text-sm">
               <Checkbox
                 className="mt-1"
                 checked={plaintextConfirmed}

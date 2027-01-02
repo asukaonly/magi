@@ -54,7 +54,7 @@ export function MemoryOperationProgress({
         active
           ? 'border-primary/25 bg-primary/6'
           : succeeded
-            ? 'border-emerald-500/20 bg-emerald-500/5'
+            ? 'border-status-success/25 bg-[hsl(var(--status-success-bg)/0.4)]'
             : 'border-destructive/20 bg-destructive/5'
       }`}
       aria-live="polite"
@@ -64,7 +64,7 @@ export function MemoryOperationProgress({
           {active ? (
             <LoaderCircle className="mt-0.5 h-5 w-5 flex-none animate-spin text-primary" />
           ) : succeeded ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 flex-none text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="mt-0.5 h-5 w-5 flex-none text-status-success" />
           ) : (
             <XCircle className="mt-0.5 h-5 w-5 flex-none text-destructive" />
           )}
@@ -111,7 +111,7 @@ export function MemoryOperationProgress({
             />
           </div>
           {pollingInterrupted ? (
-            <p role="status" className="text-xs leading-5 text-amber-700 dark:text-amber-300">
+            <p role="status" className="text-xs leading-5 text-status-warning">
               {t('settings.memory.dataManagement.operation.reconnecting')}
             </p>
           ) : null}

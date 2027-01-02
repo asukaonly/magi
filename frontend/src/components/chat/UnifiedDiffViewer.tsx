@@ -97,10 +97,10 @@ export function UnifiedDiffViewer({
         </div>
         <div className="flex items-center gap-2 text-[11px]">
           {parsed.additions > 0 && (
-            <span className="text-emerald-600 dark:text-status-success">+{parsed.additions}</span>
+            <span className="text-status-success">+{parsed.additions}</span>
           )}
           {parsed.deletions > 0 && (
-            <span className="text-rose-600 dark:text-status-error">-{parsed.deletions}</span>
+            <span className="text-status-error">-{parsed.deletions}</span>
           )}
         </div>
       </button>
@@ -115,8 +115,8 @@ export function UnifiedDiffViewer({
               key={idx}
               className={cn(
                 'whitespace-pre px-3',
-                line.kind === 'add' && 'bg-emerald-50/40 text-emerald-800 dark:status-success',
-                line.kind === 'del' && 'bg-rose-50/40 text-rose-800 dark:status-error',
+                line.kind === 'add' && 'status-success',
+                line.kind === 'del' && 'status-error',
                 line.kind === 'hunk' && 'bg-muted/40 text-muted-foreground',
                 line.kind === 'header' && 'text-muted-foreground',
                 line.kind === 'meta' && 'text-muted-foreground',
