@@ -158,8 +158,26 @@ class LLMResolvedImageGenerationModelMetaModel(LLMResolvedModelMetaModel):
     native_protocol: str = Field(default="custom")
 
 
+class LLMChatModelNotice(BaseModel):
+    """An official route change for exact model IDs on a particular account plan."""
+
+    models: list[str] = Field(min_length=1)
+    hosts: list[str] = Field(min_length=1)
+    provider_plan: str | None = None
+    kind: Literal["retirement", "redirect", "existing_projects", "retention"]
+    replacement: str = Field(min_length=1)
+    shutdown_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @model_validator(mode="after")
+    def validate_shutdown_date(self) -> "LLMChatModelNotice":
+        if (self.kind == "retirement") != (self.shutdown_date is not None):
+            raise ValueError("Only retirements require a shutdown date")
+        return self
+
+
 class LLMProviderMetaModel(BaseModel):
     id: str
+    chat_model_notices: list[LLMChatModelNotice] = Field(default_factory=list)
     recommended_models: list[str] | None = Field(default=None, exclude=True)
     display_name: Optional[str] = Field(default=None)
     description: Optional[str] = Field(default=None)
@@ -228,6 +246,7 @@ class LLMProviderCatalogEntryModel(BaseModel):
     """Resolved catalog entry for a provider instance."""
 
     id: str
+    chat_model_notices: list[LLMChatModelNotice] = Field(default_factory=list)
     provider_type: str
     source: str = Field(default="builtin")
     display_name: Optional[str] = Field(default=None)

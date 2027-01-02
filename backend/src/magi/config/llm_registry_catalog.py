@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 from .models import LLMProvider, LLMProviderSettings, LLMSelectionSettings
 from .llm_registry_model_resolution import (
@@ -63,6 +64,7 @@ def _build_builtin_template_entry(
     return LLMProviderCatalogEntryModel(
         id=provider_meta.id,
         provider_type=provider_meta.id,
+        chat_model_notices=provider_meta.chat_model_notices,
         source="builtin",
         display_name=provider_meta.display_name,
         description=provider_meta.description,
@@ -108,14 +110,27 @@ def build_provider_catalog(
             allowed.update(model.id for model in plan.chat_models or [])
             allowed.update(model.id for model in plan.embedding_models or [])
             allowed.update(model.id for model in plan.image_generation_models or [])
-        allowed.update(selection.model for selection in (selections or {}).values()
-                       if selection.provider_id == entry.id)
+        saved = {selection.model for selection in (selections or {}).values() if selection.provider_id == entry.id}
         settings = provider_settings_by_id.get(entry.id)
         if settings is not None:
-            allowed.update(settings.custom_models)
-            allowed.update(settings.model_metadata_overrides)
+            saved.update(settings.custom_models)
+            saved.update(settings.model_metadata_overrides)
             if settings.custom_default_model:
-                allowed.add(settings.custom_default_model)
+                saved.add(settings.custom_default_model)
+        allowed.update(saved)
+        if entry.chat_model_notices and settings is not None:
+            # A saved selection may need a migration target outside the first-run menu.
+            endpoint = (settings.services.chat.base_url or "").strip() or (settings.base_url or "").strip()
+            try:
+                host = urlsplit(endpoint or entry.default_base_url or "").hostname
+            except ValueError:
+                host = None
+            selected = {item.casefold() for item in saved}
+            for notice in entry.chat_model_notices:
+                if host in notice.hosts and entry.provider_plan == notice.provider_plan and any(
+                    model.casefold() in selected for model in notice.models
+                ):
+                    allowed.add(notice.replacement)
         entry.resolved_chat_models = [model for model in entry.resolved_chat_models if model.id in allowed]
         entry.resolved_embedding_models = [model for model in entry.resolved_embedding_models if model.id in allowed]
         entry.image_generation_models = [model for model in entry.image_generation_models if model.id in allowed]
@@ -167,6 +182,7 @@ def _build_saved_provider_entry(
     return LLMProviderCatalogEntryModel(
         id=provider_id,
         provider_type=provider_type or "custom",
+        chat_model_notices=provider_meta.chat_model_notices if provider_meta else [],
         source="custom" if is_custom else "builtin",
         display_name=_saved_provider_display_name(
             registry,

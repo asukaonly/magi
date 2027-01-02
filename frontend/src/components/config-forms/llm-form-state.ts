@@ -620,6 +620,8 @@ export const applySelectionDefaults = (
   }
 
   const models = resolvedModels.chat_models.filter((model) => !model.hidden);
+  // Older IDs and account-specific deployments may be absent from the current presets.
+  if (selection.model && !models.some((model) => model.id === selection.model)) return;
   const preferredModelId = selection.model || resolveProviderDefaultModel(registry, providerId, provider, scenario || 'core');
   const matchedModel = models.find((model) => model.id === preferredModelId);
   const fallbackModel = matchedModel || models[0];

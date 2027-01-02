@@ -18,6 +18,7 @@ import {
 import { LLMProviderModelEditor } from '@/components/config-forms/LLMProviderModelEditor';
 import { LLMProviderModelListPane } from '@/components/config-forms/LLMProviderModelListPane';
 import { ProviderModelDiscovery } from './ProviderModelDiscovery';
+import { ChatModelNotice } from './ChatModelNotice';
 import { ProviderConnectionTest } from './ProviderConnectionTest';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -322,6 +323,9 @@ export function ProviderServicesEditor({
                 </div>
               ) : null}
 
+              {serviceName === 'chat' && selectedModel && (
+                <ChatModelNotice registry={draftRegistry} provider={draftProvider} model={selectedModel.id} />
+              )}
               <div className="grid gap-3 lg:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
                 <LLMProviderModelListPane
                   models={serviceModels}

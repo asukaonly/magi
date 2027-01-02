@@ -1126,6 +1126,10 @@
       "image": "Image"
     },
     "warnings": {
+      "retirement": "The provider lists {{date}} as the shutdown date for {{model}}. Switch to {{replacement}} and test the connection again.",
+      "redirect": "The provider routes {{model}} requests to {{replacement}}. Check the new model’s capabilities and pricing.",
+      "retention": "{{model}} requires 30-day data retention unless your organization qualifies for zero data retention. If this conflicts with your policy, consider {{replacement}}.",
+      "existingProjects": "Only existing projects can use {{model}}. Requests route to {{replacement}} at its rates. Select {{replacement}} for new projects.",
       "coreVisionMissing": "The current core model does not support image input. If chat receives images, runtime will return a clear error."
     },
     "completeSelections": "Choose an enabled provider and model for each scenario before continuing.",

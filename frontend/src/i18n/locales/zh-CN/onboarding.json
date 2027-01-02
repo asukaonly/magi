@@ -1126,6 +1126,10 @@
       "image": "生图"
     },
     "warnings": {
+      "retirement": "{{model}} 的官方停用日期为 {{date}}。建议改用 {{replacement}}，并重新测试连接。",
+      "redirect": "服务商已将 {{model}} 的请求转至 {{replacement}}。请核对新模型的能力和价格。",
+      "retention": "除获准使用零数据保留的组织外，使用 {{model}} 需要允许服务商保留数据 30 天。若不符合你的数据要求，可考虑 {{replacement}}。",
+      "existingProjects": "仅老项目能继续用 {{model}}，请求会转至 {{replacement}} 并按新模型计费。新项目请直接选择 {{replacement}}。",
       "coreVisionMissing": "当前核心模型不支持图片输入。如果聊天中上传图片，会在运行时返回明确错误提示。"
     },
     "completeSelections": "请先为每个场景选择已启用的服务商和模型，再继续下一步。",

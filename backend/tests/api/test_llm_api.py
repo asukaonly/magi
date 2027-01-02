@@ -261,3 +261,43 @@ def test_preview_separates_same_id_plans_custom_instances_and_standard_templates
     assert standard["provider_plan"] is None
     assert standard["default_base_url"] != entries["dashscope"]["default_base_url"]
     assert standard["resolved_embedding_models"]
+
+
+def test_official_catalog_distinguishes_decommissioned_and_redirected_model_ids():
+    result = _build_client().post("/api/llm/providers/catalog", json={"providers": {
+        "subscription": {"provider_type": "minimax", "provider_plan": "tokenplan"},
+        "proxy": {"provider_type": "custom", "base_url": "https://private.invalid/v1"},
+    }})
+    assert result.status_code == 200
+    catalog = {item["id"]: item for item in result.json()["data"]["providers"]}
+    assert catalog["proxy"]["chat_model_notices"] == []
+    assert catalog["subscription"]["chat_model_notices"] == catalog["minimax"]["chat_model_notices"]
+    notices = catalog["minimax"]["chat_model_notices"]
+    assert [(item["provider_plan"], item["kind"]) for item in notices] == [
+        (None, "retirement"), ("tokenplan", "redirect"),
+    ]
+    assert notices[0]["shutdown_date"] == "2026-11-18"
+    assert "api.minimax.io" in notices[1]["hosts"]
+    rules = {model: item for item in catalog["gemini"]["chat_model_notices"] for model in item["models"]}
+    assert rules["gemini-3.5-flash"]["replacement"] == "gemini-3.6-flash"
+    assert rules["gemini-4-argon"]["kind"] == "existing_projects"
+    assert "gemini-3.5-flash-lite" not in rules
+    assert catalog["openai"]["chat_model_notices"][0]["shutdown_date"] == "2027-01-14"
+    for provider in catalog.values():
+        for rule in provider["chat_model_notices"]:
+            assert not {provider["default_model"], provider["default_classify_model"]}.intersection(rule["models"])
+
+
+def test_catalog_exposes_migration_target_only_for_relevant_official_accounts():
+    result = _build_client().post("/api/llm/providers/catalog", json={"providers": {
+        "saved": {"provider_type": "gemini", "custom_models": ["gemini-3.5-flash"]},
+        "private": {"provider_type": "anthropic", "custom_models": ["claude-opus-5-6"]},
+        "other": {"provider_type": "gemini", "custom_models": ["gemini-3.5-flash"],
+                  "services": {"chat": {"base_url": "https://gateway.invalid/v1"}}},
+    }})
+    assert result.status_code == 200
+    catalog = {item["id"]: item for item in result.json()["data"]["providers"]}
+    models = {key: {item["id"] for item in entry["resolved_chat_models"]} for key, entry in catalog.items()}
+    assert {"gemini-3.5-flash", "gemini-3.6-flash"} <= models["saved"]
+    assert "gemini-3.6-flash" not in models["other"] | models["gemini"]
+    assert "claude-opus-5-5" in models["private"] and "claude-opus-5-5" not in models["anthropic"]

@@ -13,6 +13,7 @@ import {
   type LLMSelectionConfig,
 } from '@/api/modules/config';
 import { SelectField } from '@/components/config-forms/fields';
+import { ChatModelNotice } from './ChatModelNotice';
 import { cn } from '@/lib/utils';
 
 interface LLMChatScenarioPanelProps {
@@ -72,12 +73,11 @@ export function LLMChatScenarioPanel({
   const models = provider
     ? resolveProviderModels(registry, selection.provider_id, provider).chat_models.filter((model) => !model.hidden)
     : [];
-  const modelOptions = models
-    .map((model) => ({
-      label: model.label || model.id,
-      value: model.id,
-    }))
-    .sort(compareOptionLabels);
+  const modelOptions = models.map((model) => ({ label: model.label || model.id, value: model.id }));
+  if (selection.model && !models.some((model) => model.id === selection.model)) {
+    modelOptions.push({ label: selection.model, value: selection.model });
+  }
+  modelOptions.sort(compareOptionLabels);
 
   return (
     <>
@@ -126,6 +126,7 @@ export function LLMChatScenarioPanel({
         </label>
       </div>
 
+      {provider && <ChatModelNotice registry={registry} provider={provider} model={selection.model} />}
       {isPluginSelection ? (
         <p className="mt-3 text-xs text-muted-foreground" role={unavailablePlugin ? 'alert' : undefined}>
           {t(unavailablePlugin ? 'llm.modelSelection.pluginUnavailable' : 'llm.modelSelection.pluginManualModel')}

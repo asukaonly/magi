@@ -193,8 +193,18 @@ export interface LLMProviderFieldConfig {
   options?: string[];
 }
 
+export interface LLMChatModelNotice {
+  models: string[];
+  hosts: string[];
+  provider_plan: string | null;
+  kind: 'retirement' | 'redirect' | 'existing_projects' | 'retention';
+  replacement: string;
+  shutdown_date: string | null;
+}
+
 export interface LLMProviderMeta {
   id: string;
+  chat_model_notices?: LLMChatModelNotice[];
   provider_type?: LLMProvider | string;
   source?: 'builtin' | 'custom';
   display_name?: string;

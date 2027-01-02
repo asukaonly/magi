@@ -6,6 +6,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { configApi, DEFAULT_SYSTEM_CONFIG, type LLMConfig } from '../api/modules/config';
 import LLMForm from '../components/config-forms/LLMForm';
+import { ChatModelNotice } from '../components/config-forms/ChatModelNotice';
 import { buildRegistryFromCatalog, normalizeLLMConfig } from '../components/config-forms/llm-form-state';
 import { LLMRerankerModelPanel } from '../components/config-forms/LLMRerankerModelPanel';
 
@@ -22,6 +23,10 @@ vi.mock('../api/modules/config', async () => {
         id: 'openai',
         display_name: 'OpenAI',
         description: 'General purpose',
+        chat_model_notices: [{
+          models: ['gpt-4o'], hosts: ['api.openai.com'], provider_plan: null, kind: 'retirement',
+          replacement: 'gpt-6-luna', shutdown_date: '2027-01-14',
+        }],
         icon: 'openai',
         default_model: 'gpt-5.2',
         default_classify_model: 'gpt-4.1-mini',
@@ -712,6 +717,7 @@ vi.mock('../api/modules/config', async () => {
       source: provider.provider_type === 'custom' ? 'custom' : 'builtin',
       display_name: provider.display_name || builtinMeta?.display_name || providerId,
       description: builtinMeta?.description,
+      chat_model_notices: builtinMeta?.chat_model_notices,
       icon: provider.provider_type === 'custom' ? 'custom' : builtinMeta?.icon,
       default_model: provider.custom_default_model || builtinMeta?.default_model || resolved.chat_models[0]?.id,
       default_classify_model:
@@ -1626,6 +1632,54 @@ describe('config forms', () => {
     });
   });
 
+  it('keeps a saved chat ID outside the current menu until the user explicitly changes it', async () => {
+    const user = userEvent.setup();
+    const saved = structuredClone(llmValue);
+    saved.selections.core.provider_id = 'openai';
+    saved.selections.core.model = 'gpt-4o';
+    const config = buildRegistryFromCatalog(await configApi.getLLMProviderCatalog(), null);
+    const normalized = normalizeLLMConfig(saved, config);
+    expect(normalized.selections.core).toMatchObject(saved.selections.core);
+    render(<LLMFormHarness initialValue={saved} quickMode />);
+    const card = await screen.findByTestId('llm-scenario-core');
+    expect(await within(card).findByRole('alert')).toHaveTextContent('llm.warnings.retirement');
+    const select = within(card).getByLabelText('llm.fields.model');
+    expect(select).toHaveTextContent('gpt-4o');
+    await user.click(select);
+    await user.click(screen.getByRole('button', { name: 'GPT-5.2' }));
+    await waitFor(() => expect(within(card).queryByText('llm.warnings.retirement')).not.toBeInTheDocument());
+    expect(select).toHaveTextContent('GPT-5.2');
+  });
+
+  it('scopes retirement and redirect notices to exact model IDs, hosts, plans and provider types', () => {
+    const registry = buildRegistryFromCatalog({ providers: [{
+      id: 'minimax', default_base_url: 'https://api.minimaxi.com/v1',
+      chat_model_notices: [
+        { models: ['MiniMax-M2.7'], hosts: ['api.minimaxi.com'], provider_plan: null,
+          kind: 'retirement', replacement: 'MiniMax-M3.1-Flash', shutdown_date: '2026-11-18' },
+        { models: ['MiniMax-M2.7'], hosts: ['api.minimaxi.com'], provider_plan: 'tokenplan',
+          kind: 'redirect', replacement: 'MiniMax-M3.1-Flash', shutdown_date: null },
+      ],
+    }] }, null);
+    const provider = structuredClone(llmValue.providers.openai);
+    provider.provider_type = 'minimax';
+    provider.base_url = '';
+    provider.services.chat.base_url = '  ';
+    const props = { registry, provider, model: 'MiniMax-M2.7' };
+    const { rerender } = render(<ChatModelNotice {...props} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('llm.warnings.retirement');
+    rerender(<ChatModelNotice {...props} provider={{ ...provider, provider_plan: 'tokenplan' }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('llm.warnings.redirect');
+    rerender(<ChatModelNotice {...props} model="MiniMax-M2.7-special" />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    rerender(<ChatModelNotice {...props} provider={{ ...provider, provider_type: 'custom' }} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    provider.base_url = 'https://api.minimaxi.com/v1';
+    provider.services.chat.base_url = 'https://api.minimaxi.com.proxy.invalid/v1';
+    rerender(<ChatModelNotice {...props} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('lets user switch the core scenario model and shows vision warning', async () => {
     const user = userEvent.setup();
 
@@ -1938,6 +1992,10 @@ describe('config forms', () => {
           source: 'builtin',
           display_name: 'OpenAI',
           description: 'General purpose',
+        chat_model_notices: [{
+          models: ['gpt-4o'], hosts: ['api.openai.com'], provider_plan: null, kind: 'retirement',
+          replacement: 'gpt-6-luna', shutdown_date: '2027-01-14',
+        }],
           icon: 'openai',
           default_model: 'alpha-model',
           default_classify_model: 'alpha-model',

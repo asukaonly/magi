@@ -27,6 +27,7 @@ import { ONBOARDING_FIELD_CLASS } from './onboardingStyles';
 import { SELECTED_SURFACE_CLASS } from '@/components/ui/formStyles';
 
 import { OnboardingModelFields } from './OnboardingModelFields';
+import { ChatModelNotice } from '@/components/config-forms/ChatModelNotice';
 import { isMaskedApiKey, providerRequiresApiKey } from './onboardingProviderConfig';
 import { getPlanEndpointValue } from '@/components/config-forms/llm-provider-plans';
 import { useOnboardingProviderSelection } from './useOnboardingProviderSelection';
@@ -362,6 +363,10 @@ export function LLMSetupStep({
                   />
                 ) : null}
               </OnboardingModelFields>
+              <ChatModelNotice registry={registry} provider={activeProvider} model={currentCoreModel} />
+              {currentContextModel !== currentCoreModel && value.selections.auxiliary.provider_id === value.selections.core.provider_id && (
+                <ChatModelNotice registry={registry} provider={activeProvider} model={currentContextModel} />
+              )}
 
               {localEmbeddingState === 'ready' ? (
                 <div role="status" data-testid="llm-setup-local-embedding-ready" className="flex items-center gap-2 text-xs text-muted-foreground">
