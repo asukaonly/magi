@@ -153,16 +153,17 @@ def _response_usage(response: Any) -> dict[str, Any] | None:
     usage = response.usage
     if usage is None:
         return None
-    details = usage.input_tokens_details
-    writes = getattr(details, "cache_write_tokens_details", None)
-    if hasattr(writes, "model_dump"):
-        writes = writes.model_dump()
+    details = getattr(usage, "input_tokens_details", None)
+    if hasattr(details, "model_dump"):
+        details = details.model_dump(exclude_none=True)
+    if not isinstance(details, dict):
+        details = {key: getattr(details, key) for key in (
+            "cached_tokens", "cache_write_tokens", "cache_write_tokens_details",
+        ) if getattr(details, key, None) is not None}
     return {"prompt_tokens": usage.input_tokens, "completion_tokens": usage.output_tokens,
             "total_tokens": usage.total_tokens,
             "service_tier": getattr(response, "service_tier", None),
-            "prompt_tokens_details": {"cached_tokens": getattr(details, "cached_tokens", 0),
-                                      "cache_write_tokens": getattr(details, "cache_write_tokens", 0),
-                                      "cache_write_tokens_details": writes},
+            "prompt_tokens_details": details or None,
             "completion_tokens_details": {"reasoning_tokens": getattr(usage.output_tokens_details, "reasoning_tokens", 0)}}
 
 
@@ -319,7 +320,7 @@ async def create_completion(client: Any, *, provider: str, **kwargs: Any) -> Any
         scope = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         result = await client.responses.create(**_responses_kwargs(kwargs, scope=scope))
     else:
-        if provider == "openai" and kwargs.get("stream"):
+        if provider in {"openai", "dashscope", "kimi"} and kwargs.get("stream"):
             kwargs["stream_options"] = {**(kwargs.get("stream_options") or {}), "include_usage": True}
         reasoning_chat = _OPENAI_REASONING_CHAT.match(model)
         if "max_tokens" in kwargs and (

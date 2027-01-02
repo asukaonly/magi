@@ -233,7 +233,7 @@ async def test_output_limit_is_distinct_from_transport_failure(streaming):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider", ["openai", "custom"])
+@pytest.mark.parametrize("provider", ["openai", "dashscope", "kimi", "custom", "glm"])
 @pytest.mark.parametrize("kind", ["text", "tool", "direct"])
 @pytest.mark.parametrize("tail", [True, False])
 async def test_chat_usage_options_are_endpoint_scoped(provider, kind, tail):
@@ -258,7 +258,7 @@ async def test_chat_usage_options_are_endpoint_scoped(provider, kind, tail):
             payload = (await bridge.chat_with_tools_stream("test", messages, tool_catalog("lookup"))).provider_response
             assert (payload.usage.total_tokens if payload.usage else None) == (7 if tail else None)
     assert len(requests) == 1
-    assert requests[0][1].get("stream_options") == ({"include_usage": True} if provider == "openai" else None)
+    assert requests[0][1].get("stream_options") == ({"include_usage": True} if provider in {"openai", "dashscope", "kimi"} else None)
 
 
 @pytest.mark.asyncio
@@ -364,3 +364,62 @@ async def test_span_depth_matches_sent_effort(monkeypatch, stream, tools):
     assert row.thinking_enabled
     assert row.response_preview == ("Requested tools: lookup" if tools else "hello")
     assert row.response_preview == store.upsert_span.await_args.args[0].output_preview
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider,model", [("dashscope", "qwen4-35b-a3b"), ("kimi", "kimi-k3.2-flash")])
+@pytest.mark.parametrize("kind", ["text", "tools", "length"])
+async def test_usage_tail_reaches_exactly_one_billing_event(monkeypatch, provider, model, kind):
+    from magi.llm.output_limit import OutputLimitReached
+
+    sent, records = [], []
+    header = {"type": "message", "id": "test", "object": "chat.completion.chunk", "created": 1, "model": model}
+    details = {"cached_tokens": 300}
+    if provider == "kimi":
+        details.update(cache_write_tokens=400, cache_write_tokens_details={"ttl_1h_tokens": 100, "ttl_5m_tokens": 300})
+    else:
+        details.update(cache_creation_input_tokens=400, cache_creation={"ephemeral_1h_input_tokens": 100})
+    finish = "length" if kind == "length" else "stop"
+    chunks = [
+        {**header, "choices": [{"index": 0, "delta": {"content": "hi"}, "finish_reason": finish}], "usage": None},
+        {**header, "choices": [], "usage": {
+            "prompt_tokens": 1000, "completion_tokens": 23, "total_tokens": 1023,
+            "prompt_tokens_details": details, "completion_tokens_details": {"reasoning_tokens": 20},
+        }},
+    ]
+
+    async def record(**kwargs):
+        records.append(kwargs)
+
+    async with client_for([chunks], sent) as client:
+        bridge = bridge_for(client, model)
+        bridge.llm._provider = provider
+        monkeypatch.setattr(bridge._operations, "_emit_usage_event", record)
+        messages = [{"role": "user", "content": "hi"}]
+        if kind == "tools":
+            await bridge.chat_with_tools_stream("test", messages, tool_catalog("lookup"))
+        elif kind == "length":
+            with pytest.raises(OutputLimitReached):
+                _ = [e async for e in bridge.chat_response_stream("test", messages)]
+        else:
+            events = [e async for e in bridge.chat_response_stream("test", messages)]
+            assert [e.usage["total_tokens"] for e in events if e.kind == "usage"] == [1023]
+
+    assert sent[0][1]["stream_options"] == {"include_usage": True}
+    span, = records
+    assert span["success"] is (kind != "length")
+    usage = span["usage"]
+    assert usage.cache_fields_seen and usage.cache_read_tokens == 300
+    assert usage.cache_write_tokens == 400 and usage.cache_write_1h_tokens == 100
+    assert (usage.prompt_tokens, usage.completion_tokens, usage.reasoning_tokens) == (1000, 23, 20)
+    assert usage.total_tokens == 1023
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cached,seen", [(None, False), (0, True)])
+async def test_responses_distinguishes_absent_cache_details_from_an_explicit_zero(cached, seen):
+    payload = response()
+    payload["usage"]["input_tokens_details"] = {} if cached is None else {"cached_tokens": cached}
+    async with client_for([payload], []) as client:
+        result = await bridge_for(client).chat_response("test", [{"role": "user", "content": "hi"}])
+    assert result.usage.cache_fields_seen is seen

@@ -61,9 +61,13 @@ def _usage_value(obj: Any, key: str) -> Any:
     return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
 
 
-def _openai_cache_write_12h_tokens(usage: Any) -> int:
+def _cache_write_ttls(usage: Any) -> tuple[int, int]:
+    """Read the one- and twelve-hour subsets without adding them to the write total."""
     details = _usage_value(usage, "prompt_tokens_details")
-    return _nested_int(details, "cache_write_tokens_details", "ttl_12h_tokens")
+    one_hour = _nested_int(details, "cache_write_tokens_details", "ttl_1h_tokens")
+    if not one_hour:
+        one_hour = _nested_int(details, "cache_creation", "ephemeral_1h_input_tokens")
+    return one_hour, _nested_int(details, "cache_write_tokens_details", "ttl_12h_tokens")
 
 
 def _nested_int(obj: Any, outer: str, inner: str) -> int:
@@ -86,7 +90,7 @@ def _openai_cache_read_tokens(usage: Any) -> int:
     nested = _nested_int(usage, "prompt_tokens_details", "cached_tokens")
     if nested:
         return nested
-    return int(getattr(usage, "prompt_cache_hit_tokens", 0) or 0)
+    return int(_usage_value(usage, "prompt_cache_hit_tokens") or 0)
 
 
 def _openai_cache_write_tokens(usage: Any) -> int:
@@ -96,18 +100,18 @@ def _openai_cache_write_tokens(usage: Any) -> int:
 
 
 def _openai_cache_fields_seen(usage: Any) -> bool:
-    details = getattr(usage, "prompt_tokens_details", None)
+    details = _usage_value(usage, "prompt_tokens_details")
     if details is not None and (
         any(_usage_value(details, key) is not None for key in ("cached_tokens", "cache_write_tokens", "cache_creation_input_tokens"))
     ):
         return True
-    return hasattr(usage, "prompt_cache_hit_tokens") or hasattr(usage, "prompt_cache_miss_tokens")
+    return any(_usage_value(usage, key) is not None for key in ("prompt_cache_hit_tokens", "prompt_cache_miss_tokens"))
 
 
 def _anthropic_cache_fields_seen(usage: Any) -> bool:
-    if hasattr(usage, "cache_read_input_tokens") or hasattr(usage, "cache_creation_input_tokens"):
-        return True
-    return getattr(usage, "cache_creation", None) is not None
+    return any(_usage_value(usage, key) is not None for key in (
+        "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation",
+    ))
 
 
 def _usage_event_timing_ms(latency_ms: int) -> tuple[int, int]:
@@ -144,10 +148,13 @@ class ProviderBridgeResponseMixin:
 
     @staticmethod
     def _extract_openai_stream_usage(usage_data: Any) -> ProviderUsage | None:
-        if getattr(usage_data, "prompt_tokens", None) is None or getattr(usage_data, "completion_tokens", None) is None:
+        raw_prompt = _usage_value(usage_data, "prompt_tokens")
+        raw_completion = _usage_value(usage_data, "completion_tokens")
+        if raw_prompt is None or raw_completion is None:
             return None
-        prompt, completion = int(usage_data.prompt_tokens), int(usage_data.completion_tokens)
-        total = getattr(usage_data, "total_tokens", None)
+        prompt, completion = int(raw_prompt), int(raw_completion)
+        total = _usage_value(usage_data, "total_tokens")
+        one_hour, twelve_hours = _cache_write_ttls(usage_data)
         return ProviderUsage(
             prompt_tokens=prompt,
             completion_tokens=completion,
@@ -157,7 +164,8 @@ class ProviderBridgeResponseMixin:
             ),
             cache_read_tokens=_openai_cache_read_tokens(usage_data),
             cache_write_tokens=_openai_cache_write_tokens(usage_data),
-            cache_write_12h_tokens=_openai_cache_write_12h_tokens(usage_data),
+            cache_write_1h_tokens=one_hour,
+            cache_write_12h_tokens=twelve_hours,
             service_tier=_usage_value(usage_data, "service_tier"),
             cache_fields_seen=_openai_cache_fields_seen(usage_data),
         )
@@ -474,7 +482,8 @@ class ProviderBridgeResponseMixin:
         usage: ProviderUsage | None,
     ) -> dict[str, Any]:
         tokens = (usage or ProviderUsage()).trace_counts()
-        if self._provider_name() == "kimi" and (context.get("billing") or {}).get("cache_ttl") == "1h":
+        if (self._provider_name() == "kimi" and (context.get("billing") or {}).get("cache_ttl") == "1h"
+                and not tokens["cache_write_1h_tokens"] and not tokens["cache_write_12h_tokens"]):
             tokens["cache_write_1h_tokens"] = tokens["cache_write_tokens"]
         return {
             **self._usage_event_identity_attributes(context),
