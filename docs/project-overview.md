@@ -34,7 +34,7 @@ Current release expectations are:
 - the Windows package check starts the service through the desktop's stdin bootstrap and uses the owner's authenticated gateway to obtain a pairing grant. The macOS check also covers the standalone Unix management channel
 - the release job downloads both candidates by platform from the verified run ID. A release resumed after the artifacts expire requests fresh full CI before tagging
 - the desktop CI matrix pins Rust and stages the upstream ripgrep executable for each platform after verifying its digest
-- release builds use the digest-verified standalone CPython archive for both the freezer virtual environment and plugin runtime. The target-specific files in `scripts/release-requirements/` pin the freezer, its hooks and Python dependencies. To refresh a platform lock, run `uv pip compile scripts/release-requirements/build.in --upgrade --python-version 3.13.18 --python-platform "$target" --no-emit-package magi --no-emit-package magi-plugin-sdk --no-header --no-annotate -o "scripts/release-requirements/$target.txt"` from the repository root and validate both packages
+- release builds use the digest-verified standalone CPython archive for both the freezer virtual environment and plugin runtime. The target-specific files in `scripts/release-requirements/` pin the freezer, its hooks and Python dependencies. To refresh a platform lock, run `MACOSX_DEPLOYMENT_TARGET=15.0 uv pip compile scripts/release-requirements/build.in --upgrade --python-version 3.13.18 --python-platform "$target" --no-emit-package magi --no-emit-package magi-chat-storage --no-emit-package magi-plugin-sdk --no-header --no-annotate -o "scripts/release-requirements/$target.txt"` from the repository root and validate both packages
 - standalone Mac package metadata reads the service protocol from the bundled executable and rejects an executable whose version differs from the release version
 - starting with v0.1.37, release jobs upload assets to a draft. After both platform jobs succeed, the final job checks all desktop and standalone assets and verifies that both updater entries reference the tagged downloads and uploaded signatures. It then publishes that draft automatically. A failed job leaves the draft unpublished
 - signing uses the protected GitHub `release` environment. The asset check and publication need only the repository token and run after the approved signing jobs
@@ -104,13 +104,12 @@ patched source checksums on every run. With no unpatched reachability exceptions
 remaining, there is no calendar-based waiver to renew. Changing the GLib source,
 resolution, or advisory still fails the gate and requires a fresh review.
 
-The Python audit allows only the unfixed Pillow 13.0.0
-[CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) finding
-while application code has no references to Pillow image arithmetic. PyInstaller
-excludes both `PIL.ImageMath` and its native extension. The macOS and Windows
-service bundle checks reject any copy of the extension. A published fix version,
-a different affected version or any additional advisory fails this exception.
-Upgrade both release locks and remove the exception when a fixed wheel ships.
+The Python gate audits the installed backend environment and each desktop
+release lock independently. Each lock includes all transitive dependencies,
+so CI checks the exact versions without resolving platform-specific wheels
+on Linux. Both targets use Pillow 13.1.0 or later. The Python audit has no
+advisory exceptions. PyInstaller excludes the unused `PIL.ImageMath` module
+and the bundled service checks reject its native extension on both platforms.
 
 The 2026-11-18 frontend review found no published fix for
 [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf).

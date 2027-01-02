@@ -51,7 +51,7 @@ onnxruntime==1.32.0
 openai==3.57.0
 packaging==26.3
 pefile==2024.8.26
-pillow==13.0.0
+pillow==13.1.0
 pillow-heif==1.8.1
 pip==26.3
 playwright==1.65.2

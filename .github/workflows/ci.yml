@@ -181,7 +181,13 @@ jobs:
         run: python -m pip install pip-audit==2.10.1
 
       - name: Audit Python dependencies
-        run: python scripts/check-python-advisories.py
+        run: python -m pip_audit --local --skip-editable
+
+      - name: Audit locked desktop Python dependencies
+        run: |
+          for lock in scripts/release-requirements/*.txt; do
+            python -m pip_audit --no-deps --disable-pip -r "$lock"
+          done
 
       - name: Run backend smoke validation
         run: ./scripts/run-backend-smoke.sh

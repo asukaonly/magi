@@ -189,7 +189,7 @@ def build_pyinstaller_command(
         "--noconfirm",
         "--clean",
         "--onedir",
-        # Magi does not use image arithmetic. Keep CVE-2026-137940 out of the worker.
+        # Keep unused Pillow image arithmetic out of the worker.
         "--exclude-module",
         "PIL.ImageMath",
         "--exclude-module",
