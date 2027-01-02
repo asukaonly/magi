@@ -11,7 +11,7 @@ from ..config.models import AppConfig, LLMScenario, ModelVendor, ThinkingDepth
 from ..config.vendor_detection import detect_vendor_from_hints
 from ..core.reasoning import ReasoningEffort, ReasoningOptions
 from .connection import resolve_base_url, transport_for
-from .openai_transport import openai_reasoning_effort
+from .openai_transport import openai_model_family, openai_reasoning_effort
 from .reasoning_dialect import (
     ReasoningDialect,
     anthropic_thinking_is_adaptive_only,
@@ -59,11 +59,29 @@ def wire_effort(
     return effort
 
 
+def _verified_model(
+    registry: LLMProviderRegistryModel, provider: str, plan: str | None, name: str,
+) -> bool:
+    """Family-level defaults alone cannot verify the controls of an unknown variant."""
+    if find_chat_model_meta(registry, provider, name, plan) is not None:
+        return True
+    if plan:
+        return False
+    if provider in {"openai", "custom", "local"} and name.startswith(("gpt-5", "o")):
+        # These transports also recognize exact model IDs outside the picker.
+        return openai_reasoning_effort(name, "high") is not None
+    if provider in {"custom", "local"}:
+        return any(model.id.lower() == name for item in registry.providers for model in item.chat_models)
+    return False
+
+
 def supported_efforts(
-    dialect: ReasoningDialect, model: str, provider: str,
+    dialect: ReasoningDialect, model: str, provider: str, plan: str | None, registry: LLMProviderRegistryModel,
 ) -> tuple[ReasoningEffort, ...]:
     """Offer only known controls, collapsing policies with identical wire values."""
-    name = model.lower()
+    name = openai_model_family(model) if model.lower().startswith(("gpt-", "o1", "o3", "o4")) else model.lower()
+    if not _verified_model(registry, provider, plan, name):
+        return ()
     if dialect is ReasoningDialect.ANTHROPIC_BUDGET:
         if not anthropic_thinking_is_adaptive_only(name):
             return ()
@@ -101,10 +119,10 @@ def supported_efforts(
 
 def reasoning_options(
     *, account: str, provider: str, plan: str | None, model: str, base_url: str,
-    dialect: ReasoningDialect,
+    dialect: ReasoningDialect, registry: LLMProviderRegistryModel,
 ) -> ReasoningOptions | None:
     """Bind a choice to the connection without sending URLs or credentials to chat."""
-    efforts = supported_efforts(dialect, model, provider)
+    efforts = supported_efforts(dialect, model, provider, plan, registry)
     if len(efforts) < 2:
         return None
     endpoint = base_url.rstrip("/")
@@ -139,5 +157,5 @@ def core_reasoning_options(
     vendor = model_vendor(registry, provider, plan, model, endpoint, override.vendor if override else None)
     return reasoning_options(
         account=account, provider=provider, plan=plan, model=model, base_url=endpoint,
-        dialect=transport_dialect(vendor, messages=provider == "anthropic"),
+        dialect=transport_dialect(vendor, messages=provider == "anthropic"), registry=registry,
     )

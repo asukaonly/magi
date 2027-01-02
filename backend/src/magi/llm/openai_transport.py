@@ -21,13 +21,14 @@ _DEFAULT_EFFORT_NONE = {"gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.
 _OPENAI_REASONING_CHAT = re.compile(r"(?:gpt-5|o[134])(?:[.-]|$)")
 
 
-def _model_family(model: str) -> str:
+def openai_model_family(model: str) -> str:
+    """Normalize a dated OpenAI snapshot to the model used for wire options."""
     return re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model.lower())
 
 
 def openai_reasoning_effort(model: str, effort: str) -> str | None:
     """Resolve effort for recognized OpenAI models, including dated snapshots."""
-    model = _model_family(model)
+    model = openai_model_family(model)
     if _GPT_6.match(model):
         if effort == "none" and model.startswith(
             ("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra")
@@ -306,7 +307,7 @@ async def create_completion(client: Any, *, provider: str, **kwargs: Any) -> Any
     """Select the native endpoint and keep one internal completion shape."""
     if kwargs.get("max_tokens") is None:
         kwargs.pop("max_tokens", None)
-    model = _model_family(kwargs["model"])
+    model = openai_model_family(kwargs["model"])
     hosted_flash = provider == "minimax" and model == "deepseek-flash"
     if model.startswith(("kimi-k3.1", "kimi-k3.2", "minimax-m3.1-flash", "minimax-m4")) or (
         hosted_flash and kwargs.get("extra_body", {}).get("thinking", {}).get("type") != "disabled"

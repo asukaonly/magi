@@ -26,6 +26,7 @@ def _config(provider: str, model: str, plan: str | None = None) -> AppConfig:
     ("openai", "gpt-6.2-sol", None, "low medium high xhigh max"),
     ("openai", "gpt-6-luna", None, "off low medium high xhigh max"),
     ("openai", "gpt-5.4", None, "off low medium high xhigh"),
+    ("openai", "gpt-5.2-2025-12-11", None, "off low medium high xhigh"),
     ("anthropic", "claude-opus-5-6", None, "low medium high xhigh max"),
     ("anthropic", "claude-haiku-5-5", None, "off low medium high xhigh max"),
     ("gemini", "gemini-4-neon", None, "low medium high xhigh"),
@@ -92,6 +93,20 @@ def test_unverified_and_disabled_choices_are_hidden():
     selection.capabilities.reasoning = True
     account.services.chat.enabled = False
     assert core_reasoning_options(config, registry) is None
+
+
+@pytest.mark.parametrize(("provider", "model"), [
+    ("openai", "gpt-6.3-astra-unknown"),
+    ("anthropic", "claude-opus-5-new"),
+    ("gemini", "gemini-4-unknown"),
+    ("glm", "glm-5.4-local"),
+    ("kimi", "kimi-k3.2-new"),
+    ("custom", "gemini-4-unknown"),
+])
+def test_family_name_is_insufficient_to_offer_fixed_levels(provider, model):
+    config = _config(provider, model)
+    config.llm.providers["account"].base_url = "https://test.invalid/v1"
+    assert core_reasoning_options(config, provider_registry()) is None
 
 
 def test_options_change_with_connection_but_do_not_depend_on_secrets():

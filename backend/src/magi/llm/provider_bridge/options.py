@@ -148,6 +148,7 @@ class ProviderBridgeOptionsMixin:
             account=self.llm.provider_instance_id or self._provider_name(),
             provider=self._provider_name(), plan=self._provider_plan(), model=self.llm.model_name,
             base_url=self.llm.base_url or "", dialect=self._resolve_reasoning_dialect(),
+            registry=_load_provider_registry(),
         )
 
     def _model_effort(self, dialect: ReasoningDialect, requested: ThinkingDepth) -> str | None:
@@ -157,7 +158,9 @@ class ProviderBridgeOptionsMixin:
         """Keep exact choices distinct and project automatic targets onto the host ladder."""
         dialect = self._resolve_reasoning_dialect()
         if requested in {ThinkingDepth.MINIMAL, ThinkingDepth.XHIGH}:
-            if requested.value not in supported_efforts(dialect, self.llm.model_name, self._provider_name()):
+            if requested.value not in supported_efforts(
+                dialect, self.llm.model_name, self._provider_name(), self._provider_plan(), _load_provider_registry(),
+            ):
                 raise ValueError("Unsupported exact reasoning depth")
             return requested
         effort = self._model_effort(dialect, requested)

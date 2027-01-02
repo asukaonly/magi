@@ -2399,6 +2399,55 @@ async def test_feedback_binds_selected_bubble_and_replays_accepted_scope(monkeyp
     assert len(queue.commands) == len(store.created_turns) == 1
 
 
+def test_public_send_rechecks_fixed_effort_before_persisting_but_preserves_accepted_retries(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
+    from magi.api.routers import messages, messages_dispatch
+    from magi.api.services import message_dispatch_service
+    from magi.config.models import AppConfig, LLMProviderSettings, LLMSelectionSettings
+
+    config = AppConfig()
+    config.llm.providers["google"] = LLMProviderSettings(provider_type="gemini")
+    core = LLMSelectionSettings(provider_id="google", model="gemini-4-neon")
+    config.llm.selections["core"] = core
+    options = messages_dispatch.core_reasoning_options(config, messages_dispatch.provider_registry())
+    assert options is not None
+    fixed = {"model_key": options.model_key, "effort": "xhigh"}
+    body = {"message": "Check this", "session_id": "s1", "client_turn_id": "t1", "fixed_reasoning": fixed}
+    store, queue = _FakeChatStore(), _FakeRuntimeCommandQueue()
+    switch = AsyncMock(side_effect=lambda _: setattr(core, "model", "gemini-4-carbon"))
+    monkeypatch.setattr(messages_dispatch, "get_config", lambda: config)
+    monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", AsyncMock(return_value={"runtime_ready": True}))
+    monkeypatch.setattr(message_dispatch_service, "require_user_message_dispatcher", lambda: service.dispatch_user_message)
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "_apply_user_prompt_submit_hook", switch)
+    app = FastAPI()
+    app.include_router(_build_public_router(messages.user_messages_router, _PUBLIC_ROUTE_METHODS["messages"]),
+                       prefix="/api/messages")
+    with TestClient(app) as client:
+        url = "/api/messages/send"
+        assert client.post(url, json={**body, "reasoning_preference": "fast"}).status_code == 422
+        core.model = "gemini-4-unknown"
+        assert client.post(url, json=body).status_code == 409
+        switch.assert_not_awaited()
+        core.model = "gemini-4-neon"
+        assert client.post(url, json=body).status_code == 409
+        switch.assert_awaited_once()
+        assert not store.created_turns and not queue.commands
+        core.model = "gemini-4-neon"
+        switch.side_effect, switch.return_value = None, None
+        accepted = client.post(url, json=body).json()
+        assert accepted["success"]
+        core.model = "gemini-4-carbon"
+        replay = client.post(url, json=body).json()
+        assert replay["success"] and replay["data"]["message_id"] == accepted["data"]["message_id"]
+    assert len(store.created_turns) == len(queue.commands) == 1
+    assert queue.commands[0].metadata["fixed_reasoning"] == fixed
+
+
 def test_guided_answer_rechecks_context_only_for_new_turns(monkeypatch, tmp_path, _default_chat_projector):
     """A change after setup readiness must not admit text under a different recipient."""
     from fastapi import FastAPI
