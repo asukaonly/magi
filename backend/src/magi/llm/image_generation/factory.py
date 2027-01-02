@@ -6,10 +6,8 @@ from urllib.parse import urlsplit
 
 from magi_plugin_sdk.image_generation import ImageGenerationCapability, ImageGenInvalidParameterError
 
-from ...config.llm_registry_model_resolution import (
-    require_provider_plan,
-    resolve_provider_model_catalog,
-)
+from ...config.llm_registry_model_resolution import resolve_provider_model_catalog
+from ...config.llm_registry_plans import require_provider_plan
 from ...config.llm_registry_models import (
     LLMImageGenerationModelMetaModel,
     LLMResolvedImageGenerationModelMetaModel,

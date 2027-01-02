@@ -6,10 +6,8 @@ from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
 
 from .models import LLMProvider, LLMProviderSettings, LLMSelectionSettings
-from .llm_registry_model_resolution import (
-    resolve_provider_model_catalog,
-    resolve_provider_plan_meta,
-)
+from .llm_registry_model_resolution import resolve_provider_model_catalog
+from .llm_registry_plans import find_provider_meta, resolve_provider_plan_meta
 from .llm_registry_models import (
     LLMProviderCatalogEntryModel,
     LLMProviderMetaModel,
@@ -163,7 +161,7 @@ def _build_saved_provider_catalog_entries(
     entries: list[LLMProviderCatalogEntryModel] = []
     for provider_id, provider_settings in provider_settings_by_id.items():
         provider_type = _provider_type_value(provider_settings)
-        if provider_id != provider_type or _find_provider_meta(registry, provider_type) is None:
+        if provider_id != provider_type or find_provider_meta(registry, provider_type) is None:
             entries.append(_build_saved_provider_entry(registry, provider_id, provider_settings))
     return entries
 
@@ -174,7 +172,7 @@ def _build_saved_provider_entry(
     provider_settings: LLMProviderSettings,
 ) -> LLMProviderCatalogEntryModel:
     provider_type = _provider_type_value(provider_settings)
-    provider_meta = _find_provider_meta(registry, provider_type)
+    provider_meta = find_provider_meta(registry, provider_type)
     effective_meta = _resolve_effective_meta(provider_meta, provider_settings)
     resolved_catalog = resolve_provider_model_catalog(registry, provider_id, provider_settings)
     is_custom = provider_type == LLMProvider.CUSTOM.value
@@ -206,13 +204,6 @@ def _build_saved_provider_entry(
         resolved_embedding_models=resolved_catalog.embedding_models,
         resolved_image_generation_models=resolved_catalog.image_generation_models,
     )
-
-
-def _find_provider_meta(
-    registry: LLMProviderRegistryModel,
-    provider_type: str,
-) -> LLMProviderMetaModel | None:
-    return next((item for item in registry.providers if item.id == provider_type), None)
 
 
 def _resolve_effective_meta(

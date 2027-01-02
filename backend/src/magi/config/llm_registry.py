@@ -17,13 +17,15 @@ from .llm_registry_model_resolution import (
     find_chat_model_meta,
     find_embedding_model_meta,
     find_image_generation_model_meta,
+    resolve_embedding_dimension,
+    resolve_selected_embedding_model,
+    resolve_provider_model_catalog,
+)
+from .llm_registry_plans import (
     find_provider_meta,
     find_provider_plan,
     require_provider_plan,
-    resolve_embedding_dimension,
-    resolve_selected_embedding_model,
     resolve_provider_plan_meta,
-    resolve_provider_model_catalog,
 )
 from .llm_registry_profile import resolve_llm_profile
 from .models import (

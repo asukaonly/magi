@@ -6,8 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from magi.config.llm_registry import LLMProviderRegistryModel, load_llm_provider_registry
-from magi.config.llm_registry_model_resolution import (
+from magi.config.llm_registry import (
+    LLMProviderRegistryModel,
+    load_llm_provider_registry,
     resolve_provider_model_catalog,
     resolve_provider_plan_meta,
 )
