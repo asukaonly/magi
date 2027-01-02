@@ -105,7 +105,6 @@ const LLMForm: React.FC<LLMFormProps> = ({
   const { registry, template: customProviderTemplate, loading, loadFailed } = useProviderCatalog(currentValue.providers);
   const customProviderDefaults = useMemo(() => customProviderTemplate?.defaults ? cloneProvider(customProviderTemplate.defaults) : null, [customProviderTemplate]);
   const [activeProviderId, setActiveProviderId] = useState<string>('');
-  const [providerDiscoveryState, setProviderDiscoveryState] = useState<Record<string, { loading: boolean; error: string | null }>>({});
   const [memorySummarizerUsesCoreOverride, setMemorySummarizerUsesCoreOverride] = useState<boolean | null>(null);
   const [pendingEmbeddingDimensionChange, setPendingEmbeddingDimensionChange] =
     useState<PendingEmbeddingDimensionChange | null>(null);
@@ -541,53 +540,6 @@ const LLMForm: React.FC<LLMFormProps> = ({
     });
   };
 
-  const handleDiscoverProviderModels = async (providerId: string, providerOverride?: LLMProviderConfig) => {
-    if (!registry) {
-      return undefined;
-    }
-
-    const provider = providerOverride || currentValue.providers[providerId];
-    if (!provider) {
-      return undefined;
-    }
-
-    setProviderDiscoveryState((prev) => ({
-      ...prev,
-      [providerId]: { loading: true, error: null },
-    }));
-
-    try {
-      const payload = await configApi.discoverLLMProviderModels({
-        provider_type: provider.provider_type,
-        base_url: provider.services.chat.base_url || provider.base_url || resolveProviderActionBaseUrl(registry, providerId, provider),
-        api_key: provider.services.chat.api_key || provider.api_key,
-        api_format: provider.api_format,
-      });
-      const nextModels = payload?.models || [];
-
-      if (!providerOverride) {
-        updateValue((draft) => {
-          const draftProvider = cloneProvider(draft.providers[providerId]);
-          draftProvider.custom_models = nextModels;
-          draftProvider.custom_default_model = payload?.default_model || nextModels[0] || draftProvider.custom_default_model || '';
-          draft.providers[providerId] = draftProvider;
-        });
-      }
-
-      setProviderDiscoveryState((prev) => ({
-        ...prev,
-        [providerId]: { loading: false, error: null },
-      }));
-      return nextModels;
-    } catch {
-      setProviderDiscoveryState((prev) => ({
-        ...prev,
-        [providerId]: { loading: false, error: t('llm.providerConfiguration.fetchModelsFailed') },
-      }));
-      return undefined;
-    }
-  };
-
   const handleResolveDraftProviderPreview = useCallback(
     async (providerId: string, provider: LLMProviderConfig): Promise<LLMProviderRegistry | null> => {
       if (!customProviderTemplate || !registry) {
@@ -672,9 +624,7 @@ const LLMForm: React.FC<LLMFormProps> = ({
           onAddProviderModel={handleAddProviderModel}
           onRemoveProviderModel={handleRemoveProviderModel}
           onProviderDefaultModelChange={handleProviderDefaultModelChange}
-          onDiscoverProviderModels={handleDiscoverProviderModels}
           onResolveDraftProviderPreview={handleResolveDraftProviderPreview}
-          providerDiscoveryState={providerDiscoveryState}
           onTestProviderConnection={handleTestProviderConnection}
         />
       ) : null}

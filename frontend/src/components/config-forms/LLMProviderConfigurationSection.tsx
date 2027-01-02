@@ -62,9 +62,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   onProviderChange,
   onSetProvider,
   onRemoveProvider,
-  onDiscoverProviderModels,
   onResolveDraftProviderPreview,
-  providerDiscoveryState,
   onTestProviderConnection,
 }) => {
   const { t } = useTranslation('onboarding');
@@ -626,14 +624,12 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                     draftProvider={draftProvider}
                     draftRegistry={draftRegistry}
                     resolvedDraftProviderId={resolvedDraftProviderId}
-                    draftProviderId={draftProviderId}
+                    draftProviderId={draftPreviewProviderId}
                     updateDraftProvider={updateDraftProvider}
                     draftValidationIssues={draftValidationIssues}
                     formatValidationIssue={formatValidationIssue}
                     isSettingsSurface={isSettingsSurface}
-                    providerDiscoveryState={providerDiscoveryState}
                     onTestProviderConnection={onTestProviderConnection}
-                    onDiscoverProviderModels={onDiscoverProviderModels}
                   />
                   <ASRProviderFields value={draftProvider.services.asr} onChange={(value) => updateDraftProvider((provider) => { provider.services.asr = value; })} />
                   <TTSProviderFields value={draftProvider.services.tts} onChange={(value) => updateDraftProvider((provider) => { provider.services.tts = value; })} />

@@ -1562,6 +1562,27 @@ describe('config forms', () => {
     });
   });
 
+  it('adds only confirmed model IDs from the embedding service discovery', async () => {
+    const user = userEvent.setup();
+    render(<LLMFormHarness initialValue={llmValue} surface="settings" view="providers" showSectionIntro={false} />);
+    await user.click(await screen.findByRole('button', { name: 'llm.providerConfiguration.addProvider' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'OpenAI' }));
+    await user.click(dialog.getByRole('button', { name: /llm.providerConfiguration.serviceLabels.embedding/ }));
+    const fetchButtons = dialog.getAllByRole('button', { name: 'llm.actions.fetchModels' });
+    await user.click(fetchButtons[fetchButtons.length - 1]);
+    expect(configApi.discoverLLMProviderModels).toHaveBeenLastCalledWith(expect.objectContaining({
+      service: 'embedding', provider_id: '__draft_preview__openai',
+      provider: expect.objectContaining({ provider_type: 'openai' }),
+    }));
+    const confirm = await dialog.findByRole('button', { name: 'llm.providerConfiguration.addDiscovered' });
+    expect(confirm).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'fetched-model-2' }));
+    await user.click(confirm);
+    expect(await dialog.findByRole('button', { name: /fetched-model-2/ })).toBeInTheDocument();
+    expect(dialog.queryByText('fetched-model-1')).not.toBeInTheDocument();
+  });
+
   it('keeps a late discovery result out of the next provider draft', async () => {
     type Discovery = Awaited<ReturnType<typeof configApi.discoverLLMProviderModels>>;
     let finish!: (result: Discovery) => void;

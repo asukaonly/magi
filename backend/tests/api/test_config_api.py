@@ -1130,12 +1130,13 @@ def test_discover_llm_models_returns_models_from_provider_endpoint(
 
     calls = []
 
-    async def _fake_discover(base_url, api_key, api_format):
+    async def _fake_discover(base_url, api_key, api_format, service):
+        assert service == "chat"
         calls.append((base_url, api_key, api_format))
         return ["foo-1", "foo-2"]
 
     monkeypatch.setattr(
-        "magi.api.routers.llm._discover_openai_compatible_models",
+        "magi.api.routers.llm._discover_provider_models",
         _fake_discover,
     )
 
@@ -1143,10 +1144,14 @@ def test_discover_llm_models_returns_models_from_provider_endpoint(
         response = client.post(
             "/llm/providers/discover-models",
             json={
-                "provider_type": "custom",
-                "base_url": "https://proxy.example.com/v1",
-                "api_key": "sk-test",
-                "api_format": "openai",
+                "provider_id": "custom",
+                "service": "chat",
+                "provider": {
+                    "provider_type": "custom",
+                    "base_url": "https://proxy.example.com/v1",
+                    "api_key": "sk-test",
+                    "api_format": "openai",
+                },
             },
         )
 
@@ -1167,10 +1172,14 @@ def test_discover_llm_models_returns_clear_error_for_unsupported_format():
         response = client.post(
             "/llm/providers/discover-models",
             json={
-                "provider_type": "custom",
-                "base_url": "https://proxy.example.com/v1",
-                "api_key": "sk-test",
-                "api_format": "custom",
+                "provider_id": "custom",
+                "service": "chat",
+                "provider": {
+                    "provider_type": "custom",
+                    "base_url": "https://proxy.example.com/v1",
+                    "api_key": "sk-test",
+                    "api_format": "custom",
+                },
             },
         )
 

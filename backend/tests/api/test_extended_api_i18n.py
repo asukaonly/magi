@@ -17,7 +17,7 @@ from magi.api.routers.local_embedding import local_embedding_router
 from magi.api.routers.mcp import mcp_router
 from magi.api.routers.plugins import plugins_router
 from magi.api.routers.timeline import timeline_router
-from magi.api.services.llm_testing_service import discover_openai_compatible_models
+from magi.api.services.llm_testing_service import discover_provider_models
 from magi.i18n import language_context
 from magi.transport.http_middleware import LanguageContextMiddleware
 
@@ -34,8 +34,8 @@ from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 )
 async def test_unsupported_discovery_format_is_localized(language, expected):
     with language_context(language), pytest.raises(HTTPException) as captured:
-        await discover_openai_compatible_models(
-            base_url="https://example.invalid/v1", api_key=None, api_format="custom"
+        await discover_provider_models(
+            base_url="https://example.invalid/v1", api_key=None, api_format="custom", service="chat"
         )
     assert captured.value.status_code == 400
     assert captured.value.detail == expected

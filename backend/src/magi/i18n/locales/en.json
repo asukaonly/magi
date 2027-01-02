@@ -334,6 +334,8 @@
       },
       "models": {
         "discovered": "LLM provider models discovered",
+        "reenter_key": "Re-enter the API key for this connection.",
+        "service_disabled": "The selected model service is disabled.",
         "unsupported_discovery_format": "Unsupported model discovery format",
         "discovery_request_failed_status": "Model discovery request failed with status {status}",
         "discovery_failed": "Failed to discover models: {error}",

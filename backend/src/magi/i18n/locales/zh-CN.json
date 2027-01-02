@@ -334,6 +334,8 @@
       },
       "models": {
         "discovered": "LLM 提供商模型已发现",
+        "reenter_key": "请为当前连接重新输入密钥。",
+        "service_disabled": "所选模型服务已禁用。",
         "unsupported_discovery_format": "不支持的模型发现格式",
         "discovery_request_failed_status": "模型发现请求失败，状态码：{status}",
         "discovery_failed": "发现模型失败：{error}",

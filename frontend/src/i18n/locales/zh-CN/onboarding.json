@@ -970,7 +970,10 @@
       "noModelSelected": "请选择左侧模型后再编辑属性。",
       "referencedBy": "当前被以下场景使用",
       "customProviderHint": "填写服务商提供的接口地址，并选择支持的接口格式。",
-      "fetchModelsFailed": "拉取模型失败，请检查 Base URL、API Key 和接口格式。",
+      "selectDiscovered": "选择要加入「{{service}}」的模型。部分服务会同时返回多种类型。",
+      "addDiscovered": "添加所选模型（{{count}}）",
+      "noDiscovered": "没有发现匹配的模型。",
+      "fetchModelsFailed": "拉取模型失败。请检查服务地址和接口格式，若已更换地址，请重新输入密钥。",
       "enableProviderFirst": "请至少启用一个服务商后再继续。",
       "providerKinds": {
         "builtin": "内置服务商",

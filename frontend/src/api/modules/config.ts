@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { getRuntimeGeneration } from '@/runtime/config';
 import { seedSystemConfigCache } from '@/runtime/config-read-cache';
 import { withoutDevicePreferences, type DevicePreferences } from '@/runtime/device-preferences';
@@ -372,16 +373,16 @@ export interface OnboardingTemplateData {
 }
 
 export interface DiscoverLLMProviderModelsRequest {
-  provider_type: LLMProvider;
-  base_url: string;
-  api_key?: string;
-  api_format?: ApiFormat;
+  provider_id: string;
+  provider: LLMProviderConfig;
+  service: 'chat' | 'embedding';
 }
 
-export interface DiscoverLLMProviderModelsResponse {
-  models: string[];
-  default_model?: string | null;
-}
+const discoveredModels = z.object({
+  models: z.array(z.string().trim().min(1)),
+  default_model: z.string().nullish(),
+});
+export type DiscoverLLMProviderModelsResponse = z.infer<typeof discoveredModels>;
 
 export interface TestLLMProviderConnectionRequest {
   provider_id: string;
@@ -781,7 +782,7 @@ export const configApi = {
   getLLMCustomProviderTemplate: async (): Promise<LLMCustomProviderTemplateData> =>
     unwrapGatewayPayload(await api.get<LLMCustomProviderTemplateData>('/llm/providers/custom-template')),
   discoverLLMProviderModels: async (payload: DiscoverLLMProviderModelsRequest): Promise<DiscoverLLMProviderModelsResponse> =>
-    unwrapGatewayPayload(await api.post<DiscoverLLMProviderModelsResponse>('/llm/providers/discover-models', payload)),
+    discoveredModels.parse(unwrapGatewayPayload(await api.post<unknown>('/llm/providers/discover-models', payload))),
   testLLMProviderConnection: async (payload: TestLLMProviderConnectionRequest): Promise<TestLLMProviderConnectionResponse> =>
     unwrapGatewayPayload(await api.post<TestLLMProviderConnectionResponse>('/llm/providers/test', payload)),
   getOnboardingStatus: () => api.get<unknown>('/config/onboarding-status').then(parseOnboardingStatusResponse),

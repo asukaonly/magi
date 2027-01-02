@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { SERVICE_NAMES, type VisibleServiceName, type ServiceName } from './llm-provider-draft';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type {
@@ -17,6 +17,7 @@ import {
 } from '@/components/config-forms/llm-provider-workbench-models';
 import { LLMProviderModelEditor } from '@/components/config-forms/LLMProviderModelEditor';
 import { LLMProviderModelListPane } from '@/components/config-forms/LLMProviderModelListPane';
+import { ProviderModelDiscovery } from './ProviderModelDiscovery';
 import { ProviderConnectionTest } from './ProviderConnectionTest';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -49,7 +50,7 @@ const IMAGE_NATIVE_PROTOCOL_OPTIONS = [
 ];
 
 interface ProviderServicesEditorProps extends Pick<LLMProviderConfigurationSectionProps,
-  'providerDiscoveryState' | 'onTestProviderConnection' | 'onDiscoverProviderModels'> {
+  'onTestProviderConnection'> {
   onPendingModelChange: (service: VisibleServiceName | null) => void;
   expandedServices: Record<VisibleServiceName, boolean>;
   setExpandedServices: Dispatch<SetStateAction<Record<VisibleServiceName, boolean>>>;
@@ -75,9 +76,7 @@ export function ProviderServicesEditor({
   draftValidationIssues,
   formatValidationIssue,
   isSettingsSurface,
-  providerDiscoveryState,
   onTestProviderConnection,
-  onDiscoverProviderModels,
 }: ProviderServicesEditorProps) {
   const { t } = useTranslation('onboarding');
   const [serviceModelDrafts, setServiceModelDrafts] = useState<Record<VisibleServiceName, string>>({
@@ -93,12 +92,6 @@ export function ProviderServicesEditor({
     embedding: '',
     image_generation: '',
   });
-  const activeEditor = useRef(true);
-  useEffect(() => {
-    activeEditor.current = true;
-    return () => { activeEditor.current = false; };
-  }, []);
-
   const draftWorkbenchModels = useMemo(
     () => (draftProvider ? buildProviderWorkbenchModels(draftRegistry, resolvedDraftProviderId, draftProvider) : []),
     [draftProvider, draftRegistry, resolvedDraftProviderId]
@@ -113,7 +106,6 @@ export function ProviderServicesEditor({
     }),
     [draftWorkbenchModels]
   );
-  const draftDiscoveryState = providerDiscoveryState[draftProviderId] || { loading: false, error: null };
 
   const updateDraftService = <T extends ServiceName>(serviceName: T, updater: (service: LLMProviderConfig['services'][T]) => void) => {
     updateDraftProvider((provider) => {
@@ -147,64 +139,31 @@ export function ProviderServicesEditor({
     });
   };
 
-  const addDraftProviderModel = (serviceName: VisibleServiceName) => {
-    const modelId = serviceModelDrafts[serviceName].trim();
-    if (!modelId) return;
-
+  const addDraftProviderModels = (serviceName: VisibleServiceName, models: string[]) => {
+    const ids = models.map((id) => id.trim()).filter(Boolean);
+    if (!ids.length) return;
     updateDraftProvider((provider) => {
-      if (serviceName === 'embedding') {
-        const overrides = { ...(provider.model_metadata_overrides || {}) };
-        overrides[modelId] = {
-          ...(overrides[modelId] || {}),
-          capabilities: {
-            ...(overrides[modelId]?.capabilities || {}),
-            embedding: true,
-          },
-        };
-        provider.model_metadata_overrides = overrides;
-      } else if (serviceName === 'image_generation') {
-        const overrides = { ...(provider.model_metadata_overrides || {}) };
-        overrides[modelId] = {
-          ...(overrides[modelId] || {}),
-          capabilities: {
-            ...(overrides[modelId]?.capabilities || {}),
-            image_output: true,
-          },
-        };
-        provider.model_metadata_overrides = overrides;
-      } else {
-        provider.custom_models = Array.from(new Set([...(provider.custom_models || []), modelId]));
-        provider.custom_default_model = provider.custom_default_model || modelId;
-      }
-    });
-    setSelectedServiceModels((current) => ({ ...current, [serviceName]: modelId }));
-    setServiceModelDrafts((current) => ({ ...current, [serviceName]: '' }));
-  };
-
-  const handleDiscoverDraftModels = async (serviceName: VisibleServiceName) => {
-    if (serviceName === 'image_generation') return;
-    const nextModels = await onDiscoverProviderModels(draftProviderId, draftProvider);
-    if (!activeEditor.current || !nextModels?.length) return;
-    updateDraftProvider((provider) => {
-      if (serviceName === 'embedding') {
-        const overrides = { ...(provider.model_metadata_overrides || {}) };
-        for (const modelId of nextModels) {
-          overrides[modelId] = {
-            ...(overrides[modelId] || {}),
-            capabilities: {
-              ...(overrides[modelId]?.capabilities || {}),
-              embedding: true,
-            },
-          };
-        }
-        provider.model_metadata_overrides = overrides;
+      if (serviceName === 'chat') {
+        provider.custom_models = Array.from(new Set([...(provider.custom_models ?? []), ...ids]));
+        provider.custom_default_model ||= ids[0];
         return;
       }
-
-      provider.custom_models = Array.from(new Set(nextModels));
-      provider.custom_default_model = provider.custom_default_model || provider.custom_models[0] || '';
+      const overrides = { ...provider.model_metadata_overrides };
+      const capability = serviceName === 'embedding' ? 'embedding' : 'image_output';
+      for (const id of ids) {
+        overrides[id] = {
+          ...overrides[id],
+          capabilities: { ...overrides[id]?.capabilities, [capability]: true },
+        };
+      }
+      provider.model_metadata_overrides = overrides;
     });
-    setSelectedServiceModels((current) => ({ ...current, [serviceName]: nextModels[0] || '' }));
+    setSelectedServiceModels((current) => ({ ...current, [serviceName]: ids[0] }));
+  };
+
+  const addDraftProviderModel = (serviceName: VisibleServiceName) => {
+    addDraftProviderModels(serviceName, [serviceModelDrafts[serviceName]]);
+    setServiceModelDrafts((current) => ({ ...current, [serviceName]: '' }));
   };
 
   const renderServiceFields = (serviceName: VisibleServiceName) => {
@@ -218,7 +177,6 @@ export function ProviderServicesEditor({
       : serviceModels[0]?.id || '';
     const selectedModel = serviceModels.find((model) => model.id === selectedModelId);
     const canManageModels = true;
-    const canDiscoverModels = serviceName !== 'image_generation';
     const canTestService = serviceName === 'chat' && service.enabled && serviceModels.length > 0;
     const serviceModelKind = SERVICE_MODEL_KIND[serviceName];
     const serviceValidationIssues = draftValidationIssues.filter((issue) => issue.serviceName === serviceName);
@@ -316,7 +274,7 @@ export function ProviderServicesEditor({
             </div>
 
             <div className="space-y-3 rounded-lg bg-[hsl(var(--settings-shell)/0.44)] p-3.5">
-              <div className="flex flex-col gap-2 lg:flex-row lg:items-end">
+              <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-end">
                 <label className="min-w-0 flex-1 flex flex-col gap-2">
                   <span className="text-sm font-medium leading-6">{t(`llm.modelKinds.${serviceModelKind}`)}</span>
                   <Input
@@ -344,17 +302,14 @@ export function ProviderServicesEditor({
                 >
                   {t('llm.actions.addModel')}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-2"
-                  disabled={!canDiscoverModels || draftDiscoveryState.loading}
-                  onClick={() => void handleDiscoverDraftModels(serviceName)}
-                >
-                  {draftDiscoveryState.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                  <span>{t('llm.actions.fetchModels')}</span>
-                </Button>
+                {serviceName !== 'image_generation' && (
+                  <ProviderModelDiscovery
+                    providerId={draftProviderId}
+                    provider={draftProvider}
+                    service={serviceName}
+                    onAdd={(models) => addDraftProviderModels(serviceName, models)}
+                  />
+                )}
               </div>
               {serviceValidationIssues.length > 0 ? (
                 <div className="space-y-1 rounded-md bg-amber-50/75 px-3 py-2 text-xs leading-5 text-amber-900 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.18)] dark:bg-amber-500/10 dark:text-amber-100 dark:shadow-[inset_0_0_0_1px_rgba(251,191,36,0.18)]">
@@ -365,9 +320,6 @@ export function ProviderServicesEditor({
                     </p>
                   ))}
                 </div>
-              ) : null}
-              {draftDiscoveryState.error ? (
-                <p className="text-sm text-destructive">{draftDiscoveryState.error}</p>
               ) : null}
 
               <div className="grid gap-3 lg:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">

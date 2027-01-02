@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-import aiohttp
+import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
@@ -34,17 +34,19 @@ def _sanitize_log_value(value: Any) -> Any:
 # ── Shared request/response models ──────────────────────────────────────
 
 
-class DiscoverLLMModelsRequestModel(BaseModel):
-    provider_type: str = Field(default="custom")
-    base_url: str
-    api_key: Optional[str] = Field(default=None)
-    api_format: Optional[str] = Field(default="openai")
+class ProviderActionRequest(BaseModel):
+    provider_id: str = Field(min_length=1)
+    provider: LLMProviderSettings
 
     @model_validator(mode="before")
     @classmethod
     def _register_secrets_before_validation(cls, value: Any) -> Any:
         refresh_known_log_secrets(value)
         return value
+
+
+class DiscoverLLMModelsRequestModel(ProviderActionRequest):
+    service: Literal["chat", "embedding"]
 
 
 class DiscoverLLMModelsResponseModel(BaseModel):
@@ -58,16 +60,8 @@ class DiscoverLLMModelsApiResponseModel(BaseModel):
     data: Optional[DiscoverLLMModelsResponseModel] = None
 
 
-class TestLLMProviderRequestModel(BaseModel):
-    provider_id: str = Field(default="openai")
-    provider: Any  # LLMProviderConfigModel (defined in config router)
+class TestLLMProviderRequestModel(ProviderActionRequest):
     model: str = Field(default="")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _register_secrets_before_validation(cls, value: Any) -> Any:
-        refresh_known_log_secrets(value)
-        return value
 
 
 class TestLLMProviderResponseModel(BaseModel):
@@ -104,13 +98,34 @@ def get_llm_provider_registry() -> LLMProviderRegistryModel:
 # ── Model discovery ─────────────────────────────────────────────────────
 
 
-async def discover_openai_compatible_models(
+def _matches_service(item: dict[str, Any], service: str) -> bool:
+    """Respect advertised modalities. Unknown IDs require a user choice in the editor."""
+    architecture = item.get("architecture")
+    outputs = item.get("output_modalities")
+    if outputs is None and isinstance(architecture, dict):
+        outputs = architecture.get("output_modalities")
+    if isinstance(outputs, list) and outputs:
+        return ("embedding" if service == "embedding" else "text") in outputs
+    kind = item.get("type")
+    if kind in ("chat", "embedding", "image", "audio", "rerank"):
+        return kind == service
+    capabilities = item.get("capabilities")
+    if isinstance(capabilities, dict):
+        if capabilities.get(service) is False:
+            return False
+        if capabilities.get("embedding") is True:
+            return service == "embedding" or capabilities.get("chat") is True
+    return True
+
+
+async def discover_provider_models(
     base_url: str,
-    api_key: Optional[str],
-    api_format: Optional[str],
-) -> List[str]:
-    """Discover models from an OpenAI-compatible /models endpoint."""
-    if api_format not in (None, "", "openai"):
+    api_key: str | None,
+    api_format: str,
+    service: Literal["chat", "embedding"],
+) -> list[str]:
+    """List candidate IDs on one connection, without forwarding credentials on redirects."""
+    if api_format not in ("openai", "anthropic") or (api_format == "anthropic" and service != "chat"):
         raise HTTPException(
             status_code=400,
             detail=core_i18n.t(
@@ -118,59 +133,66 @@ async def discover_openai_compatible_models(
                 fallback="Unsupported model discovery format",
             ),
         )
-
-    endpoint = base_url.rstrip("/") + "/models"
-    headers: Dict[str, str] = {"Accept": "application/json"}
-    if api_key:
+    endpoint = base_url.rstrip("/")
+    headers = {"Accept": "application/json"}
+    if api_format == "anthropic":
+        if not endpoint.endswith("/v1"):
+            endpoint += "/v1"
+        headers["anthropic-version"] = "2023-06-01"
+        if api_key:
+            headers["x-api-key"] = api_key
+    elif api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    proxy_url = get_config().network.proxy_url()
-    # aiohttp only supports HTTP proxies natively; skip SOCKS proxy URLs.
-    if proxy_url and proxy_url.startswith("socks"):
-        proxy_url = None
-    timeout = aiohttp.ClientTimeout(total=15)
+    models: dict[str, None] = {}
+    params: dict[str, str] = {}
     try:
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=False) as session:
-            async with session.get(endpoint, headers=headers, proxy=proxy_url) as response:
-                if response.status >= 400:
+        async with httpx.AsyncClient(
+            proxy=get_config().network.proxy_url(), timeout=15, trust_env=False, follow_redirects=False
+        ) as client:
+            for _ in range(20):
+                response = await client.get(endpoint + "/models", headers=headers, params=params)
+                if not response.is_success:
                     raise HTTPException(
                         status_code=502,
                         detail=core_i18n.t(
                             "llm.providers.models.discovery_request_failed_status",
                             fallback="Model discovery request failed with status {status}",
-                            status=response.status,
+                            status=response.status_code,
                         ),
                     )
-                payload = await response.json()
-    except HTTPException:
-        raise
-    except Exception as exc:
+                payload = response.json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+                    raise ValueError("Invalid model list")
+                for item in payload["data"]:
+                    if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+                        raise ValueError("Invalid model ID")
+                    if _matches_service(item, service):
+                        models[item["id"].strip()] = None
+                if api_format != "anthropic" or not payload.get("has_more"):
+                    return list(models)
+                last_id = payload.get("last_id")
+                if not isinstance(last_id, str) or not last_id or last_id == params.get("after_id"):
+                    raise ValueError("Invalid model list pagination")
+                params = {"after_id": last_id}
+            raise ValueError("Model list exceeds the page limit")
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise HTTPException(
             status_code=502,
             detail=core_i18n.t(
                 "llm.providers.models.discovery_failed",
                 fallback="Failed to discover models: {error}",
-                error=str(exc),
+                error=type(exc).__name__,
             ),
         ) from exc
-
-    data = payload.get("data", [])
-    if not isinstance(data, list):
+    except ValueError as exc:
         raise HTTPException(
             status_code=502,
             detail=core_i18n.t(
                 "llm.providers.models.discovery_invalid_payload",
                 fallback="Model discovery response payload is invalid",
             ),
-        )
-
-    models: List[str] = []
-    for item in data:
-        if isinstance(item, dict):
-            model_id = item.get("id")
-            if isinstance(model_id, str) and model_id:
-                models.append(model_id)
-    return models
+        ) from exc
 
 
 # ── Provider connection testing ──────────────────────────────────────────
@@ -196,19 +218,24 @@ async def test_llm_provider_connection(
     )
     bridge = LLMProviderBridge(adapter)
     started_at = time.perf_counter()
-    preview = await bridge.chat(
-        system_prompt="You are a connection test assistant. Reply briefly.",
-        messages=[{"role": "user", "content": "hi"}],
-        max_tokens=32,
-        temperature=0.1,
-        thinking_depth=ThinkingDepth.NONE,
-        event_context={
-            "request_kind": "config:provider_test",
-            "agent_id": "config_provider_test",
-            "surface": "config_provider_test",
-            "provider_id": provider_id,
-        },
-    )
+    try:
+        preview = await bridge.chat(
+            system_prompt="You are a connection test assistant. Reply briefly.",
+            messages=[{"role": "user", "content": "hi"}],
+            max_tokens=32,
+            temperature=0.1,
+            thinking_depth=ThinkingDepth.NONE,
+            event_context={
+                "request_kind": "config:provider_test",
+                "agent_id": "config_provider_test",
+                "surface": "config_provider_test",
+                "provider_id": provider_id,
+            },
+        )
+    finally:
+        client = getattr(adapter, "_client", None)
+        if client is not None:
+            await client.close()
     result = {
         "model": model,
         "latency_ms": int((time.perf_counter() - started_at) * 1000),

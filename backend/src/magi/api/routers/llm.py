@@ -14,12 +14,12 @@ from ...config.llm_registry import (
     LLMProviderCatalogEntryModel,
     LLMProviderRegistryModel,
     build_provider_catalog,
-    find_provider_meta,
-    resolve_provider_plan_meta,
+    resolve_provider_model_catalog,
 )
-from ...config.models import LLMProviderSettings, LLMSelectionSettings
+from ...config.models import LLMProviderSettings, LLMScenario, LLMSelectionSettings
+from ...llm.connection import resolve_base_url, transport_for
 from ...core.logger import get_logger
-from ..services.config_secrets import normalize_masked_llm_provider_secrets
+from ..services.config_secrets import is_masked_api_key, normalize_masked_llm_provider_secrets
 from ..services.llm_plugin_providers import (
     PluginModelProviderCatalogEntry,
     list_plugin_model_providers,
@@ -37,7 +37,8 @@ from ..services.llm_testing_service import (
     TestLLMProviderResponseModel,
     TestLLMProviderRequestModel,
     get_llm_provider_registry as _load_llm_provider_registry,
-    discover_openai_compatible_models as _discover_openai_compatible_models,
+    discover_provider_models as _discover_provider_models,
+    ProviderActionRequest,
     test_llm_provider_connection as _test_llm_provider_connection,
 )
 
@@ -151,13 +152,61 @@ async def get_llm_custom_provider_template():
     )
 
 
+def _action_provider(
+    payload: ProviderActionRequest, scenario: LLMScenario, registry: LLMProviderRegistryModel
+) -> LLMProviderSettings:
+    """Only reuse the saved credential for its existing account, service and destination."""
+    runtime = get_config()
+    draft = payload.provider
+    service = draft.services.embedding if scenario == LLMScenario.EMBEDDING else draft.services.chat
+    if not service.enabled:
+        raise HTTPException(status_code=400, detail=core_i18n.t("llm.providers.models.service_disabled"))
+    try:
+        address = resolve_base_url(draft, scenario, registry=registry)
+        protocol = transport_for(draft)
+        masked = is_masked_api_key((service.api_key or draft.api_key or "").strip())
+        saved = runtime.llm.providers.get(payload.provider_id)
+        if masked:
+            if (
+                saved is None
+                or saved.provider_type != draft.provider_type
+                or saved.provider_plan != draft.provider_plan
+                or transport_for(saved) != protocol
+                or resolve_base_url(saved, scenario, registry=registry).rstrip("/") != address.rstrip("/")
+            ):
+                raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+        normalized = normalize_masked_llm_provider_secrets(
+            payload.provider_id, LLMProviderConfigModel.model_validate(draft.model_dump(mode="json")), runtime
+        )
+        provider = LLMProviderSettings.model_validate(normalized.model_dump())
+        target = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
+        target.api_key = (target.api_key or provider.api_key or "").strip()
+        if masked:
+            saved_service = saved.services.embedding if scenario == LLMScenario.EMBEDDING else saved.services.chat
+            if not target.api_key or target.api_key != (saved_service.api_key or saved.api_key or "").strip():
+                raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+        target.base_url = address
+        if not (provider.base_url or "").strip():
+            provider.base_url = address
+        return provider
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @llm_router.post("/providers/discover-models", response_model=DiscoverLLMModelsApiResponseModel)
 async def discover_llm_provider_models(payload: DiscoverLLMModelsRequestModel):
-    models = await _discover_openai_compatible_models(
-        payload.base_url,
-        payload.api_key,
-        payload.api_format,
-    )
+    registry = _load_llm_provider_registry()
+    scenario = LLMScenario.EMBEDDING if payload.service == "embedding" else LLMScenario.CORE
+    provider = _action_provider(payload, scenario, registry)
+    service = getattr(provider.services, payload.service)
+    protocol = "anthropic" if transport_for(provider) == "anthropic" else "openai"
+    candidates = await _discover_provider_models(service.base_url, service.api_key, protocol, payload.service)
+    catalog = resolve_provider_model_catalog(registry, payload.provider_id, provider)
+    vectors = {model.id for model in catalog.embedding_models}
+    chat = {model.id for model in catalog.chat_models if not model.capabilities.embedding}
+    images = {model.id for model in catalog.image_generation_models}
+    excluded = (vectors | images) if payload.service == "chat" else (chat | images) - vectors
+    models = [model_id for model_id in candidates if model_id not in excluded]
     return DiscoverLLMModelsApiResponseModel(
         success=True,
         message=core_i18n.t(
@@ -171,33 +220,7 @@ async def discover_llm_provider_models(payload: DiscoverLLMModelsRequestModel):
 
 @llm_router.post("/providers/test", response_model=TestLLMProviderApiResponseModel)
 async def test_llm_provider_connection(payload: TestLLMProviderRequestModel):
-    provider_payload = LLMProviderConfigModel.model_validate(payload.provider)
-    provider_payload = normalize_masked_llm_provider_secrets(
-        payload.provider_id,
-        provider_payload,
-        get_config(),
-    )
-    registry = _load_llm_provider_registry()
-    registry_meta = find_provider_meta(
-        registry,
-        str(provider_payload.provider_type or payload.provider_id).strip().lower(),
-    )
-    effective_meta = (
-        resolve_provider_plan_meta(registry_meta, provider_payload.provider_plan)
-        if registry_meta is not None
-        else None
-    )
-    chat_service = provider_payload.services.chat
-    if (
-        not (provider_payload.base_url or "").strip()
-        and effective_meta
-        and effective_meta.default_base_url
-    ):
-        provider_payload.base_url = effective_meta.default_base_url
-    if not (chat_service.api_key or "").strip() and provider_payload.api_key:
-        chat_service.api_key = provider_payload.api_key
-    if not (chat_service.base_url or "").strip() and provider_payload.base_url:
-        chat_service.base_url = provider_payload.base_url
+    provider_payload = _action_provider(payload, LLMScenario.CORE, _load_llm_provider_registry())
     try:
         result = await _test_llm_provider_connection(
             payload.provider_id,

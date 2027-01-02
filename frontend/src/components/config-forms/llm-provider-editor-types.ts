@@ -22,9 +22,7 @@ export interface LLMProviderConfigurationSectionProps {
   onAddProviderModel: (providerId: string, model: string, kind: 'chat' | 'embedding') => void;
   onRemoveProviderModel: (providerId: string, model: string) => void;
   onProviderDefaultModelChange: (providerId: string, model: string) => void;
-  onDiscoverProviderModels: (providerId: string, provider?: LLMProviderConfig) => Promise<string[] | undefined>;
   onResolveDraftProviderPreview: (providerId: string, provider: LLMProviderConfig) => Promise<LLMProviderRegistry | null>;
-  providerDiscoveryState: Record<string, { loading: boolean; error: string | null }>;
   onTestProviderConnection: (
     providerId: string,
     model: string,

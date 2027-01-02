@@ -970,7 +970,10 @@
       "noModelSelected": "Select a model on the left to edit its metadata.",
       "referencedBy": "Currently used by",
       "customProviderHint": "Enter the URL from your provider and select a supported API format.",
-      "fetchModelsFailed": "Failed to fetch models. Check the Base URL, API key, and API format.",
+      "selectDiscovered": "Choose models to add to {{service}}. Some endpoints list multiple model types.",
+      "addDiscovered": "Add selected ({{count}})",
+      "noDiscovered": "No matching models were returned.",
+      "fetchModelsFailed": "Could not fetch models. Check the service URL and format. Re-enter the API key if you changed the endpoint.",
       "enableProviderFirst": "Enable at least one provider before continuing.",
       "providerKinds": {
         "builtin": "Built-in Provider",
