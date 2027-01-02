@@ -108,7 +108,7 @@ def model_reasoning_effort(
 ) -> str | None:
     """Return the exact effort sent for a known model, or defer to the dialect."""
     model = model_id.lower()
-    requested = depth.value
+    requested: str = depth.value
     if dialect is ReasoningDialect.GLM_TOGGLE:
         if model.startswith(("glm-5.3", "glm-5.4", "kimi-k3.1")):
             return _three_level_effort(depth)

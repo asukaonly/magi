@@ -154,7 +154,7 @@ def _response_usage(response: Any) -> dict[str, Any] | None:
     if usage is None:
         return None
     details = getattr(usage, "input_tokens_details", None)
-    if hasattr(details, "model_dump"):
+    if details is not None and hasattr(details, "model_dump"):
         details = details.model_dump(exclude_none=True)
     if not isinstance(details, dict):
         details = {key: getattr(details, key) for key in (
@@ -242,7 +242,11 @@ async def _response_chunks(stream: Any, model: str, scope: str) -> AsyncIterator
             completion = _completion_from_response(event.response, scope)
             choice = completion.choices[0]
             received = [(call_id, name, arguments[item_id]) for item_id, (_, call_id, name) in calls.items()]
-            expected = [(call.id, call.function.name, call.function.arguments) for call in choice.message.tool_calls or []]
+            expected = []
+            for call in choice.message.tool_calls or []:
+                if call.type != "function":
+                    raise ValueError("Unsupported tool type in completed response")
+                expected.append((call.id, call.function.name, call.function.arguments))
             if received != expected:
                 raise ValueError("Responses stream function calls do not match the completed response")
             final_text = choice.message.content or ""
@@ -251,7 +255,7 @@ async def _response_chunks(stream: Any, model: str, scope: str) -> AsyncIterator
                 raise ValueError("Responses stream content does not match the completed response")
             if final_text != prefix:
                 delta["content"] = final_text[len(prefix):]
-            delta["responses_replay"] = choice.message.responses_replay
+            delta["responses_replay"] = (choice.message.model_extra or {})["responses_replay"]
             usage = completion.usage.model_dump() if completion.usage else None
             finish_reason = choice.finish_reason
             terminal = True

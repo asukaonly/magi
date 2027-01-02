@@ -137,7 +137,7 @@ class ProviderBridgeOptionsMixin:
             settings = getattr(getattr(get_config(), "llm", None), "providers", {}).get(instance_id)
             if settings is not None:
                 override = settings.model_metadata_overrides.get(model_name)
-                if override is not None and override.vendor is not None:
+                if override is not None and isinstance(override.vendor, ModelVendor):
                     return override.vendor
 
         # 2: packaged registry
@@ -166,9 +166,9 @@ class ProviderBridgeOptionsMixin:
         return resolve_dialect(vendor)
 
     def _model_effort(self, dialect: ReasoningDialect, requested: ThinkingDepth) -> str | None:
-        effort = model_reasoning_effort(dialect, self.llm.model_name, self._provider_name(), requested)
+        effort: str | None = model_reasoning_effort(dialect, self.llm.model_name, self._provider_name(), requested)
         if effort is None and dialect is ReasoningDialect.OPENAI_EFFORT:
-            return openai_reasoning_effort(self.llm.model_name, requested.value)
+            effort = openai_reasoning_effort(self.llm.model_name, requested.value)
         return effort
 
     def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
