@@ -41,6 +41,14 @@ def _finite_float(raw: str) -> float:
     return value
 
 
+def parse_json_object(text: str) -> dict[str, Any]:
+    """Read a single JSON object with finite numbers, including after domain repair."""
+    value = json.loads(text, parse_constant=_reject_constant, parse_float=_finite_float)
+    if not isinstance(value, dict):
+        raise ValueError("AI returned JSON that is not an object")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class JsonContract:
     """Explicitly allow domain repair of optional fields after local validation."""
@@ -62,10 +70,10 @@ class JsonOutput:
         if not content or not content.strip():
             raise InvalidStructuredOutput(usage, blank=True)
         try:
-            value = json.loads(content, parse_constant=_reject_constant, parse_float=_finite_float)
+            value = parse_json_object(content)
         except (TypeError, ValueError, RecursionError):
             raise InvalidStructuredOutput(usage) from None
-        if not isinstance(value, dict) or (self.validator is not None and not self.validator.is_valid(value)):
+        if self.validator is not None and not self.validator.is_valid(value):
             raise InvalidStructuredOutput(usage)
 
 

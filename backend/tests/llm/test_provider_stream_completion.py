@@ -764,3 +764,19 @@ async def test_direct_generation_json_mode_uses_the_same_model_rules():
             await bridge.llm.generate("extract", json_mode=True)
     body, = sent
     assert "response_format" not in body and "JSON" in body["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("truncated", [True, False])
+async def test_repair_owner_receives_only_complete_rejected_candidates(truncated):
+    rejected = []
+    payload = _json_payload("openai", False, "private malformed reply", truncated)
+    async with _client("openai", payload) as client:
+        bridge = _bridge(client, "openai")
+        with pytest.raises(OutputLimitReached if truncated else InvalidStructuredOutput) as caught:
+            await bridge.chat_response("sys", [], json_mode=True, on_invalid_json=rejected.append)
+        assert "private" not in str(caught.value)
+        assert rejected == ([] if truncated else ["private malformed reply"])
+        publisher = bridge._operations._emit_usage_event
+        publisher.assert_awaited_once()
+        assert publisher.await_args.kwargs["success"] is False
+        assert "private" not in str(publisher.await_args.kwargs)

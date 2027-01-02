@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Optional, Sequence, cast
+from typing import Any, Callable, Optional, Sequence
 
 from ....utils.diagnostic_logging import full_content_logging_enabled
 from ....config.models import LLMScenario, LLMSettings, ThinkingDepth
 from ....llm import LLMProviderBridge
+from ....llm.structured_output import InvalidStructuredOutput, parse_json_object
 from .constants import (
     JSON_DIAGNOSTIC_CONTRACT_CHARS,
     JSON_DIAGNOSTIC_LINE_CONTEXT,
@@ -40,10 +41,7 @@ def _json_candidate_text(response_text: str) -> str:
 def _extract_json_object(response_text: str) -> dict[str, Any]:
     """Parse the first JSON object from an LLM response."""
     text = _json_candidate_text(response_text)
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("AI returned JSON that is not an object")
-    return data
+    return parse_json_object(text)
 
 
 def _truncate_for_diagnostics(value: str, max_chars: int) -> str:
@@ -233,19 +231,27 @@ async def _call_generation_llm(
             getattr(llm_adapter, "model_name", "unknown"),
         )
         bridge = LLMProviderBridge(llm_adapter)
-        response = await bridge.chat(
-            system_prompt=system_prompt,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=max_tokens,
-            temperature=temperature,
-            json_mode=True,
-            thinking_depth=ThinkingDepth.NONE,
-            event_context={
-                "request_kind": "personality:generation",
-                "agent_id": "personality_generation",
-            },
-        )
-    return cast(str, response).strip()
+        rejected: list[str] = []
+        try:
+            response = await bridge.chat_response(
+                system_prompt=system_prompt,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=max_tokens,
+                temperature=temperature,
+                json_mode=True,
+                on_invalid_json=rejected.append,
+                thinking_depth=ThinkingDepth.NONE,
+                event_context={
+                    "request_kind": "personality:generation",
+                    "agent_id": "personality_generation",
+                },
+            )
+        except InvalidStructuredOutput:
+            if not rejected:
+                raise
+            # Preserve the original candidate for the existing bounded repair stage.
+            return rejected[0].strip()
+        return response.content.strip()
 
 
 async def _run_generation_stage(

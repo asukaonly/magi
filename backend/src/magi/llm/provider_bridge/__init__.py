@@ -190,9 +190,13 @@ class LLMProviderBridge:
         cache_system: bool = False,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
+        on_invalid_json: Callable[[str], None] | None = None,
     ) -> ProviderResponse:
         """
         Unified plain-chat call that still returns normalized ProviderResponse.
+
+        on_invalid_json lets a stage keep its rejected candidate in memory
+        for an explicit repair. No rejected text is attached to the exception.
 
         ``cache_system=True`` marks the whole (byte-stable) system prompt as a
         cacheable block for marker vendors — for auxiliary calls (routing, memory
@@ -210,6 +214,7 @@ class LLMProviderBridge:
             event_context, system_prompt=system_prompt, messages=messages, depth=depth, cache_system=cache_system,
         )
         started_at = time.time()
+        provider_response = None
         try:
             provider_response = await self._run_plain_chat_response(
                 system_prompt=system_prompt,
@@ -232,6 +237,8 @@ class LLMProviderBridge:
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat"
             )
+            if isinstance(exc, InvalidStructuredOutput) and provider_response is not None and on_invalid_json is not None:
+                on_invalid_json(provider_response.content)
             raise
 
     async def chat_with_tools(
