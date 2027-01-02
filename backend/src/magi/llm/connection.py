@@ -57,6 +57,21 @@ def resolve_base_url(
     return address
 
 
+def resolve_adapter_base_url(
+    provider_type: str,
+    provider_plan: str | None,
+    base_url: str | None,
+    *,
+    scenario: LLMScenario = LLMScenario.CORE,
+) -> str:
+    """Resolve bare native clients without trusting SDK environment defaults."""
+    explicit = (base_url or "").strip()
+    if explicit:
+        return explicit
+    provider = LLMProviderSettings(provider_type=LLMProvider(provider_type), provider_plan=provider_plan)
+    return resolve_base_url(provider, scenario)
+
+
 def bind_model_settings(
     adapter: LLMAdapter,
     provider: LLMProviderSettings,

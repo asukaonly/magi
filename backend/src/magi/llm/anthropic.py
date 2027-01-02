@@ -8,6 +8,7 @@ from contextlib import aclosing
 from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from .reasoning_dialect import anthropic_thinking_is_adaptive_only
 from .base import LLMAdapter
+from .connection import resolve_adapter_base_url
 from .model_context import automatic_output_reserve, unknown_model_context
 
 
@@ -34,7 +35,7 @@ class AnthropicAdapter(LLMAdapter):
         Args:
             api_key: Anthropic API key
             model: Model name
-            base_url: Custom API endpoint (optional, for proxy or relay services)
+            base_url: Explicit endpoint or the registered provider default.
             timeout: Request timeout duration (seconds)
             proxy_url: HTTP/SOCKS5 proxy URL (optional). When omitted, connects directly.
         """
@@ -46,27 +47,25 @@ class AnthropicAdapter(LLMAdapter):
         self._provider_instance_id = provider_instance_id
 
         # The Messages SDK adds /v1 to the API root itself.
-        api_endpoint = base_url.rstrip("/") if base_url else None
-        if api_endpoint:
-            api_endpoint = api_endpoint.removesuffix("/v1")
-        self._base_url = api_endpoint
+        api_endpoint = resolve_adapter_base_url("anthropic", provider_plan, base_url)
+        self._base_url = api_endpoint.rstrip("/").removesuffix("/v1")
+        if not self._base_url:
+            raise ValueError("Messages API base URL is required")
 
         # Always ignore system proxy; use explicit proxy_url when configured.
         http_client = DefaultAsyncHttpxClient(
             proxy=proxy_url,
             trust_env=False,
+            follow_redirects=False,
         )
 
-        client_kwargs: Dict[str, Any] = {
-            "api_key": api_key,
-            "timeout": timeout,
-            "max_retries": 0,
-            "http_client": http_client,
-        }
-        if api_endpoint:
-            client_kwargs["base_url"] = api_endpoint
-
-        self._client = AsyncAnthropic(**client_kwargs)
+        self._client = AsyncAnthropic(
+            api_key=api_key,
+            base_url=self._base_url,
+            timeout=timeout,
+            max_retries=0,
+            http_client=http_client,
+        )
 
     async def generate(
         self, prompt: str, max_tokens: Optional[int] = None, temperature: float = 0.7, **kwargs

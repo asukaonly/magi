@@ -8,7 +8,8 @@ import math
 
 from .openai_transport import create_completion
 from .structured_output import prepare_json_output
-from ..config.models import ThinkingDepth
+from ..config.models import LLMScenario, ThinkingDepth
+from .connection import resolve_adapter_base_url
 
 import httpx
 from openai import AsyncOpenAI
@@ -37,7 +38,7 @@ class OpenAIAdapter(LLMAdapter):
         Args:
             api_key: OpenAI API key
             model: Model name
-            base_url: Custom API endpoint (optional, for proxy or relay service)
+            base_url: Explicit endpoint or the registered provider default.
             timeout: Request timeout in seconds
             proxy_url: HTTP/SOCKS5 proxy URL (optional). When omitted, connects directly.
         """
@@ -52,9 +53,11 @@ class OpenAIAdapter(LLMAdapter):
             int(embedding_dimension) if embedding_dimension is not None else None
         )
 
-        api_endpoint = base_url
-        self._base_url = api_endpoint
-        keyless_custom_endpoint = not api_key and self._provider == "custom" and bool(api_endpoint)
+        self._base_url = resolve_adapter_base_url(
+            self._provider, provider_plan, base_url,
+            scenario=LLMScenario.EMBEDDING if embedding_dimension is not None else LLMScenario.CORE,
+        )
+        keyless_custom_endpoint = not api_key and self._provider == "custom"
 
         async def remove_authorization_header(request: httpx.Request) -> None:
             request.headers.pop("authorization", None)
@@ -63,6 +66,7 @@ class OpenAIAdapter(LLMAdapter):
         http_client = httpx.AsyncClient(
             proxy=proxy_url,
             trust_env=False,
+            follow_redirects=False,
             event_hooks=(
                 {"request": [remove_authorization_header]} if keyless_custom_endpoint else None
             ),
@@ -70,13 +74,11 @@ class OpenAIAdapter(LLMAdapter):
 
         client_kwargs: Dict[str, Any] = {
             "api_key": api_key or "magi-keyless-custom",
+            "base_url": self._base_url,
             "timeout": timeout,
             "max_retries": 0,
             "http_client": http_client,
         }
-        if api_endpoint:
-            client_kwargs["base_url"] = api_endpoint
-
         self._client = AsyncOpenAI(**client_kwargs)
 
     async def generate(

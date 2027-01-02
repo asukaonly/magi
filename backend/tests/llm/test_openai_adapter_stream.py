@@ -46,7 +46,8 @@ def _fake_client_yielding(chunks):
 @pytest.mark.asyncio
 async def test_chat_stream_skips_chunks_with_empty_choices() -> None:
     """A chunk with ``choices == []`` must be skipped, not raise IndexError."""
-    adapter = OpenAIAdapter(api_key="k", model="m", provider="custom")
+    adapter = OpenAIAdapter(api_key="k", model="m", provider="custom", base_url="https://stream.invalid/v1")
+    await adapter._client.close()
     adapter._client = _fake_client_yielding(
         [
             _delta_chunk("Hello"),
@@ -64,7 +65,8 @@ async def test_chat_stream_skips_chunks_with_empty_choices() -> None:
 @pytest.mark.asyncio
 async def test_generate_stream_skips_chunks_with_empty_choices() -> None:
     """The prompt-streaming path has the same empty-choices guard."""
-    adapter = OpenAIAdapter(api_key="k", model="m", provider="custom")
+    adapter = OpenAIAdapter(api_key="k", model="m", provider="custom", base_url="https://stream.invalid/v1")
+    await adapter._client.close()
     adapter._client = _fake_client_yielding(
         [_delta_chunk("foo"), _empty_chunk(), _delta_chunk("bar")]
     )
@@ -72,3 +74,9 @@ async def test_generate_stream_skips_chunks_with_empty_choices() -> None:
     out = [chunk async for chunk in adapter.generate_stream("hi")]
 
     assert out == ["foo", "bar"]
+
+
+def test_unresolved_custom_adapter_cannot_inherit_an_sdk_endpoint(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://unrelated.invalid/v1")
+    with pytest.raises(ValueError, match="base URL"):
+        OpenAIAdapter(api_key="test", model="demo", provider="custom", base_url="  ")

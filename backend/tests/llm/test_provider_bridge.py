@@ -674,6 +674,7 @@ def test_anthropic_adapter_uses_sdk_owned_http_client(monkeypatch) -> None:
     assert captured["http_client_options"] == {
         "proxy": "http://127.0.0.1:8080",
         "trust_env": False,
+        "follow_redirects": False,
     }
     assert captured["client_options"]["http_client"] is sdk_http_client
 

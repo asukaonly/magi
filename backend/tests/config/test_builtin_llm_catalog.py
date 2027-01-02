@@ -269,7 +269,7 @@ def test_recommendations_preserve_metadata_and_scope_saved_selections():
     "provider_id,plan_id",
     [(p.id, plan) for p in _load_registry().providers for plan in [None, *(s.id for s in p.plans)]],
 )
-async def test_bare_provider_uses_its_own_endpoint_in_runtime_and_preview(
+async def test_bare_provider_uses_its_own_endpoint_in_runtime_preview_and_factory(
     monkeypatch, provider_id, plan_id
 ):
     from magi.llm.draft import resolve_adapter_for_scenario
@@ -287,9 +287,16 @@ async def test_bare_provider_uses_its_own_endpoint_in_runtime_and_preview(
     ))
     monkeypatch.setattr("magi.llm.draft.get_config", lambda: config)
     runtime = ScenarioLLMPool(config=config, adapter_factory=create_llm_adapter)
-    for adapter in (runtime.get(LLMScenario.CORE), resolve_adapter_for_scenario(LLMScenario.CORE, llm_settings=config.llm)):
+    for adapter in (
+        runtime.get(LLMScenario.CORE),
+        resolve_adapter_for_scenario(LLMScenario.CORE, llm_settings=config.llm),
+        create_llm_adapter(
+            provider_type=provider_id, provider_plan=plan_id, model=effective.default_model, api_key="dummy",
+        ),
+    ):
         try:
             assert str(adapter._client.base_url).rstrip("/") == effective.default_base_url.rstrip("/")
+            assert not adapter._client._client.follow_redirects
         finally:
             await adapter._client.close()
 
