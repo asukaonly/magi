@@ -228,6 +228,23 @@ def test_mixed_sources_hide_untrusted_blocks_and_preserve_exact_prose_boundaries
     kept, = ground_proposals(proposals, window, {"raw": event})
     assert kept.draft.content == "Name"
     assert kept.contexts == ["\nMy name is Lea."]
+    record, = review_records([kept], window)
+    assert "context" not in record["citations"][0]
+
+
+def test_block_separators_do_not_make_a_whole_citation_partial_or_relax_exact_matching():
+    prose = "I do not live there.\n\n"
+    event = dict(event_id="raw", session_id="s", turn_id="t", timestamp=1,
+                 source="chat", author_type="user", content=prose + "> Other speaker.")
+    window = dialogue_window([event])
+    proposals = [_proposal("Check", ("u1", text)) for text in (
+        "I do not live there.\n", "live there.", "I do not live there. ",
+    )]
+    full, partial = ground_proposals(proposals, window, {"raw": event})
+    first, second = review_records([full, partial], window)
+    assert first["citations"][0]["quote"] == "I do not live there.\n"
+    assert "context" not in first["citations"][0]
+    assert second["citations"][0]["context"] == prose
 
 
 def test_uncited_transcript_feedback_and_its_target_cannot_expand_review():

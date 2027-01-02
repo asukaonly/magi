@@ -901,6 +901,8 @@ and 1,024 tokens per review request shared by reasoning and verdicts. Each
 candidate carries its own citations, order and local turn and session numbers.
 For a partial quotation, the reviewer also gets its containing authored span
 or authorized reply to resolve who spoke and what the quotation means.
+Surrounding whitespace alone adds no context. The stored quote and literal
+match against the source still preserve the exact characters.
 For each cited user message, the host considers the preceding exchange and
 the next user message in the same authorized session window. These can
 identify a line supplied for editing or a subsequent correction. A late

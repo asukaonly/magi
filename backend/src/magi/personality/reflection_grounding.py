@@ -237,7 +237,8 @@ def review_records(thoughts: list[GroundedThought], window: Mapping[str, dict]) 
                 citation["reply_feedback"] = {
                     "scope": anchor["scope"], "target_event_id": anchor["target_event_id"],
                 }
-            if context != ref.quote:
+            # A block separator alone adds no speaker context. Keep the literal quote intact.
+            if context.strip() != ref.quote.strip():
                 citation["context"] = context
             citations.append(citation)
         record = {**thought.draft.model_dump(exclude={"citations"}), "citations": citations}
