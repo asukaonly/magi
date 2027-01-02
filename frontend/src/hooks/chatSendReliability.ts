@@ -1,4 +1,5 @@
 import { messagesApi } from '@/api';
+import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import type { UserMessageRequest } from '@/api';
 import { toApiClientError, type ApiClientError } from '@/api/client';
 const SEND_CONFIRMATION_TIMEOUT_MS = 1_200;
@@ -118,6 +119,9 @@ const attemptChatSend = async (
       && normalized.status >= 400
       && normalized.status < 500
     ) {
+      if (normalized.status === 409 && request.fixed_reasoning) {
+        dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'config' });
+      }
       return {
         kind: 'rejected',
         message: normalized.message || fallbackMessage,
@@ -145,9 +149,9 @@ export const confirmChatSend = async (
     : { status: 'unavailable', safeToRetry: false };
 };
 
-// Reconciliation may check an old feedback request but only the same visible
-// draft can retry it. In particular, changing the scope must not resend it.
-export async function confirmChangedReplyFeedback(
+// Changed feedback and model-bound drafts can check an old receipt, but
+// only the original draft may retry the original request.
+export async function confirmChangedChatDraft(
   confirmation: ChatSendConfirmation,
 ): Promise<ReliableChatSendOutcome> {
   const check = await confirmChatSend(confirmation);

@@ -3,6 +3,7 @@ import { endpointRefSchema } from '@/api/modules/channelEndpoints';
 import { z } from 'zod';
 import type { ChatAttachment, UserMessageRequest } from '@/api';
 import { matchesRecordSelection, recordSelectionSchema } from '@/domain/chat/record-selection';
+import { effortSchema, fixedReasoningSchema, unwrapReasoningDraft } from '@/domain/chat/reasoning';
 import { replyFeedbackSignature, replyFeedbackScopes, REPLY_FEEDBACK_LIMIT } from '@/domain/chat/reply-feedback';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { ChatSendConfirmation } from './chatSendReliability';
@@ -233,6 +234,7 @@ const requestSchema = z.object({
   workspace_path: z.string().nullable().optional(),
   client_turn_id: requiredId,
   reasoning_preference: reasoningPreferenceSchema.optional(),
+  fixed_reasoning: fixedReasoningSchema.optional(),
   run_disposition: z.enum(['message', 'replace']).optional(),
   skill_invocation: skillInvocationSchema.optional(),
   recall_feedback: recallFeedbackSchema.optional(),
@@ -273,6 +275,10 @@ const pendingPayloadSchema = z.union([
     interaction_kind: z.literal('first_context_story'),
     first_context: firstContextSchema,
     reasoning_preference: reasoningPreferenceSchema.optional(),
+    reasoning_effort: effortSchema.optional(),
+  }).strict(),
+  z.object({
+    reasoning_effort: effortSchema,
   }).strict(),
   z.object({
     reasoning_preference: reasoningPreferenceSchema,
@@ -334,7 +340,17 @@ const operationSchema = z.object({
     addIssue('Pending turn fields do not match the request');
   }
   const { request, pendingTurn } = operation;
-  if (!matchesRecordSelection(request.record_selection, operation.draftSignature)
+  const draft = unwrapReasoningDraft(request.fixed_reasoning, operation.draftSignature);
+  const effort = pendingTurn?.payload && 'reasoning_effort' in pendingTurn.payload
+    ? pendingTurn.payload.reasoning_effort : undefined;
+  if (draft === null || request.fixed_reasoning?.effort !== effort
+    || (request.fixed_reasoning && (request.reasoning_preference
+      || (pendingTurn?.payload && 'reasoning_preference' in pendingTurn.payload)
+      || !['normal', 'first_context'].includes(operation.draftKind)))) {
+    addIssue('Fixed reasoning does not match the submitted draft');
+    return;
+  }
+  if (!matchesRecordSelection(request.record_selection, draft)
     || (request.record_selection && (operation.draftKind !== 'normal' || !request.message.trim()
       || request.delivery_targets?.length !== 0 || request.skill_invocation))) {
     addIssue('Saved records do not match the selected private draft');

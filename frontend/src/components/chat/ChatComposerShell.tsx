@@ -17,7 +17,8 @@ import { ComposerCommandTextarea } from './ComposerCommandTextarea';
 import {
   ComposerReasoningControl,
 } from './ComposerReasoningControl';
-import type { ReasoningPreference } from '@/domain/chat/reasoning';
+import type { ReasoningChoice, ReasoningPreference } from '@/domain/chat/reasoning';
+import type { ReasoningEffort, ReasoningOptions } from '@/api/modules/config';
 
 type ComposerDraftAttachmentItem =
   | {
@@ -70,7 +71,9 @@ export type ChatComposerShellProps = {
   onCancelFeedback?: () => void;
   onConvertRecallFeedbackToNormal?: () => void;
   reasoningPreference: ReasoningPreference;
-  onReasoningPreferenceChange: (value: ReasoningPreference) => void;
+  reasoningOptions?: ReasoningOptions | null;
+  fixedEffort?: ReasoningEffort;
+  onReasoningPreferenceChange: (value: ReasoningChoice) => void;
   /** Inline controls rendered directly above the textarea. */
   askAnswerSlot?: ReactNode;
   /** Picker(s) rendered absolute-positioned above the input area. */
@@ -114,6 +117,8 @@ export const ChatComposerShell = ({
   onCancelFeedback,
   onConvertRecallFeedbackToNormal,
   reasoningPreference,
+  reasoningOptions,
+  fixedEffort,
   onReasoningPreferenceChange,
   askAnswerSlot,
   pickerSlot,
@@ -234,6 +239,8 @@ export const ChatComposerShell = ({
           </div>
           <ComposerReasoningControl
             value={reasoningPreference}
+            efforts={reasoningOptions?.efforts}
+            fixedEffort={fixedEffort}
             onChange={onReasoningPreferenceChange}
             disabled={!sessionId || feedbackMode || answeringAsk || effectiveWaitingForReply}
           />

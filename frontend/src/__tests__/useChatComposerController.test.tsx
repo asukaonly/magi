@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReasoningOptions } from '@/api/modules/config';
 
 import type {
   PendingAskSendContext,
@@ -57,12 +58,14 @@ const renderController = (
   currentSessionId: string,
   pendingAsk: PendingAskSendContext | null,
   firstContextQuestion: UseChatSendMessageOptions['firstContextQuestion'] = null,
+  coreReasoning: ReasoningOptions | null = null,
 ) => renderHook(
   ({ session, currentAsk, currentFirstContextQuestion }) => useChatComposerController({
     currentSessionId: session,
     currentWorkspacePath: null,
     allowInterjection: false,
     coreModelSupportsVision: true,
+    coreReasoning,
     pendingAsk: currentAsk,
     firstContextQuestion: currentFirstContextQuestion,
     appendPendingTurn: vi.fn(),
@@ -110,6 +113,59 @@ describe('useChatComposerController pending ask drafts', () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  const model: ReasoningOptions = { model_key: 'a'.repeat(64), efforts: ['low', 'xhigh'] };
+
+  it('keeps a fixed choice out of text and lets the most recent explicit mode win', () => {
+    const { result } = renderController('session-a', null, null, model);
+    act(() => result.current.setInputValue('/deep review this'));
+    act(() => { result.current.selectReasoning('xhigh'); });
+    expect(result.current.inputValue).toBe('review this');
+    expect(latestSendOptions().fixedReasoning).toEqual({ model_key: model.model_key, effort: 'xhigh' });
+    act(() => { result.current.selectReasoning('medium'); });
+    expect(result.current.fixedReasoning?.effort).toBe('xhigh');
+    act(() => { result.current.selectReasoning('fast'); });
+    expect(result.current.inputValue).toBe('/fast review this');
+    expect(result.current.fixedReasoning).toBeNull();
+    act(() => { result.current.selectReasoning('low'); });
+    act(() => result.current.setInputValue('/auto review this'));
+    act(() => result.current.setInputValue('review this'));
+    expect(result.current.fixedReasoning).toBeNull();
+  });
+
+  it('consumes only the submitted choice even if the next draft changed during send', () => {
+    const { result } = renderController('session-a', null, null, model);
+    act(() => result.current.setInputValue('first'));
+    act(() => { result.current.selectReasoning('xhigh'); });
+    const first = latestSendOptions();
+    act(() => result.current.setInputValue('second'));
+    act(() => first.clearComposerDraftIfUnchanged(first.composerDraftIdentity, 'normal'));
+    expect(result.current.inputValue).toBe('second');
+    expect(result.current.fixedReasoning).toBeNull();
+    act(() => { result.current.selectReasoning('low'); });
+    const second = latestSendOptions();
+    act(() => result.current.setInputValue('third'));
+    act(() => { result.current.selectReasoning('xhigh'); });
+    act(() => second.clearComposerDraftIfUnchanged(second.composerDraftIdentity, 'normal'));
+    expect(result.current.inputValue).toBe('third');
+    expect(result.current.fixedReasoning?.effort).toBe('xhigh');
+  });
+
+  it('does not apply the choice to an ask or persist it across sessions', () => {
+    const { result, rerender } = renderController('session-a', null, null, model);
+    act(() => result.current.setInputValue('question'));
+    act(() => { result.current.selectReasoning('low'); });
+    const base = { session: 'session-a', currentAsk: null, currentFirstContextQuestion: null };
+    rerender({ ...base, currentAsk: ask('session-a', 'ask') });
+    expect(latestSendOptions().fixedReasoning).toBeNull();
+    rerender(base);
+    expect(result.current.fixedReasoning?.effort).toBe('low');
+    rerender({ ...base, session: 'session-b' });
+    expect(result.current.fixedReasoning).toBeNull();
+    rerender(base);
+    expect(result.current.inputValue).toBe('question');
+    expect(result.current.fixedReasoning).toBeNull();
+  });
 
   it('retires accepted feedback behind an ask without dropping the answer or ordinary text', () => {
     const hook = renderController('session-a', null);

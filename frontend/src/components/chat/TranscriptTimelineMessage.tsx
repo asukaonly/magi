@@ -1,10 +1,12 @@
 import { memo, type ReactNode } from 'react';
+import { Lightbulb } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { usePointMenuTrigger, type PointMenuAnchor } from '@/components/ui/point-menu';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AssistantRuntimePanel } from './AssistantRuntimePanel';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
-import { readReasoningPreference } from '@/domain/chat/reasoning';
+import { effortSchema, readReasoningPreference } from '@/domain/chat/reasoning';
 import { createMarkdownComponents } from '@/components/ui/markdown-components';
 import { useStreamingText } from '@/hooks/useStreamingText';
 import { assistantNameClass, userBubbleClass, assistantBodyClass, userTextClass, assistantTextClass } from './chat-styles';
@@ -60,6 +62,7 @@ export const TranscriptTimelineMessage = ({
   onOpenContextMenu,
 }: TranscriptTimelineMessageProps) => {
   const contextMenuTrigger = usePointMenuTrigger(onOpenContextMenu);
+  const { t } = useTranslation();
   const renderedContent = typeof content === 'string' ? content : message.content;
   // Drip-animate streaming assistant content so the chunk-burst arrival
   // pattern (~500ms IPC poll batches) reveals as a continuous typewriter
@@ -77,6 +80,9 @@ export const TranscriptTimelineMessage = ({
   const reasoningPreference = isUserMessage
     ? readReasoningPreference(message.payload)
     : null;
+  const fixed = isUserMessage && !reasoningPreference
+    ? effortSchema.safeParse(message.payload?.reasoning_effort).data : null;
+  const effort = fixed ? t(`chat.reasoning.effort.${fixed}`) : null;
   const showProgress = Boolean(message.streaming && !String(displayContent || '').trim());
   const isInterim = message.messageKind === 'assistant_interim' && runtimePanel !== undefined;
   const displayName = isUserMessage ? userNameLabel : assistantName;
@@ -107,7 +113,7 @@ export const TranscriptTimelineMessage = ({
     : isGroupedWithNext
       ? 'mb-2.5'
       : 'mb-6';
-  const hasUserTextBody = Boolean(bubbleTop || displayContent || reasoningPreference || bubbleFooter);
+  const hasUserTextBody = Boolean(bubbleTop || displayContent || reasoningPreference || effort || bubbleFooter);
 
   return (
   <div
@@ -158,9 +164,17 @@ export const TranscriptTimelineMessage = ({
                 className={userBubbleClass}
               >
                 {bubbleTop}
-                {displayContent || reasoningPreference ? (
+                {displayContent || reasoningPreference || effort ? (
                   <>
                     <p className={userTextClass}>
+                      {effort ? (
+                        <span
+                          className="mr-1.5 inline-flex items-center gap-0.5 align-middle text-xs font-medium text-primary"
+                          title={t('chat.reasoning.fixedValue', { level: effort })}
+                        >
+                          <Lightbulb className="h-3 w-3" aria-hidden />{effort}
+                        </span>
+                      ) : null}
                       {reasoningPreference ? (
                         <>
                           <span className="text-primary">/{reasoningPreference}</span>

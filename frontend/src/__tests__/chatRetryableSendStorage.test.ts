@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { scopedDraftSignature } from '@/domain/chat/record-selection';
+import { reasoningDraftSignature } from '@/domain/chat/reasoning';
 import { replyFeedbackSignature } from '@/domain/chat/reply-feedback';
 import { buildFeedbackOperation } from '@/hooks/chatFeedbackSend';
 import {
@@ -259,6 +260,30 @@ describe('chat retryable send storage', () => {
         operation.sessionId,
       ),
     ).toEqual(operation);
+  });
+
+  it('binds a retry to the submitted model and exact level without exposing the model in history', () => {
+    const operation = buildOperation();
+    const choice = { model_key: 'a'.repeat(64), effort: 'xhigh' as const };
+    operation.request.fixed_reasoning = choice;
+    operation.pendingTurn!.payload = { reasoning_effort: 'xhigh' };
+    operation.draftSignature = reasoningDraftSignature(choice, operation.draftSignature);
+    const roundTrip = () => {
+      saveRetryableChatSends(new Map([[operation.sessionId, operation]]), window.sessionStorage, NOW_MS);
+      return loadRetryableChatSends(NOW_MS, window.sessionStorage).get(operation.sessionId);
+    };
+    expect(roundTrip()).toEqual(operation);
+    operation.request.fixed_reasoning = { ...choice, model_key: 'b'.repeat(64) };
+    expect(roundTrip()).toBeUndefined();
+    operation.request.fixed_reasoning = choice;
+    operation.request.reasoning_preference = 'deep';
+    expect(roundTrip()).toBeUndefined();
+    delete operation.request.reasoning_preference;
+    operation.pendingTurn!.payload = { reasoning_effort: 'high' };
+    expect(roundTrip()).toBeUndefined();
+    delete operation.request.fixed_reasoning;
+    delete operation.pendingTurn!.payload;
+    expect(roundTrip()).toBeUndefined();
   });
 
   it('rejects non-JSON attachment values instead of persisting File objects', () => {

@@ -2,6 +2,28 @@
 
 [Product Configuration Guide](../product-configuration-guide.md)
 
+## Reasoning for one message
+
+Open the lightbulb in the chat composer to select **Auto**, **Fast** or
+**Deep**. These strategies let the runtime adjust reasoning within their
+respective limits. **Set reasoning depth** appears when the
+[active chat model](language-models.md) offers a verified choice. Its menu
+lists only the available levels, including On and Off for toggle-only models.
+Narrow windows show these choices in the same column.
+
+Selecting a level removes any leading `/auto`, `/fast` or `/deep` modifier.
+Typing one of those modifiers or choosing a strategy clears the fixed level.
+The lightbulb and submitted user message show the level separately from the
+message text. The main chat run uses that level through tool calls, retries
+and resumption without automatic escalation. Time and output limits still apply.
+
+The choice belongs to the active draft. It clears on acceptance or session
+switch and stays out of saved text drafts and settings. An unresolved send
+retains its own choice for retry. Changing the model or available levels
+before sending restores Auto and warns the user without discarding text.
+The server rejects stale choices. Pending question answers and feedback
+do not inherit the choice.
+
 ## Chat history and connection recovery
 
 The conversation rail offers **Load more conversations**, and the transcript

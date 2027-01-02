@@ -1713,17 +1713,32 @@
     "reasoning": {
       "controlLabel": "选择这条消息的处理方式",
       "controlTitle": "本条消息：{{mode}}",
+      "fixed": "指定思考深度",
+      "fixedDescription": "仅本条生效，不自动升档。",
+      "fixedValue": "本条思考深度为 {{level}}",
+      "alreadySent": "这条消息已按原档位送达，没有重复发送。",
+      "modelChanged": "聊天模型或可用档位已变化，本条消息已恢复自动。",
+      "effort": {
+        "off": "关闭",
+        "on": "开启",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "XHigh",
+        "max": "Max"
+      },
       "auto": {
         "label": "自动",
-        "description": "根据任务和运行反馈自动调整推理强度。"
+        "description": "按任务需要自动调整思考深度。"
       },
       "fast": {
         "label": "快速",
-        "description": "优先响应速度，并限制本条消息的最高推理强度。"
+        "description": "限制思考深度，优先快速回答。"
       },
       "deep": {
         "label": "深入",
-        "description": "提高本条消息的初始推理强度和上限。"
+        "description": "从更高档开始，按需加深思考。"
       }
     },
     "attachments": {

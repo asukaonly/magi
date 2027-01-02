@@ -1713,17 +1713,32 @@
     "reasoning": {
       "controlLabel": "Choose how to handle this message",
       "controlTitle": "This message: {{mode}}",
+      "fixed": "Set reasoning depth",
+      "fixedDescription": "Fixed for this message.",
+      "fixedValue": "Reasoning depth for this message is {{level}}",
+      "alreadySent": "This message was already accepted at the previous level. It was not sent again.",
+      "modelChanged": "The chat model or available levels changed. This message is back on Auto.",
+      "effort": {
+        "off": "Off",
+        "on": "On",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "XHigh",
+        "max": "Max"
+      },
       "auto": {
         "label": "Auto",
-        "description": "Adjust reasoning effort automatically from task and runtime evidence."
+        "description": "Adjust depth as needed."
       },
       "fast": {
         "label": "Fast",
-        "description": "Prioritize response speed and cap reasoning effort for this message."
+        "description": "Limit reasoning for a faster reply."
       },
       "deep": {
         "label": "Deep",
-        "description": "Increase the initial reasoning effort and ceiling for this message."
+        "description": "Start deep and go further."
       }
     },
     "attachments": {

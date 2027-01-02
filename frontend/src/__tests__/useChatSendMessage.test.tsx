@@ -1,4 +1,5 @@
 import { centerSessionStorage } from '@/runtime/center-storage';
+import { reasoningDraftSignature } from '@/domain/chat/reasoning';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -359,6 +360,59 @@ describe('useChatSendMessage', () => {
       'current-identity',
       'normal',
     );
+  });
+
+  it('sends a bound level as metadata and puts only its label in the pending transcript', async () => {
+    const fixed = { model_key: 'b'.repeat(64), effort: 'off' as const };
+    const hook = renderSendHook({ inputValue: 'Quick check' }, {
+      fixedReasoning: fixed,
+      composerDraftSignature: reasoningDraftSignature(fixed, 'current-signature'),
+    });
+    await act(async () => { await hook.result.current.handleSendMessage(); });
+    const request = sendMessageMock.mock.calls[0]?.[0];
+    expect(request).toMatchObject({ message: 'Quick check', fixed_reasoning: fixed });
+    expect(request).not.toHaveProperty('reasoning_preference');
+    expect(hook.appendPendingTurn.mock.calls[0]?.[0].payload).toEqual({ reasoning_effort: 'off' });
+    expect(hook.clearComposerDraftIfUnchanged).toHaveBeenCalledWith('current-identity', 'normal');
+  });
+
+  it('retries an unchanged level with its original turn id and model binding', async () => {
+    const old = oldNormalOperation();
+    const fixed = { model_key: 'a'.repeat(64), effort: 'xhigh' as const };
+    old.request.fixed_reasoning = fixed;
+    old.pendingTurn!.payload = { reasoning_effort: fixed.effort };
+    old.draftSignature = reasoningDraftSignature(fixed, old.draftSignature);
+    saveRetryableChatSends(new Map([[SESSION_ID, old]]));
+    confirmSendMock.mockResolvedValue({ status: 'absent', safe_to_retry: true });
+    const hook = renderSendHook({ inputValue: old.request.message }, {
+      fixedReasoning: fixed, composerDraftSignature: old.draftSignature,
+    });
+    await act(async () => { await hook.result.current.handleSendMessage(); });
+    expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith(old.request);
+  });
+
+  it.each(['absent', 'confirmed'])('checks an %s receipt before sending a changed level', async (status) => {
+    const old = oldNormalOperation();
+    const fixed = { model_key: 'a'.repeat(64), effort: 'xhigh' as const };
+    old.request.fixed_reasoning = fixed;
+    old.pendingTurn!.payload = { reasoning_effort: fixed.effort };
+    old.draftSignature = reasoningDraftSignature(fixed, old.draftSignature);
+    saveRetryableChatSends(new Map([[SESSION_ID, old]]));
+    confirmSendMock.mockResolvedValue({ status, safe_to_retry: status === 'absent' });
+    const next = { ...fixed, effort: 'low' as const };
+    const hook = renderSendHook({ inputValue: old.request.message }, {
+      fixedReasoning: next, composerDraftSignature: reasoningDraftSignature(next, 'old-normal-signature'),
+    });
+    await act(async () => { await hook.result.current.handleSendMessage(); });
+    expect(confirmSendMock).toHaveBeenCalledOnce();
+    if (status === 'confirmed') {
+      expect(toastWarningMock).toHaveBeenCalledWith('chat.reasoning.alreadySent');
+      expect(sendMessageMock).not.toHaveBeenCalled();
+      return;
+    }
+    expect(sendMessageMock).toHaveBeenCalledOnce();
+    expect(sendMessageMock.mock.calls[0][0]).toMatchObject({ fixed_reasoning: next });
+    expect(sendMessageMock.mock.calls[0][0].client_turn_id).not.toBe(OLD_TURN_ID);
   });
 
   it('keeps an unknown slash prefix as ordinary auto-mode message text', async () => {

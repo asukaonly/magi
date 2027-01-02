@@ -1,3 +1,4 @@
+import type { FixedReasoning } from '@/domain/chat/reasoning';
 import { parseTraceResponse, type ExecutionTraceSummary, type TraceResponse } from '../trace-contract';
 import { type LifecycleWire, parseConfirmed } from '../lifecycle-contract';
 import { type ClientWire, parseTurnSnapshot, parseSendConfirmation } from '../client-contract';
@@ -54,6 +55,7 @@ export interface UserMessageRequest {
     question_text: string;
   };
   reasoning_preference?: 'auto' | 'fast' | 'deep';
+  fixed_reasoning?: FixedReasoning;
   run_disposition?: 'message' | 'replace';
   skill_invocation?: {
     name: string;

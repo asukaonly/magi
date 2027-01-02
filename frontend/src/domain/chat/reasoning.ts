@@ -1,4 +1,35 @@
+import { z } from 'zod';
+import type { ReasoningEffort } from '@/api/modules/config';
+
 export type ReasoningPreference = 'auto' | 'fast' | 'deep';
+export type ReasoningChoice = ReasoningPreference | ReasoningEffort;
+
+export const effortSchema = z.enum([
+  'off', 'on', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
+] as const satisfies readonly ReasoningEffort[]);
+
+export const fixedReasoningSchema = z.object({
+  model_key: z.string().regex(/^[a-f0-9]{64}$/),
+  effort: effortSchema,
+}).strict();
+export type FixedReasoning = z.infer<typeof fixedReasoningSchema>;
+
+export function reasoningDraftSignature(choice: FixedReasoning | null, draft: string): string {
+  return choice ? JSON.stringify(['fixed_reasoning', choice.model_key, choice.effort, draft]) : draft;
+}
+
+/** Verify the binding before restoring a retry and return its inner draft signature. */
+export function unwrapReasoningDraft(choice: FixedReasoning | undefined, signature: string): string | null {
+  if (!signature.startsWith('["fixed_reasoning",')) return choice ? null : signature;
+  if (!choice) return null;
+  try {
+    const parsed: unknown = JSON.parse(signature);
+    return Array.isArray(parsed) && typeof parsed[3] === 'string'
+      && reasoningDraftSignature(choice, parsed[3]) === signature ? parsed[3] : null;
+  } catch {
+    return null;
+  }
+}
 
 export type ParsedReasoningMessage = {
   message: string;

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
+import { toast } from 'sonner';
+import type { ReasoningOptions } from '@/api/modules/config';
 import { scopedDraftSignature } from '@/domain/chat/record-selection';
 import { useChatTurnOptions } from './useChatTurnOptions';
 import {
@@ -13,7 +15,9 @@ import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { FirstContextQuestionContext } from '@/domain/chat/first-context';
 import type { PendingResponseTurnIdentity } from '@/domain/chat/turn-completion';
-import { parseReasoningMessage } from '@/domain/chat/reasoning';
+import {
+  applyReasoningModifier, parseReasoningMessage, reasoningDraftSignature, type ReasoningChoice,
+} from '@/domain/chat/reasoning';
 import { useChatDraftAttachments } from './useChatDraftAttachments';
 import { useChatTextDraft } from './useChatTextDraft';
 import type { RunCancelOutcome } from './useChatExecutionControls';
@@ -38,6 +42,7 @@ type UseChatComposerControllerOptions = Pick<
   | 'translate'
 > & {
   coreModelSupportsVision: boolean;
+  coreReasoning?: ReasoningOptions | null;
   pendingAsk: PendingAskSendContext | null;
   firstContextQuestion?: FirstContextQuestionContext | null;
   onAskAnswered: (answer: PendingAskAnswerPayload) => void;
@@ -57,6 +62,7 @@ export function useChatComposerController({
   currentWorkspacePath,
   allowInterjection,
   coreModelSupportsVision,
+  coreReasoning = null,
   pendingAsk,
   firstContextQuestion = null,
   appendPendingTurn,
@@ -78,6 +84,7 @@ export function useChatComposerController({
     ? null : stagedFeedback;
   const [replyTarget, setReplyTarget] = useState<ChatTimelineReplyPreview | null>(null);
   const { deliveryTargets, selectedRecords, setDeliveryTargets, setRecordSelection,
+    selectedReasoning, setFixedReasoning, consumeFixedReasoning,
     consumeSelection, clearTurnOptions } = useChatTurnOptions(normalDraft.owner);
   const recordSelection = pendingAsk || feedbackDraft || firstContextQuestion ? null : selectedRecords;
   const [pendingResponseTurnsBySession, setPendingResponseTurnsBySession] = useState<Record<string, string>>({});
@@ -134,7 +141,18 @@ export function useChatComposerController({
     : pendingAsk
       ? activePendingAskDraft?.value ?? ''
       : normalInputValue;
-  const reasoningPreference = parseReasoningMessage(inputValue).preference;
+  const modifier = parseReasoningMessage(inputValue);
+  const reasoningPreference = modifier.preference;
+  const staleReasoning = selectedReasoning && (coreReasoning?.model_key !== selectedReasoning.model_key
+    || !coreReasoning.efforts.includes(selectedReasoning.effort));
+  const fixedReasoning = pendingAsk || feedbackDraft || staleReasoning || modifier.explicit
+    ? null : selectedReasoning;
+  useEffect(() => {
+    if (selectedReasoning && staleReasoning) {
+      consumeFixedReasoning(selectedReasoning);
+      toast.warning(translate('chat.reasoning.modelChanged'));
+    }
+  }, [consumeFixedReasoning, selectedReasoning, staleReasoning, translate]);
   const feedbackSignature = feedbackDraft?.kind === 'reply_feedback'
     ? replyFeedbackSignature(inputValue, feedbackDraft.targetMessageId, feedbackDraft.scope, currentWorkspacePath)
     : feedbackDraft && JSON.stringify([
@@ -154,9 +172,11 @@ export function useChatComposerController({
         currentWorkspacePath || null,
       ],
   );
-  const composerDraftSignature = scopedDraftSignature(recordSelection, baseDraftSignature);
+  const composerDraftSignature = reasoningDraftSignature(
+    fixedReasoning, scopedDraftSignature(recordSelection, baseDraftSignature),
+  );
   const composerClearSignature = pendingAsk || feedbackDraft ? composerDraftSignature : JSON.stringify([
-    'message', inputValue, deliveryTargets, recordSelection,
+    'message', inputValue, deliveryTargets, recordSelection, fixedReasoning,
     draftAttachments.map((attachment) => [attachment.kind, attachment.id]),
     replyTarget?.messageId || null, currentWorkspacePath || null,
   ]);
@@ -185,8 +205,24 @@ export function useChatComposerController({
       });
       return;
     }
+    if (parseReasoningMessage(value).explicit) setFixedReasoning(null);
     setNormalInputValue(value);
-  }, [pendingAsk, feedbackDraft, setNormalInputValue]);
+  }, [pendingAsk, feedbackDraft, setNormalInputValue, setFixedReasoning]);
+
+  const selectReasoning = useCallback((choice: ReasoningChoice) => {
+    if (pendingAsk || feedbackDraft) return inputValue;
+    let nextValue: string;
+    if (choice === 'auto' || choice === 'fast' || choice === 'deep') {
+      setFixedReasoning(null);
+      nextValue = applyReasoningModifier(inputValue, choice);
+    } else {
+      if (!coreReasoning?.efforts.includes(choice)) return inputValue;
+      setFixedReasoning({ model_key: coreReasoning.model_key, effort: choice });
+      nextValue = parseReasoningMessage(inputValue).message;
+    }
+    if (nextValue !== inputValue) setNormalInputValue(nextValue);
+    return nextValue;
+  }, [pendingAsk, feedbackDraft, inputValue, coreReasoning, setFixedReasoning, setNormalInputValue]);
 
   const pendingAskRequestId = pendingAsk?.requestId;
   const pendingAskSessionId = pendingAsk?.sessionId;
@@ -256,6 +292,9 @@ export function useChatComposerController({
       }
       return;
     }
+    if (fixedReasoning && expectedIdentity === composerDraftIdentity) {
+      consumeFixedReasoning(fixedReasoning);
+    }
     if (kind === 'normal' && recordSelection && expectedIdentity === composerDraftIdentity) {
       // A submitted permission expires even if the user has typed more text.
       consumeSelection(recordSelection);
@@ -278,7 +317,7 @@ export function useChatComposerController({
     setReplyTarget(null);
     clearTurnOptions();
   }, [clearDraftAttachments, clearNormalDraft, clearTurnOptions, composerDraftIdentity,
-    consumeSelection, feedbackDraft, recordSelection]);
+    consumeSelection, feedbackDraft, recordSelection, fixedReasoning, consumeFixedReasoning]);
 
   const startFeedback = useCallback((draft: ChatFeedbackDraft) => {
     if (pendingAsk || stagedFeedback?.kind === 'reply_feedback'
@@ -431,6 +470,7 @@ export function useChatComposerController({
     reconcilePendingSendBeforeExternalTurn,
   } = useChatSendMessage({
     currentSessionId,
+    fixedReasoning,
     deliveryTargets,
     recordSelection,
     currentWorkspacePath,
@@ -535,6 +575,8 @@ export function useChatComposerController({
     removeDraftAttachment,
     replyTarget,
     reasoningPreference,
+    fixedReasoning,
+    selectReasoning,
     deliveryTargets,
     setDeliveryTargets,
     recordSelection,

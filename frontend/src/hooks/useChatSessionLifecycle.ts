@@ -1,7 +1,7 @@
-import { fetchSharedSystemConfig } from '@/runtime/config-read-cache';
+import { fetchSharedSystemConfig, getCachedSystemConfig, subscribeSystemConfigCache } from '@/runtime/config-read-cache';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { messagesApi } from '@/api';
 import { configApi } from '@/api/modules/config';
@@ -99,6 +99,9 @@ export function useChatSessionLifecycle({
   const [aiAvatar, setAiAvatar] = useState('');
   const [assistantPersonas, setAssistantPersonas] = useState<Record<string, ChatPersonaIdentity>>({});
   const [coreModelSupportsVision, setCoreModelSupportsVision] = useState(false);
+  const coreReasoning = useSyncExternalStore(
+    subscribeSystemConfigCache, () => getCachedSystemConfig()?.llm?.core_reasoning ?? null,
+  );
   const [coreModelContextWindow, setCoreModelContextWindow] = useState<number | null>(null);
   const [allowInterjection, setAllowInterjection] = useState(false);
   const [interjectionSettingLoaded, setInterjectionSettingLoaded] = useState(false);
@@ -541,6 +544,7 @@ export function useChatSessionLifecycle({
     aiAvatar,
     assistantPersonas,
     coreModelSupportsVision,
+    coreReasoning,
     coreModelContextWindow,
     allowInterjection,
     interjectionSettingLoaded,

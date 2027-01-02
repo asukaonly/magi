@@ -11,13 +11,13 @@ import {
   type ChatTimelineReplyPreview,
 } from '@/domain/chat/state';
 import type { FirstContextQuestionContext } from '@/domain/chat/first-context';
-import { parseReasoningMessage } from '@/domain/chat/reasoning';
+import { parseReasoningMessage, unwrapReasoningDraft, type FixedReasoning } from '@/domain/chat/reasoning';
 import { REPLY_FEEDBACK_LIMIT, type ChatFeedbackDraft } from '@/domain/chat/reply-feedback';
 import { buildFeedbackOperation, useReplyFeedbackGuard } from './chatFeedbackSend';
 import { useConversationStore } from '@/stores';
 import {
   isChatTurnConfirmedTerminal,
-  confirmChangedReplyFeedback,
+  confirmChangedChatDraft,
   sendChatMessageReliably,
 } from './chatSendReliability';
 import type {
@@ -59,6 +59,7 @@ export type PendingAskSendContext = RetryableAskSendContext;
 export type PendingAskAnswerPayload = RetryableAskAnswer;
 
 export type UseChatSendMessageOptions = {
+  fixedReasoning?: FixedReasoning | null;
   deliveryTargets?: EndpointRef[] | null;
   recordSelection?: RecordSelection | null;
   currentSessionId: string | null;
@@ -117,6 +118,7 @@ const trimRetryableSends = (
 };
 
 export function useChatSendMessage({
+  fixedReasoning = null,
   deliveryTargets = null,
   recordSelection = null,
   currentSessionId,
@@ -441,14 +443,13 @@ export function useChatSendMessage({
     operation: RetryableSendOperation,
     allowAcceptedPendingTurn = false,
   ): Promise<boolean> => {
-    const operationGuard = captureChatRetryGuard(
-      operation.sessionId,
-      operation.turnId,
-    );
+    const operationGuard = captureChatRetryGuard(operation.sessionId, operation.turnId);
+    const bound = operation.request.fixed_reasoning
+      || (fixedReasoning && (operation.draftKind === 'normal' || operation.draftKind === 'first_context'));
     let outcome;
     try {
-      outcome = operation.draftKind === 'reply_feedback'
-        ? await confirmChangedReplyFeedback(operation.confirmation)
+      outcome = operation.draftKind === 'reply_feedback' || bound
+        ? await confirmChangedChatDraft(operation.confirmation)
         : await sendChatMessageReliably({
           request: operation.request,
           confirmation: operation.confirmation,
@@ -470,22 +471,14 @@ export function useChatSendMessage({
       return false;
     }
 
-    if (
-      retryableSendsRef.current.get(operation.sessionId)?.turnId
-      === operation.turnId
-    ) {
+    if (retryableSendsRef.current.get(operation.sessionId)?.turnId === operation.turnId) {
       retryableSendsRef.current.delete(operation.sessionId);
       saveRetryableChatSends(retryableSendsRef.current);
     }
     const wasRestored = restoredRetryableTurnIdsRef.current.delete(
       operation.turnId,
     );
-    if (operation.pendingTurn) {
-      removePendingMessage(
-        operation.sessionId,
-        `${operation.turnId}-user`,
-      );
-    }
+    if (operation.pendingTurn) removePendingMessage(operation.sessionId, `${operation.turnId}-user`);
     if (outcome.kind === 'accepted') {
       if (operation.askAnswer) {
         onPendingResponseFailure(operation.sessionId, operation.turnId);
@@ -513,11 +506,13 @@ export function useChatSendMessage({
       }
       onPendingResponseFailure(operation.sessionId, operation.turnId);
       window.dispatchEvent(new Event(APP_EVENTS.SESSION_SYNC));
-      if (wasRestored) {
-        toast.warning(translate('chat.restoredSendResolved'));
+      if (bound && unwrapReasoningDraft(operation.request.fixed_reasoning, operation.draftSignature)
+          === unwrapReasoningDraft(fixedReasoning ?? undefined, composerDraftSignature)) {
+        toast.warning(translate('chat.reasoning.alreadySent'));
         return false;
       }
-      return true;
+      if (wasRestored) toast.warning(translate('chat.restoredSendResolved'));
+      return !wasRestored;
     }
     if (outcome.kind === 'concluded') {
       onPendingResponseFailure(operation.sessionId, operation.turnId);
@@ -532,6 +527,8 @@ export function useChatSendMessage({
     return true;
   }, [
     allowInterjection,
+    composerDraftSignature,
+    fixedReasoning,
     onAskAnswered,
     onPendingResponseFailure,
     onPendingResponseTurn,
@@ -564,6 +561,7 @@ export function useChatSendMessage({
   ) => {
     const trimmedMessage = inputValue.trim();
     const parsedReasoningMessage = parseReasoningMessage(inputValue);
+    const fixed = parsedReasoningMessage.explicit ? null : fixedReasoning;
     const trimmedTurnMessage = parsedReasoningMessage.message.trim();
     if (recordSelection && (deliveryTargets?.length || pendingAsk || firstContextQuestion || feedbackDraft)) {
       toast.warning(translate('chat.records.privateOnly'));
@@ -816,7 +814,7 @@ export function useChatSendMessage({
           client_turn_id: turnId,
           ...(parsedReasoningMessage.explicit ? {
             reasoning_preference: parsedReasoningMessage.preference,
-          } : {}),
+          } : fixed ? { fixed_reasoning: fixed } : {}),
           ...(firstContextQuestion ? {
             interaction_kind: 'first_context_story' as const,
             first_context: {
@@ -837,10 +835,10 @@ export function useChatSendMessage({
           timestamp: Date.now(),
           attachments: uploadedAttachments,
           replyTo: replyTarget,
-          payload: parsedReasoningMessage.explicit || firstContextQuestion ? {
+          payload: parsedReasoningMessage.explicit || fixed || firstContextQuestion ? {
             ...(parsedReasoningMessage.explicit ? {
               reasoning_preference: parsedReasoningMessage.preference,
-            } : {}),
+            } : fixed ? { reasoning_effort: fixed.effort } : {}),
             ...(firstContextQuestion ? {
               interaction_kind: 'first_context_story',
               first_context: {
@@ -871,6 +869,7 @@ export function useChatSendMessage({
     deliveryTargets,
     recordSelection,
     draftAttachments,
+    fixedReasoning,
     firstContextQuestion,
     inputValue,
     pendingAsk,

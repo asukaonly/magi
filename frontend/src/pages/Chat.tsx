@@ -53,7 +53,7 @@ import { ToolArgsDialog } from '@/components/chat/ToolArgsDialog';
 import { useChatComposerMentions } from '@/hooks/useChatComposerMentions';
 import { clearPersistedChatRetriesForTurn } from '@/hooks/chatRetryLifecycle';
 import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
-import { applyReasoningModifier, type ReasoningPreference } from '@/domain/chat/reasoning';
+import type { ReasoningChoice } from '@/domain/chat/reasoning';
 import {
   readFirstContextQuestionId,
   canOfferFirstContextContinuation,
@@ -163,6 +163,7 @@ export const ChatPage: React.FC = () => {
     aiAvatar,
     assistantPersonas,
     coreModelSupportsVision,
+    coreReasoning,
     coreModelContextWindow,
     allowInterjection,
     interjectionSettingLoaded,
@@ -234,6 +235,8 @@ export const ChatPage: React.FC = () => {
     removeDraftAttachment,
     replyTarget,
     reasoningPreference,
+    fixedReasoning,
+    selectReasoning,
     deliveryTargets,
     setDeliveryTargets,
     recordSelection,
@@ -253,6 +256,7 @@ export const ChatPage: React.FC = () => {
     currentWorkspacePath: currentSession?.workspace_path,
     allowInterjection,
     coreModelSupportsVision,
+    coreReasoning,
     pendingAsk: activePendingAsk,
     firstContextQuestion: activeFirstContextQuestion,
     appendPendingTurn,
@@ -351,16 +355,15 @@ export const ChatPage: React.FC = () => {
   feedbackDraft, mentions, recordSelection,
   });
   const handleReasoningPreferenceChange = React.useCallback((
-    preference: ReasoningPreference,
+    choice: ReasoningChoice,
   ) => {
-    const nextValue = applyReasoningModifier(inputValue, preference);
-    setInputValue(nextValue);
+    const nextValue = selectReasoning(choice);
     window.requestAnimationFrame(() => {
       const textarea = composerTextareaRef.current;
       textarea?.focus();
       textarea?.setSelectionRange(nextValue.length, nextValue.length);
     });
-  }, [inputValue, setInputValue]);
+  }, [selectReasoning]);
 
   const handleAskQuickReplyPicked = React.useCallback(
     (value: string) => {
@@ -612,6 +615,8 @@ export const ChatPage: React.FC = () => {
         onCancelFeedback={cancelFeedback}
         onConvertRecallFeedbackToNormal={convertRecallFeedbackToNormal}
         reasoningPreference={reasoningPreference}
+        reasoningOptions={coreReasoning}
+        fixedEffort={fixedReasoning?.effort}
         onReasoningPreferenceChange={handleReasoningPreferenceChange}
         imageInputRef={imageInputRef}
         fileInputRef={fileInputRef}
