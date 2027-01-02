@@ -225,6 +225,7 @@ describe('sidebar navigation', () => {
     expect(within(primary).getByRole('button', { name: 'shell.memory' })).toBeInTheDocument();
     expect(within(primary).getByRole('button', { name: 'shell.tasks.label' })).toBeInTheDocument();
     expect(screen.getByTestId('sidebar-timeline-rail')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'shell.timeline' })).toHaveClass('sr-only');
     expect(screen.getByRole('link', { name: 'timeline.curate.calendar' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('heading', { name: 'shell.recentChats' })).not.toBeInTheDocument();
 
@@ -232,7 +233,7 @@ describe('sidebar navigation', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/chat');
     expect(conversation).toHaveAttribute('aria-current', 'page');
     expect(conversation.className).not.toContain('bg-[hsl(var(--sidebar-active)');
-    expect(screen.getByRole('heading', { name: 'shell.recentChats' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'shell.recentChats' })).toHaveClass('sr-only');
     const selected = await screen.findByRole('button', { name: 'selected' });
     expect(selected).toHaveAttribute('aria-current', 'page');
     expect(selected.parentElement?.className).toContain('bg-[hsl(var(--sidebar-active)/0.78)]');

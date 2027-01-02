@@ -96,12 +96,14 @@ export function SidebarButton({
 
 export function SidebarRail({
   title,
+  hideTitle = false,
   testId,
   listRef,
   status,
   children,
 }: {
   title: string;
+  hideTitle?: boolean;
   testId: string;
   listRef?: Ref<HTMLDivElement>;
   status?: ReactNode;
@@ -109,7 +111,9 @@ export function SidebarRail({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid={testId}>
-      <h2 className="mx-3 px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground">{title}</h2>
+      <h2 className={hideTitle ? 'sr-only' : 'mx-3 px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground'}>
+        {title}
+      </h2>
       <div className="flex min-h-0 flex-1 flex-col px-3 py-0.5">
         {status}
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
@@ -120,14 +124,15 @@ export function SidebarRail({
   );
 }
 
-export function RecentSessions({ title, listRef, status, children }: {
+export function RecentSessions({ title, hideTitle = false, listRef, status, children }: {
   title: string;
+  hideTitle?: boolean;
   listRef?: Ref<HTMLDivElement>;
   status?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <SidebarRail title={title} testId="sidebar-conversation-rail" listRef={listRef} status={status}>
+    <SidebarRail title={title} hideTitle={hideTitle} testId="sidebar-conversation-rail" listRef={listRef} status={status}>
       {children}
     </SidebarRail>
   );

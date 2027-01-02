@@ -464,6 +464,7 @@ export default function Sidebar() {
   const renderConversationPanel = () => (
     <RecentSessions
       title={t('shell.recentChats')}
+      hideTitle
       listRef={recentSessionsRef}
       status={sessionReadState?.stale && <p role="status" className="px-2.5 pb-2 text-xs text-muted-foreground">{t('shell.cachedSessions')}</p>}
     >
@@ -473,9 +474,9 @@ export default function Sidebar() {
         </div>
       ) : (
         <div className="space-y-3">
-          {groupedSessions.map((group) => (
+          {groupedSessions.map((group, groupIndex) => (
             <section key={group.bucket} aria-label={t(`shell.sessionGroups.${group.bucket}`)} className="space-y-0.5">
-              <div className="px-2.5 pb-0.5 pt-1 text-[11px] font-medium text-muted-foreground/75">
+              <div className={`px-2.5 pb-0.5 text-[11px] font-medium text-muted-foreground/75${groupIndex > 0 ? ' pt-1' : ''}`}>
                 {t(`shell.sessionGroups.${group.bucket}`)}
               </div>
               {group.sessions.map((session) => (
@@ -517,20 +518,20 @@ export default function Sidebar() {
         return <div className="flex-1" />;
       }
       return (
-        <SidebarRail title={t('shell.timeline')} testId="sidebar-timeline-rail">
+        <SidebarRail title={t('shell.timeline')} hideTitle testId="sidebar-timeline-rail">
           <ModuleNavigation section="timeline" layout="sidebar" />
         </SidebarRail>
       );
     }
     if (isMemoryRoute) {
       return (
-        <SidebarRail title={t('shell.memory')} testId="sidebar-memory-rail">
+        <SidebarRail title={t('shell.memory')} hideTitle testId="sidebar-memory-rail">
           <ModuleNavigation section="memory" layout="sidebar" />
         </SidebarRail>
       );
     }
     return (
-      <SidebarRail title={t('shell.tasks.label')} testId="sidebar-tasks-rail">
+      <SidebarRail title={t('shell.tasks.label')} hideTitle testId="sidebar-tasks-rail">
         <ModuleNavigation section="tasks" layout="sidebar" />
       </SidebarRail>
     );
