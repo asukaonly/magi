@@ -438,3 +438,27 @@ def test_arbitrary_timed_source_sums_structured_seconds_and_preserves_unmarked_r
     assert pack.folded_groups == ["练习：钢琴 3分钟"]
     assert [row.content for row in pack.events] == ["Original only", "Changed"]
     assert pack.source_event_ids == ["0", "1", "original", "changed"]
+
+
+@pytest.mark.asyncio
+async def test_plan_only_core_cannot_receive_episodic_evidence():
+    from unittest.mock import Mock
+
+    from magi.config.models import AppConfig
+    from magi.llm.scenario_pool import ScenarioLLMPool
+
+    config = AppConfig(llm={
+        "providers": {"team": {"provider_type": "glm", "provider_plan": "codeplan", "api_key": "fake"}},
+        "selections": {"core": {"provider_id": "team", "model": "glm-5.3"}},
+    })
+    factory = Mock()
+    service = EpisodicSummaryLLMService(
+        scenario_llm_pool=ScenarioLLMPool(config=config, adapter_factory=factory)
+    )
+    assert service.recipient.target() is None
+    result = await service.generate_episodic_candidate(
+        _pack(), fallback_label="Local", fallback_content="Local prose"
+    )
+    assert result.used_fallback
+    assert result.candidate.content == "Local prose"
+    factory.assert_not_called()

@@ -13,6 +13,7 @@ from .models import (
     LLMModelCostModel,
     LLMModelMetadataOverrideSettings,
     LLMProviderSettings,
+    LLMScenario,
     ModelVendor,
 )
 from .vendor_detection import detect_vendor_from_hints
@@ -376,6 +377,22 @@ def find_provider_plan(
         if plan.id.lower() == lowered:
             return plan
     return None
+
+
+def require_provider_plan(
+    registry: LLMProviderRegistryModel,
+    provider_type: str,
+    plan_id: str,
+    scenario: LLMScenario | None = None,
+) -> LLMProviderPlanModel:
+    """Reject unknown plans and unsupported uses before saving or dispatching."""
+    meta = find_provider_meta(registry, provider_type)
+    plan = find_provider_plan(meta, plan_id) if meta else None
+    if plan is None:
+        raise ValueError(f"Unknown LLM provider plan '{plan_id}' for provider '{provider_type}'")
+    if scenario is not None and plan.allowed_scenarios is not None and scenario not in plan.allowed_scenarios:
+        raise ValueError(f"LLM provider plan '{plan_id}' does not allow scenario '{scenario.value}'")
+    return plan
 
 
 def resolve_provider_plan_meta(
@@ -877,6 +894,7 @@ __all__ = [
     "_resolve_image_generation_model",
     "find_provider_meta",
     "find_provider_plan",
+    "require_provider_plan",
     "find_chat_model_meta",
     "find_embedding_model_meta",
     "find_image_generation_model_meta",

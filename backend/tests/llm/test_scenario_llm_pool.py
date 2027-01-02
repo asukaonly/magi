@@ -505,3 +505,17 @@ async def test_custom_gateway_keeps_identity_and_resolves_model_dialect(monkeypa
         assert bridge._operations._resolve_reasoning_dialect() == ReasoningDialect.GLM_TOGGLE
     finally:
         await adapter._client.close()
+
+
+@pytest.mark.asyncio
+async def test_interactive_plan_adapter_cannot_be_reused_by_unattended_jobs():
+    from magi.llm.background_budget import unattended_model_scope
+    from magi.llm.provider_bridge import LLMProviderBridge, ModelDispatchRejected
+
+    adapter = DummyAdapter(provider_name="glm", model_name="glm-5.3")
+    adapter.provider_plan = "codeplan"
+    bridge = LLMProviderBridge(adapter)
+    with pytest.raises(ModelDispatchRejected, match="background work"):
+        await bridge.chat_response("", [], event_context={"request_kind": "memory:l2_extraction"})
+    with unattended_model_scope("scheduled"), pytest.raises(ModelDispatchRejected, match="background work"):
+        await anext(bridge.chat_response_stream("", [], event_context={"request_kind": "chat:turn"}))

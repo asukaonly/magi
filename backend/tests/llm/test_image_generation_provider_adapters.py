@@ -265,3 +265,20 @@ async def test_minimax_h3_generation_and_edit(edit):
     assert result.images[0].b64 == "cG5n"
     assert result.raw_metadata["usage"]["image_input_tokens"] == 4
     assert "request" not in result.raw_metadata
+
+
+def test_image_generation_rejects_an_interactive_plan_even_for_known_models():
+    from magi.config.models import LLMProviderSettings
+    from magi.llm.connection import provider_registry
+    from magi.llm.image_generation.factory import create_image_generation_adapter, is_image_generation_supported
+
+    registry = provider_registry()
+    model = next(p for p in registry.providers if p.id == "glm").image_generation_models[0].id
+    provider = LLMProviderSettings(provider_type="glm", api_key="test")
+    provider.services.image_generation.enabled = True
+    params = dict(provider_id="team", provider_settings=provider, registry=registry, model=model)
+    assert is_image_generation_supported(**params)
+    provider.provider_plan = "codeplan"
+    assert not is_image_generation_supported(**params)
+    with pytest.raises(ImageGenInvalidParameterError):
+        create_image_generation_adapter(**params, timeout=20)

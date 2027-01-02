@@ -13,7 +13,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 from magi.runtime_trace import enrich_event_context_with_turn_trace
 from magi_plugin_sdk.deadline import current_deadline
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority
-from ..background_budget import attribute_model_work
+from ..background_budget import attribute_model_work, is_background_request_kind
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
 from ..request_budget import current_model_budget
@@ -274,8 +274,14 @@ class LLMProviderBridge:
                 or (getattr(self.llm, "is_plugin_provider", False) is not True and getattr(self.llm, "_client", None) is None)
             ):
                 raise ToolTransportUnavailable("Provider cannot accept native tools")
+        attributed = attribute_model_work(event_context)
+        plan = getattr(self.llm, "provider_plan", None)
+        if isinstance(plan, str) and plan.strip() and is_background_request_kind(
+            (attributed or {}).get("request_kind")
+        ):
+            raise ModelDispatchRejected(f"LLM provider plan '{plan}' does not allow background work")
         context = self._operations._with_cache_observation(
-            attribute_model_work(event_context),
+            attributed,
             system_prompt=system_prompt,
             tools=tools or [],
             messages=messages,

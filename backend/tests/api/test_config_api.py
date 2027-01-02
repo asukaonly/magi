@@ -2323,3 +2323,15 @@ async def test_live_background_config_changes_wake_the_owning_services(monkeypat
         routes._refresh_paths.reset(token)
     wake.assert_called_once_with()
     refresh.assert_awaited_once_with(scheduler)
+
+
+@pytest.mark.parametrize("scenario", ["memory_summarizer", "timeline_diary_narrative", "embedding", "image_generation"])
+def test_interactive_plan_cannot_be_saved_for_background_or_media(scenario):
+    from magi.api.routers.config_update_paths import build_full_update_paths, build_onboarding_update_paths
+
+    config = SystemConfigModel()
+    config.llm.providers = {"team": LLMProviderConfigModel(provider_type="glm", provider_plan="codeplan")}
+    config.llm.selections = {scenario: LLMSelectionConfigModel(provider_id="team", model="manual")}
+    for build in (build_full_update_paths, build_onboarding_update_paths):
+        with pytest.raises(ValueError, match=f"does not allow scenario '{scenario}'"):
+            build(config)

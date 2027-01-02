@@ -129,16 +129,12 @@ class EpisodicSummaryLLMService(EpisodicEvidencePackMixin):
     def _get_adapter(self) -> Any | None:
         if self._scenario_llm_pool is None:
             return None
-        for scenario in (LLMScenario.MEMORY_SUMMARIZER, LLMScenario.CORE):
-            try:
-                adapter = self._scenario_llm_pool.get(scenario)
-                if adapter is not None:
-                    return adapter
-            except Exception as exc:
-                logger.debug(
-                    "L3 episodic LLM adapter unavailable for scenario %s: %s", scenario, exc
-                )
-        return None
+        try:
+            # The pool alone owns fallback and validates the original scenario.
+            return self._scenario_llm_pool.get(LLMScenario.MEMORY_SUMMARIZER)
+        except ValueError as exc:
+            logger.debug("L3 episodic LLM adapter unavailable: %s", exc)
+            return None
 
     def _get_llm_target(self) -> tuple[Any, LLMProviderBridge] | None:
         return self.recipient.target()

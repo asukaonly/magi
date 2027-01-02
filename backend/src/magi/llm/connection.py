@@ -6,7 +6,7 @@ from ..config.loader import get_llm_provider_registry_file
 from ..config.llm_registry import (
     LLMProviderRegistryModel,
     find_provider_meta,
-    find_provider_plan,
+    require_provider_plan,
     load_llm_provider_registry,
 )
 from ..config.models import LLMProvider, LLMProviderSettings, LLMScenario, effective_service_base_url
@@ -40,16 +40,12 @@ def resolve_base_url(
     service = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
     explicit = effective_service_base_url(provider, service)
     provider_type = provider.provider_type.value
-    meta = find_provider_meta(registry or provider_registry(), provider_type)
+    registry = registry or provider_registry()
     plan_id = (provider.provider_plan or "").strip()
     if plan_id:
-        plan = find_provider_plan(meta, plan_id) if meta else None
-        if not plan:
-            raise ValueError(f"Unknown LLM provider plan '{plan_id}' for provider '{provider_type}'")
-        if plan.allowed_scenarios is not None and scenario not in plan.allowed_scenarios:
-            raise ValueError(f"LLM provider plan '{plan_id}' does not allow scenario '{scenario.value}'")
-        default = plan.default_base_url
+        default = require_provider_plan(registry, provider_type, plan_id, scenario).default_base_url
     else:
+        meta = find_provider_meta(registry, provider_type)
         default = meta.default_base_url if meta else None
     address = explicit or (default or "").strip()
     if not address:

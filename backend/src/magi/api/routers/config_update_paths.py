@@ -10,6 +10,7 @@ from ...config.llm_registry import (
     LLMProviderRegistryModel,
     find_embedding_model_meta,
     find_provider_meta,
+    require_provider_plan,
     resolve_embedding_dimension,
     resolve_llm_profile,
     resolve_provider_plan_meta,
@@ -18,13 +19,14 @@ from ...config.models import (
     LLMCapabilitiesSettings,
     LLMLimitsSettings,
     LLMSelectionLimitsSettings,
+    LLMScenario,
 )
 from ..services.config_secrets import normalize_masked_secrets
 from ..services.llm_plugin_providers import get_plugin_model_provider_registry
 from ..services.llm_testing_service import get_llm_provider_registry
 from .config_schemas import LLMSelectionConfigModel, SystemConfigModel
 
-CHAT_SCENARIOS = {"auxiliary", "core", "memory_summarizer"}
+CHAT_SCENARIOS = {item.value for item in LLMScenario} - {"embedding", "image_generation"}
 
 
 def _provider_type_value(provider: Any) -> str:
@@ -92,6 +94,8 @@ def _apply_provider_registry_defaults(
 ) -> None:
     for provider_id, provider in config.llm.providers.items():
         provider_type = _provider_type_value(provider) or provider_id
+        if plan_id := _provider_plan_value(provider):
+            require_provider_plan(registry, provider_type, plan_id)
         base_provider_meta = find_provider_meta(registry, provider_type)
         if base_provider_meta is None:
             continue
@@ -244,8 +248,9 @@ def prune_sparse_value(value: Any) -> Any:
 
 
 def build_full_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
-    apply_llm_registry_defaults(config, get_llm_provider_registry())
-    _validate_llm_selections(config)
+    registry = get_llm_provider_registry()
+    apply_llm_registry_defaults(config, registry)
+    _validate_llm_selections(config, registry)
     if config.speech.asr.enabled:
         from ...config.models import AppConfig
         from ...speech.asr.engines import resolve_options
@@ -270,15 +275,18 @@ def build_full_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
 
 def build_onboarding_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
     """Build the only configuration paths owned by onboarding."""
-    apply_llm_registry_defaults(config, get_llm_provider_registry())
-    _validate_llm_selections(config)
+    registry = get_llm_provider_registry()
+    apply_llm_registry_defaults(config, registry)
+    _validate_llm_selections(config, registry)
 
     updates = _llm_update_paths(config)
     updates["preferences.language"] = core_i18n.app_language_code(config.preferences.language)
     return updates
 
 
-def _validate_llm_selections(config: SystemConfigModel) -> None:
+def _validate_llm_selections(
+    config: SystemConfigModel, registry: LLMProviderRegistryModel
+) -> None:
     for selection_id, selection in config.llm.selections.items():
         if not str(selection.provider_id or "").strip():
             continue
@@ -311,6 +319,8 @@ def _validate_llm_selections(config: SystemConfigModel) -> None:
                     provider_id=selection.provider_id,
                 )
             )
+        if plan_id := _provider_plan_value(provider):
+            require_provider_plan(registry, _provider_type_value(provider), plan_id, LLMScenario(selection_id))
         if selection_id in CHAT_SCENARIOS and not provider.services.chat.enabled:
             raise ValueError(
                 core_i18n.t(

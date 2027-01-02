@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from magi_plugin_sdk.image_generation import ImageGenerationCapability, ImageGenInvalidParameterError
 
 from ...config.llm_registry_model_resolution import (
-    find_image_generation_model_meta,
+    require_provider_plan,
     resolve_provider_model_catalog,
 )
 from ...config.llm_registry_models import (
@@ -15,7 +15,7 @@ from ...config.llm_registry_models import (
     LLMResolvedImageGenerationModelMetaModel,
     LLMProviderRegistryModel,
 )
-from ...config.models import LLMProviderSettings
+from ...config.models import LLMProviderSettings, LLMScenario
 from .base import ImageGenerationAdapter
 from .registry import (
     get_image_generation_factory,
@@ -34,10 +34,13 @@ def _image_meta_from_settings(
     model: str,
     registry: LLMProviderRegistryModel,
 ) -> _ImageModel | None:
-    registry_provider_id = provider_settings.provider_type.value
-    builtin_meta = find_image_generation_model_meta(registry, registry_provider_id, model)
-    if builtin_meta is not None:
-        return builtin_meta
+    if plan_id := provider_settings.provider_plan:
+        try:
+            require_provider_plan(
+                registry, provider_settings.provider_type.value, plan_id, LLMScenario.IMAGE_GENERATION
+            )
+        except ValueError:
+            return None
 
     resolved_catalog = resolve_provider_model_catalog(registry, provider_id, provider_settings)
     lowered_model = str(model or "").strip().lower()
