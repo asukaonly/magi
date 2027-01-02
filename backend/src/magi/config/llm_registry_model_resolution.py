@@ -496,8 +496,22 @@ def find_image_generation_model_meta(
     return None
 
 
+def resolve_selected_embedding_model(
+    registry: LLMProviderRegistryModel,
+    provider_id: str,
+    provider_settings: LLMProviderSettings | None,
+    model: str,
+) -> LLMResolvedEmbeddingModelMetaModel | None:
+    """Resolve against this account's catalog. Only an empty choice gets a default."""
+    catalog = resolve_provider_model_catalog(registry, provider_id, provider_settings)
+    requested = model.strip()
+    if requested:
+        return next((item for item in catalog.embedding_models if item.id == requested), None)
+    return next((item for item in catalog.embedding_models if not item.hidden), None)
+
+
 def resolve_embedding_dimension(
-    model_meta: Optional[LLMEmbeddingModelMetaModel],
+    model_meta: LLMEmbeddingModelMetaModel | LLMResolvedEmbeddingModelMetaModel | None,
     preferred_dimension: Optional[int],
 ) -> Optional[int]:
     """Resolve embedding dimension against model-supported dimensions."""
@@ -900,5 +914,6 @@ __all__ = [
     "find_image_generation_model_meta",
     "resolve_provider_plan_meta",
     "resolve_embedding_dimension",
+    "resolve_selected_embedding_model",
     "resolve_provider_model_catalog",
 ]

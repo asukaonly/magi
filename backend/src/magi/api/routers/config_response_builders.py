@@ -6,7 +6,7 @@ from typing import Any, Dict, Literal
 
 from ...config.llm_registry import (
     LLMProviderRegistryModel,
-    find_embedding_model_meta,
+    resolve_selected_embedding_model,
     resolve_embedding_dimension,
     resolve_llm_profile,
 )
@@ -297,13 +297,11 @@ def _build_llm_selection_config(
     selection: Any,
 ) -> LLMSelectionConfigModel:
     provider_settings = runtime_config.llm.providers.get(selection.provider_id)
-    provider_lookup_id = _provider_lookup_id_for_selection(selection, provider_settings)
     if selection_id == "embedding":
         return _build_embedding_selection_config(
             registry=registry,
             selection=selection,
             provider_settings=provider_settings,
-            provider_lookup_id=provider_lookup_id,
         )
     return _build_chat_selection_config(
         registry=registry,
@@ -312,36 +310,15 @@ def _build_llm_selection_config(
     )
 
 
-def _provider_lookup_id_for_selection(selection: Any, provider_settings: Any) -> str:
-    if provider_settings is None:
-        return selection.provider_id
-    return str(
-        getattr(
-            getattr(provider_settings, "provider_type", ""),
-            "value",
-            getattr(provider_settings, "provider_type", ""),
-        )
-        or selection.provider_id
-    )
-
-
 def _build_embedding_selection_config(
     *,
     registry: LLMProviderRegistryModel,
     selection: Any,
     provider_settings: Any,
-    provider_lookup_id: str,
 ) -> LLMSelectionConfigModel:
-    embedding_meta = find_embedding_model_meta(
-        registry,
-        provider_lookup_id,
-        selection.model,
-        (
-            getattr(provider_settings, "provider_plan", None)
-            if provider_settings is not None
-            else None
-        ),
-    )
+    embedding_meta = resolve_selected_embedding_model(
+        registry, selection.provider_id, provider_settings, selection.model
+    ) if selection.provider_id else None
     capability_override_enabled = bool(selection.capability_override_enabled)
     capabilities, provider_options = _embedding_selection_capabilities_and_options(
         selection,
@@ -350,7 +327,7 @@ def _build_embedding_selection_config(
     )
     return LLMSelectionConfigModel(
         provider_id=selection.provider_id,
-        model=selection.model,
+        model=embedding_meta.id if embedding_meta is not None else selection.model,
         embedding_dimension=resolve_embedding_dimension(
             embedding_meta,
             getattr(selection, "embedding_dimension", None),

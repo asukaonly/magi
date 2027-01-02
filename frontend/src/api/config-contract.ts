@@ -76,7 +76,7 @@ export function toSystemConfig(value: Wire['SystemConfigModel']): SystemConfig {
     agent: { ...value.agent, description: value.agent.description ?? undefined },
     llm: {
       ...value.llm, providers,
-      selections: { auxiliary: selections.auxiliary, core: selections.core, memory_summarizer: selections.memory_summarizer, embedding: selections.embedding, image_generation: selections.image_generation },
+      selections: { ...selections, auxiliary: selections.auxiliary, core: selections.core, memory_summarizer: selections.memory_summarizer, embedding: selections.embedding, image_generation: selections.image_generation },
     },
     preferences: {
       ...value.preferences,

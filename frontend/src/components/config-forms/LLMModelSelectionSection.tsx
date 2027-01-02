@@ -37,12 +37,11 @@ interface LLMModelSelectionSectionProps {
       sharedScenarios: LLMScenario[];
     }
   >;
-  onScenarioProviderChange: (scenario: LLMScenario, providerId: string) => void;
+  onScenarioProviderChange: (scenario: LLMScenario, providerId: string, modelId?: string) => void;
   onScenarioModelChange: (scenario: LLMScenario, model: string) => void;
   onScenarioEmbeddingDimensionChange: (
     scenario: LLMScenario,
-    dimension: number | null,
-    source?: 'model-sync' | 'manual'
+    dimension: number | null
   ) => void;
   onScenarioMaxConcurrencyChange: (scenario: LLMScenario, value: number | null) => void;
   memorySummarizerUsesCore: boolean;
@@ -302,7 +301,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
             embeddingModels={allEmbeddingModels}
             isSettingsSurface={isSettingsSurface}
             onScenarioProviderChange={onScenarioProviderChange}
-            onScenarioModelChange={onScenarioModelChange}
             onScenarioEmbeddingDimensionChange={onScenarioEmbeddingDimensionChange}
           />
         )}

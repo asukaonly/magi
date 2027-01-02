@@ -2335,3 +2335,65 @@ def test_interactive_plan_cannot_be_saved_for_background_or_media(scenario):
     for build in (build_full_update_paths, build_onboarding_update_paths):
         with pytest.raises(ValueError, match=f"does not allow scenario '{scenario}'"):
             build(config)
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_embedding_identity_and_dimensions_survive_preflight_save_and_reload(registered):
+    from magi.api.routers.config_response_builders import build_llm_config_model
+    from magi.api.routers.config_update_paths import apply_llm_registry_defaults
+    from magi.config.models import AppConfig
+
+    registry = _default_llm_provider_registry()
+    config = _remote_embedding_config(model="my-embed")
+    config.llm.selections["core"] = LLMSelectionConfigModel(provider_id="embedding-provider", model="gpt-5.5")
+    provider = config.llm.providers["embedding-provider"]
+    if registered:
+        provider.custom_models = ["my-embed"]
+        provider.model_metadata_overrides["my-embed"] = LLMModelMetadataOverrideSettings(
+            capabilities=LLMCapabilityOverridesSettings(embedding=True), dimensions=[768, 384]
+        )
+    selection = config.llm.selections["embedding"]
+    selection.embedding_dimension = 384 if registered else 768
+    apply_llm_registry_defaults(config, registry)
+    expected = config_module._embedding_execution_signature(config)
+    assert expected["remote"]["selection"]["model"] == "my-embed"
+    assert expected["remote"]["selection"]["embedding_dimension"] == (384 if registered else 768)
+    updates = _build_update_paths(config)
+    saved = updates["llm.selections"]["embedding"]
+    assert (saved["model"], saved["embedding_dimension"]) == ("my-embed", selection.embedding_dimension)
+    runtime = AppConfig(llm={"providers": updates["llm.providers"], "selections": updates["llm.selections"]})
+    reloaded = build_llm_config_model(runtime_config=runtime, raw_llm={}, registry=registry)
+    assert reloaded.selections["embedding"].model == "my-embed"
+    assert reloaded.selections["embedding"].embedding_dimension == selection.embedding_dimension
+    assert config_module._embedding_execution_signature(config.model_copy(update={"llm": reloaded})) == expected
+
+
+def test_instance_dimension_override_applies_to_builtin_embedding():
+    config = _remote_embedding_config()
+    provider = config.llm.providers["embedding-provider"]
+    provider.model_metadata_overrides["text-embedding-3-small"] = LLMModelMetadataOverrideSettings(
+        dimensions=[333]
+    )
+    assert _build_update_paths(config)["llm.selections"]["embedding"]["embedding_dimension"] == 333
+
+
+def test_public_embedding_preflight_resolves_the_same_instance_as_persistence(monkeypatch):
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    config = _remote_embedding_config(model="workspace-vector")
+    provider = config.llm.providers["embedding-provider"]
+    provider.model_metadata_overrides["workspace-vector"] = LLMModelMetadataOverrideSettings(
+        dimensions=[768], capabilities=LLMCapabilityOverridesSettings(embedding=True)
+    )
+
+    async def capture(*, current_config, proposed_config):
+        return config_module._embedding_execution_signature(proposed_config)["remote"]["selection"]
+
+    monkeypatch.setattr(config_module, "build_embedding_config_preflight", capture)
+    app = FastAPI()
+    app.include_router(_build_public_router(config_router, _PUBLIC_ROUTE_METHODS["config"]), prefix="/api/config")
+    response = TestClient(app).post("/api/config/embedding-preflight", json=config.model_dump(mode="json"))
+    assert response.status_code == 200
+    saved = _build_update_paths(config)["llm.selections"]["embedding"]
+    for key, expected in (("model", "workspace-vector"), ("embedding_dimension", 768)):
+        assert response.json()["data"][key] == saved[key] == expected

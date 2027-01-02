@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cloneLLMConfig } from '@/components/config-forms/llm-form-state';
 import examples from '../../../contracts/api/frontend-config-examples.json';
 import { api } from '@/api/client';
 import { ApiContractError, parseConfigResponse, parseOnboardingStatusResponse, parseOnboardingTemplateResponse } from '@/api/config-contract';
@@ -116,4 +117,20 @@ it('preserves partial pricing rules and rejects invalid rate values', () => {
   const invalid = structuredClone(examples.config);
   invalid.data.llm.providers.openai.model_metadata_overrides['fixture-model'].cost.rules[0].rates.input_per_million_tokens = -1;
   expect(() => parseConfigResponse(invalid)).toThrow(ApiContractError);
+});
+
+
+it('preserves dedicated diary and compaction recipients through the editable config', () => {
+  const fixture = structuredClone(examples.config);
+  const core = fixture.data.llm.selections.core;
+  Object.assign(fixture.data.llm.selections, {
+    context_compact: { ...core, model: 'local-compress' },
+    timeline_diary_narrative: { ...core, model: 'local-diary' },
+  });
+  const parsed = parseConfigResponse(fixture).data!.llm;
+  const draft = cloneLLMConfig(parsed);
+  draft.selections.core.model = 'other';
+  expect(draft.selections.context_compact?.model).toBe('local-compress');
+  expect(draft.selections.timeline_diary_narrative?.model).toBe('local-diary');
+  expect(draft.selections.context_compact).not.toBe(parsed.selections.context_compact);
 });

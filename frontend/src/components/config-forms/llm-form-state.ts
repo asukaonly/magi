@@ -158,6 +158,9 @@ export const cloneLLMConfig = (value?: LLMConfig): LLMConfig => ({
     Object.entries(value?.providers || {}).map(([providerId, provider]) => [providerId, cloneProvider(provider)])
   ),
   selections: {
+    ...Object.fromEntries(
+      Object.entries(value?.selections ?? {}).map(([scenario, selection]) => [scenario, cloneSelection(selection)])
+    ),
     auxiliary: cloneSelection(value?.selections?.auxiliary),
     core: cloneSelection(value?.selections?.core),
     memory_summarizer: cloneSelection(value?.selections?.memory_summarizer ?? value?.selections?.core),
@@ -523,6 +526,8 @@ export const applySelectionDefaults = (
 
   if (scenario === 'embedding') {
     const embeddingModels = resolvedModels.embedding_models.filter((model) => !model.hidden);
+    // An account may have a manually configured deployment that is absent from the catalog.
+    if (selection.model && !embeddingModels.some((model) => model.id === selection.model)) return;
     if (embeddingModels.length === 0) {
       selection.provider_id = '';
       selection.model = '';
@@ -535,7 +540,7 @@ export const applySelectionDefaults = (
     const fallbackModel = matchedModel || embeddingModels[0];
     if (fallbackModel) {
       selection.model = fallbackModel.id;
-      if (!fallbackModel.dimensions.includes(selection.embedding_dimension || -1)) {
+      if (fallbackModel.dimensions.length && !fallbackModel.dimensions.includes(selection.embedding_dimension || -1)) {
         selection.embedding_dimension = fallbackModel.dimensions[0] ?? null;
       }
       if (!selection.capability_override_enabled) {
@@ -656,7 +661,7 @@ export const normalizeLLMConfig = (value: LLMConfig, registry: LLMProviderRegist
       if (!provider.enabled) {
         return false;
       }
-      if (!provider.services?.embedding?.enabled) {
+      if (!provider.services?.embedding?.enabled || !isProviderAllowedForScenario(registry, provider, 'embedding')) {
         return false;
       }
       return Boolean(getResolvedProviderModels(registry, providerId, provider).embedding_models.length);
@@ -666,7 +671,7 @@ export const normalizeLLMConfig = (value: LLMConfig, registry: LLMProviderRegist
       if (!provider.enabled) {
         return false;
       }
-      if (!provider.services?.image_generation?.enabled) {
+      if (!provider.services?.image_generation?.enabled || !isProviderAllowedForScenario(registry, provider, 'image_generation')) {
         return false;
       }
       return Boolean(getResolvedProviderModels(registry, providerId, provider).image_generation_models.length);
@@ -710,7 +715,8 @@ export const normalizeLLMConfig = (value: LLMConfig, registry: LLMProviderRegist
       scenario === 'embedding'
         ? (hasEnabledSelection &&
             Boolean(next.providers[selection.provider_id]?.services?.embedding?.enabled) &&
-            Boolean(
+            isProviderAllowedForScenario(registry, next.providers[selection.provider_id], scenario) &&
+            Boolean(selection.model ||
               getResolvedProviderModels(
                 registry,
                 selection.provider_id,
@@ -720,6 +726,7 @@ export const normalizeLLMConfig = (value: LLMConfig, registry: LLMProviderRegist
         : scenario === 'image_generation'
           ? (hasEnabledSelection &&
               Boolean(next.providers[selection.provider_id]?.services?.image_generation?.enabled) &&
+              isProviderAllowedForScenario(registry, next.providers[selection.provider_id], scenario) &&
               Boolean(
                 getResolvedProviderModels(
                   registry,
@@ -742,7 +749,7 @@ export const normalizeLLMConfig = (value: LLMConfig, registry: LLMProviderRegist
           ? firstEnabledImageProviderId
           : firstEnabledChatProviderId(scenario);
 
-    if (!firstAvailableProviderId) {
+    if (!hasEnabledScenarioSelection && !firstAvailableProviderId) {
       selection.provider_id = '';
       selection.model = '';
       selection.embedding_dimension = null;
@@ -777,9 +784,11 @@ export const normalizeLLMConfig = (value: LLMConfig, registry: LLMProviderRegist
       ? next.providers[selection.provider_id]
       : next.providers[firstAvailableProviderId];
 
-    selection.provider_id = hasEnabledScenarioSelection
-      ? selection.provider_id
-      : firstAvailableProviderId;
+    if (!hasEnabledScenarioSelection) {
+      selection.provider_id = firstAvailableProviderId;
+      selection.model = '';
+      selection.embedding_dimension = null;
+    }
 
     applySelectionDefaults(selection, registry, selection.provider_id, selectedProvider, scenario);
     next.selections[scenario] = selection;

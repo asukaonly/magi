@@ -46,6 +46,7 @@ from ..services.config_secrets import (
 )
 from ..services.llm_testing_service import get_llm_provider_registry as _load_llm_provider_registry
 from .config_update_paths import (
+    apply_llm_registry_defaults,
     build_full_update_paths as _build_full_update_paths,
     build_onboarding_update_paths as _build_onboarding_update_paths,
     normalize_masked_config_secrets as _normalize_masked_config_secrets,
@@ -498,6 +499,7 @@ async def update_language_preference(
 async def embedding_config_preflight(request: Request, config: SystemConfigModel):
     try:
         proposed_config = _normalize_masked_secrets(config)
+        apply_llm_registry_defaults(proposed_config, _load_llm_provider_registry())
         data = await build_embedding_config_preflight(
             current_config=get_config(),
             proposed_config=proposed_config,
@@ -509,6 +511,8 @@ async def embedding_config_preflight(request: Request, config: SystemConfigModel
             ),
             "data": data,
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Failed to check embedding config preflight")
         raise HTTPException(status_code=500, detail=str(exc)) from exc

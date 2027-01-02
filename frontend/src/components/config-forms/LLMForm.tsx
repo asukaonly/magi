@@ -304,7 +304,7 @@ const LLMForm: React.FC<LLMFormProps> = ({
     registry,
   ]);
 
-  const handleScenarioProviderChange = (scenario: LLMScenario, providerId: string) => {
+  const handleScenarioProviderChange = (scenario: LLMScenario, providerId: string, modelId?: string) => {
     if (!registry) {
       return;
     }
@@ -313,7 +313,8 @@ const LLMForm: React.FC<LLMFormProps> = ({
       const selection = cloneSelection(pluginProvider ? undefined : draft.selections[scenario]);
       selection.provider_id = providerId;
       const provider = draft.providers[providerId];
-      selection.model = resolveProviderDefaultModel(registry, providerId, provider, scenario);
+      selection.model = modelId ?? resolveProviderDefaultModel(registry, providerId, provider, scenario);
+      if (scenario === 'embedding') selection.embedding_dimension = null;
       applySelectionDefaults(selection, registry, providerId, provider, scenario);
       draft.selections[scenario] = selection;
       if (scenario === 'core' && memorySummarizerUsesCore) {
@@ -396,14 +397,12 @@ const LLMForm: React.FC<LLMFormProps> = ({
 
   const handleScenarioEmbeddingDimensionChange = (
     scenario: LLMScenario,
-    dimension: number | null,
-    source: 'model-sync' | 'manual' = 'manual'
+    dimension: number | null
   ) => {
     const currentDimension = currentValue.selections[scenario]?.embedding_dimension ?? null;
     const shouldConfirm =
       surface === 'settings' &&
       scenario === 'embedding' &&
-      source === 'manual' &&
       currentDimension !== null &&
       dimension !== null &&
       currentDimension !== dimension;

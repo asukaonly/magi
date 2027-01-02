@@ -19,12 +19,10 @@ interface LLMRemoteEmbeddingModelSelectorProps {
   selection: LLMSelectionConfig;
   embeddingModels: RemoteEmbeddingModelOption[];
   isSettingsSurface: boolean;
-  onScenarioProviderChange: (scenario: LLMScenario, providerId: string) => void;
-  onScenarioModelChange: (scenario: LLMScenario, model: string) => void;
+  onScenarioProviderChange: (scenario: LLMScenario, providerId: string, modelId: string) => void;
   onScenarioEmbeddingDimensionChange: (
     scenario: LLMScenario,
-    dimension: number | null,
-    source?: 'model-sync' | 'manual'
+    dimension: number | null
   ) => void;
 }
 
@@ -34,21 +32,22 @@ export function LLMRemoteEmbeddingModelSelector({
   embeddingModels,
   isSettingsSurface,
   onScenarioProviderChange,
-  onScenarioModelChange,
   onScenarioEmbeddingDimensionChange,
 }: LLMRemoteEmbeddingModelSelectorProps) {
   const { t } = useTranslation('onboarding');
   const currentEmbeddingModel = embeddingModels.find(
     (model) => model.providerId === selection.provider_id && model.modelId === selection.model
   );
-  const activeEmbeddingModel = currentEmbeddingModel || embeddingModels[0];
-  const availableDimensions = activeEmbeddingModel?.dimensions || [];
+  const missing = Boolean(selection.model && !currentEmbeddingModel);
+  const availableDimensions = currentEmbeddingModel?.dimensions.length
+    ? currentEmbeddingModel.dimensions
+    : selection.embedding_dimension ? [selection.embedding_dimension] : [];
   const selectedDimension =
     availableDimensions.includes(selection.embedding_dimension || -1)
       ? selection.embedding_dimension
       : (availableDimensions[0] ?? null);
 
-  if (embeddingModels.length === 0) {
+  if (!missing && embeddingModels.length === 0) {
     return (
       <div
         className={cn(
@@ -64,6 +63,11 @@ export function LLMRemoteEmbeddingModelSelector({
 
   return (
     <>
+      {missing && (
+        <p role="status" className="mb-2 text-sm text-muted-foreground">
+          {t('llm.modelSelection.savedEmbeddingMissing', { model: selection.model, provider: selection.provider_id })}
+        </p>
+      )}
       <label className="flex flex-col gap-2">
         <span className="text-sm font-medium">{t('llm.fields.model')}</span>
         <SelectField
@@ -81,17 +85,8 @@ export function LLMRemoteEmbeddingModelSelector({
             value: `${model.providerId}::${model.modelId}`,
           }))}
           onChange={(nextValue) => {
-            const [providerId, modelId] = nextValue.split('::');
-            onScenarioProviderChange(scenario, providerId);
-            onScenarioModelChange(scenario, modelId);
-            const matched = embeddingModels.find(
-              (item) => item.providerId === providerId && item.modelId === modelId
-            );
-            onScenarioEmbeddingDimensionChange(
-              scenario,
-              matched?.dimensions?.[0] ?? null,
-              'model-sync'
-            );
+            const matched = embeddingModels.find((item) => `${item.providerId}::${item.modelId}` === nextValue);
+            if (matched) onScenarioProviderChange(scenario, matched.providerId, matched.modelId);
           }}
         />
       </label>
@@ -111,8 +106,7 @@ export function LLMRemoteEmbeddingModelSelector({
           onChange={(nextValue) =>
             onScenarioEmbeddingDimensionChange(
               scenario,
-              nextValue ? Number(nextValue) : null,
-              'manual'
+              nextValue ? Number(nextValue) : null
             )
           }
         />

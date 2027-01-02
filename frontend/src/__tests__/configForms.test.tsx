@@ -2060,6 +2060,27 @@ describe('config forms', () => {
     }
   });
 
+  it('keeps unlisted embedding IDs and changes model, account and dimension in one edit', async () => {
+    const user = userEvent.setup();
+    const value = structuredClone(llmValue);
+    Object.assign(value.selections.embedding, { model: 'custom-vec', embedding_dimension: 768 });
+    const registry = buildRegistryFromCatalog(await configApi.resolveLLMProviderCatalog({ providers: value.providers }), null);
+    expect(normalizeLLMConfig(value, registry).selections.embedding).toMatchObject({
+      provider_id: 'openai', model: 'custom-vec', embedding_dimension: 768,
+    });
+    const onChange = vi.fn();
+    render(<LLMForm surface="settings" view="models" initialScenario="embedding" value={value} onChange={onChange} />);
+    const card = await screen.findByTestId('llm-scenario-embedding');
+    expect(within(card).getByText('llm.modelSelection.savedEmbeddingMissing')).toBeInTheDocument();
+    await user.click(within(card).getByLabelText('llm.fields.model'));
+    onChange.mockClear();
+    await user.click(screen.getByRole('button', { name: /Embedding-3 \(Z.ai\)/ }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].selections.embedding).toMatchObject({
+      provider_id: 'glm', model: 'embedding-3', embedding_dimension: 1024,
+    });
+  });
+
   it('asks for confirmation before changing embedding dimension on the settings surface', async () => {
     const user = userEvent.setup();
     const controlledValue = {

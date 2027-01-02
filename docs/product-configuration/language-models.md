@@ -42,6 +42,7 @@ Current product expectations:
 - Settings can expose more fields than first-run LLM setup
 - provider/model metadata should come from the backend registry rather than hardcoded frontend lists
 - the November 23, 2026 catalog offers 26 recommended chat models across ten standard providers. Defaults include GPT-6.2 Sol / GPT-6 Luna, Sonnet / Haiku 5.5, GLM 5.3, Gemini 4 Hydrogen / 3.5 Flash-Lite, Grok 4.7 / 4.3, DeepSeek Flash, Qwen3.7 Plus / Qwen3.8 Flash, Kimi K3.1 Pro, MiniMax M3.1 Flash, and MiMo V2.6
+- Saving settings retains unexposed scenario choices, including direct compaction and Timeline diary generation. Resolve embedding dimensions from the instance catalog including manual entries. A missing explicit model stays selected with a warning. Only an empty model gets a default.
 - The preset list controls new choices. Existing selections and manually added model IDs retain their catalog metadata, output limits, and prices. Coding-plan catalogs are verified independently of their providers’ standard API catalogs
 - The built-in Grok chat catalog excludes the 4.20 Multi-Agent variant. It requires xAI's multi-agent Responses workflow and does not accept Magi's client-side tools. Existing selections of that ID need a standard Grok chat model. [xAI multi-agent limitations](https://docs.x.ai/developers/model-capabilities/text/multi-agent#limitations)
 - unverified or time-dependent prices remain unset with a source note; published base, regional, promotional, and long-context rates are estimates under the documented conditions, not provider invoices

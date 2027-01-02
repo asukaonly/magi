@@ -131,7 +131,8 @@ export interface LLMSelectionConfig {
 
 export interface LLMConfig {
   providers: Record<string, LLMProviderConfig>;
-  selections: Record<LLMScenario, LLMSelectionConfig>;
+  selections: Record<LLMScenario, LLMSelectionConfig>
+    & Partial<Record<'context_compact' | 'timeline_diary_narrative', LLMSelectionConfig>>;
   model_runtime_overrides: Record<string, LLMConcurrencyOverrideConfig>;
 }
 

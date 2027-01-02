@@ -919,6 +919,7 @@
       "selectEmbeddingDimension": "Select embedding dimension",
       "searchPlaceholder": "Search models",
       "noSearchResults": "No matching models",
+      "savedEmbeddingMissing": "{{model}} is saved for {{provider}} but missing from the catalog. Check the model ID or select another model.",
       "noEmbeddingModels": "No embedding models available from enabled providers. Enable a provider with embedding support (e.g., OpenAI).",
       "maxConcurrencyPlaceholder": "Use Magi default (4)",
       "maxConcurrencyHelp": "This is Magi's local parallel request limit, not a provider quota. Accounts, billing modes, endpoints, and models are counted separately.",
@@ -1005,6 +1006,8 @@
         "title": "Core Model",
         "desc": "Handles deep reasoning, final responses, and tool calling — the primary AI engine. Choose the most capable model available."
       },
+      "context_compact": { "title": "Context compaction" },
+      "timeline_diary_narrative": { "title": "Timeline diary" },
       "memory_summarizer": {
         "title": "Memory Summarizer",
         "desc": "Used for memory-focused summary generation such as temporal recaps and reflective compression. By default it can inherit the core model settings.",

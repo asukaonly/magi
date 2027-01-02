@@ -21,6 +21,7 @@ from .llm_registry_model_resolution import (
     find_provider_plan,
     require_provider_plan,
     resolve_embedding_dimension,
+    resolve_selected_embedding_model,
     resolve_provider_plan_meta,
     resolve_provider_model_catalog,
 )
@@ -101,6 +102,7 @@ __all__ = [
     "clear_llm_provider_registry_cache",
     "load_llm_provider_registry",
     "resolve_embedding_dimension",
+    "resolve_selected_embedding_model",
     "resolve_llm_profile",
     "resolve_provider_plan_meta",
     "resolve_provider_model_catalog",

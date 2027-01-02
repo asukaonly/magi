@@ -8,7 +8,7 @@ from typing import Any, Dict
 from ... import i18n as core_i18n
 from ...config.llm_registry import (
     LLMProviderRegistryModel,
-    find_embedding_model_meta,
+    resolve_selected_embedding_model,
     find_provider_meta,
     require_provider_plan,
     resolve_embedding_dimension,
@@ -119,19 +119,17 @@ def _apply_selection_registry_defaults(
         if not selection.provider_id:
             continue
 
-        provider_meta = _provider_meta_for_selection(config, registry, selection.provider_id)
-        if provider_meta is None:
-            continue
-
-        if selection_id == "embedding":
+        if selection_id == "embedding" and selection.provider_id in config.llm.providers:
             _apply_embedding_selection_defaults(
                 config=config,
                 registry=registry,
                 selection_id=selection_id,
-                provider_meta=provider_meta,
             )
             continue
 
+        provider_meta = _provider_meta_for_selection(config, registry, selection.provider_id)
+        if provider_meta is None or selection_id not in CHAT_SCENARIOS:
+            continue
         _apply_chat_selection_defaults(
             config=config,
             registry=registry,
@@ -145,18 +143,13 @@ def _apply_embedding_selection_defaults(
     config: SystemConfigModel,
     registry: LLMProviderRegistryModel,
     selection_id: str,
-    provider_meta: Any,
 ) -> None:
     selection = config.llm.selections[selection_id]
-    embedding_model_meta = find_embedding_model_meta(
-        registry,
-        str(provider_meta.id),
-        selection.model,
-        _provider_plan_value(config.llm.providers.get(selection.provider_id)),
+    embedding_model_meta = resolve_selected_embedding_model(
+        registry, selection.provider_id, config.llm.providers[selection.provider_id], selection.model
     )
-    if embedding_model_meta is None and provider_meta.embedding_models:
-        selection.model = provider_meta.embedding_models[0].id
-        embedding_model_meta = provider_meta.embedding_models[0]
+    if embedding_model_meta is not None and not selection.model.strip():
+        selection.model = embedding_model_meta.id
 
     selection.embedding_dimension = resolve_embedding_dimension(
         embedding_model_meta,
@@ -184,7 +177,7 @@ def _apply_embedding_selection_defaults(
         provider_options=(
             dict(embedding_model_meta.provider_options_example)
             if embedding_model_meta is not None
-            else {}
+            else dict(selection.provider_options)
         ),
     )
 
