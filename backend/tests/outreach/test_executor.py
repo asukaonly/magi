@@ -89,7 +89,12 @@ class _Receipts:
 @pytest.mark.asyncio
 async def test_desktop_executor_writes_personified_body():
     store = _Store()
-    ex = DesktopTranscriptExecutor(chat_store=store)
+    upserts = []
+
+    async def notify_upsert(**kwargs):
+        upserts.append(kwargs)
+
+    ex = DesktopTranscriptExecutor(chat_store=store, notify_upsert=notify_upsert)
     rec = await ex.write(_intent(), body="搞定了！")
     assert rec.record is not None
     assert rec.created is True
@@ -98,6 +103,31 @@ async def test_desktop_executor_writes_personified_body():
     assert appended.message_kind == "assistant_final"
     assert appended.content_text == "搞定了！"
     assert appended.turn_id == "turn-1"
+    assert upserts == [{"user_id": "u1", "session_id": "s1", "message_id": appended.message_id}]
+
+
+@pytest.mark.asyncio
+async def test_desktop_executor_personal_reminder_uses_assistant_role_and_skips_duplicate_broadcast():
+    class _IdempotentStore(_Store):
+        async def append_completion_message_once(self, record):
+            created = not self.calls
+            self.calls.append(("append", record))
+            return record, created
+
+    store = _IdempotentStore()
+    upserts = []
+
+    async def notify_upsert(**kwargs):
+        upserts.append(kwargs)
+
+    ex = DesktopTranscriptExecutor(chat_store=store, notify_upsert=notify_upsert)
+    intent = _intent(kind=OutreachKind.PERSONAL_TASK_REMINDER)
+    await ex.write(intent, body="该喝水啦。")
+    await ex.write(intent, body="该喝水啦。")
+    appended = store.calls[0][1]
+    assert appended.role == "assistant"
+    assert appended.message_kind == "assistant_final"
+    assert len(upserts) == 1
 
 
 @pytest.mark.asyncio

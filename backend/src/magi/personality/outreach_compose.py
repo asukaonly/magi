@@ -28,6 +28,13 @@ _GROUNDING_GUARD = (
     "character, end by offering the obvious next step. Output ONLY the message."
 )
 
+_REMINDER_GROUNDING_GUARD = (
+    "You are proactively reminding the user about a scheduled reminder they "
+    "asked for. Speak in your own voice, first person, ONE short natural "
+    "sentence. Restate ONLY the reminder topic given below — do NOT invent "
+    "extra tasks, times, or details. Output ONLY the reminder message."
+)
+
 def render_batch_report(counts: dict[str, int]) -> str:
     """Render settled counts without turning incomplete work into a success claim."""
     return t(
@@ -37,9 +44,12 @@ def render_batch_report(counts: dict[str, int]) -> str:
     )
 
 
-def render_outreach_line(*, kind: str, facts: str) -> str:
+def render_outreach_line(*, kind: str, facts: str, title: str = "") -> str:
     """Keep the accepted answer intact and render only controlled status reasons."""
     locale = ConversationLanguage.configured().locale
+    if kind == "personal_task_reminder":
+        label = title.strip() or facts.strip() or t("personality.outreach.no_details", language=locale)
+        return t("personality.outreach.reminder", language=locale, title=label)
     if kind in {"task_failed", "task_cancelled"}:
         key = "failed" if kind == "task_failed" else "cancelled"
         if facts in {"authorization_expired", "background_disabled", "timeout", "backend_restart"}:
@@ -59,8 +69,12 @@ async def compose_outreach_line(
     allow_model: bool,
     persona_name: str | None = None,
 ) -> str:
-    fallback = render_outreach_line(kind=kind, facts=facts)
-    if not allow_model or kind != "task_completed" or not facts.strip():
+    fallback = render_outreach_line(kind=kind, facts=facts, title=title)
+    if not allow_model or kind not in {"task_completed", "personal_task_reminder"}:
+        return fallback
+    if kind == "task_completed" and not facts.strip():
+        return fallback
+    if kind == "personal_task_reminder" and not (title.strip() or facts.strip()):
         return fallback
     language = ConversationLanguage.configured()
     try:
@@ -88,13 +102,18 @@ async def compose_outreach_line(
         persona_desc = render_freeform_persona(config.name, identity, chinese=language.locale == "zh")
         identity = ""
     output_language = f"Write in {llm_language_label(language.locale)}. Keep source names and identifiers intact."
-    system_prompt = "\n".join(p for p in [persona_desc, identity, _GROUNDING_GUARD, output_language] if p)
+    guard = _REMINDER_GROUNDING_GUARD if kind == "personal_task_reminder" else _GROUNDING_GUARD
+    system_prompt = "\n".join(p for p in [persona_desc, identity, guard, output_language] if p)
 
-    user_prompt = (
-        "The task finished successfully.\n"
-        f"Task: {title or '(untitled)'}\n"
-        f"Facts: {(facts or '').strip() or '(no details)'}"
-    )
+    if kind == "personal_task_reminder":
+        reminder_topic = title.strip() or facts.strip()
+        user_prompt = f"A personal reminder is due now.\nReminder: {reminder_topic}"
+    else:
+        user_prompt = (
+            "The task finished successfully.\n"
+            f"Task: {title or '(untitled)'}\n"
+            f"Facts: {(facts or '').strip() or '(no details)'}"
+        )
 
     try:
         pool = get_scenario_llm_pool()

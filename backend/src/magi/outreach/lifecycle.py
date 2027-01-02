@@ -10,6 +10,7 @@ from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..bootstrap.lifecycle import LifecycleModule
 from ..channels.delivery_router import DeliveryRouter
 from ..chat import get_chat_read_service
+from ..chat.provider import get_chat_message_notifier
 from ..core.logger import get_logger
 from ..personality.outreach_compose import compose_outreach_line, render_batch_report
 from ..scheduler.contracts import ScheduledTargetType
@@ -150,7 +151,10 @@ class OutreachModule(LifecycleModule):
                 session_mapper=_LiveChannelSessionMapper(self._context),
             ),
             governor=Governor(delivery_log=delivery_log),
-            desktop_executor=DesktopTranscriptExecutor(chat_store=chat_store),
+            desktop_executor=DesktopTranscriptExecutor(
+                chat_store=chat_store,
+                notify_upsert=lambda **kwargs: get_chat_message_notifier().broadcast_chat_message_upsert(**kwargs),
+            ),
             external_executor=ExternalChannelExecutor(
                 delivery_router=DeliveryRouter(
                     channel_registry=_LiveChannelRegistry(self._context)

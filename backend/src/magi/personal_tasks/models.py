@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 ItemStatus = Literal["inbox", "active", "waiting", "someday", "completed", "cancelled"]
 ItemKind = Literal["action", "project"]
+ReminderDelivery = Literal["notify", "chat"]
 MAX_TASK_REFERENCES = 50
 
 
@@ -38,6 +39,7 @@ class ItemFields(BaseModel):
     defer_until: str | None = None
     due: str | None = None
     remind_at: str | None = None
+    reminder_delivery: ReminderDelivery = "notify"
     timezone: str = "UTC"
     references: list[TaskReference] = Field(default_factory=list, max_length=MAX_TASK_REFERENCES)
 
@@ -98,6 +100,7 @@ class ItemPatch(BaseModel):
     defer_until: str | None = None
     due: str | None = None
     remind_at: str | None = None
+    reminder_delivery: ReminderDelivery | None = None
     timezone: str | None = None
     references: list[TaskReference] | None = Field(default=None, max_length=MAX_TASK_REFERENCES)
 

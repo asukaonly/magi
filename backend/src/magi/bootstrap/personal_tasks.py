@@ -6,10 +6,12 @@ import asyncio
 import json
 import time
 
+from ..chat.provider import get_chat_read_service
 from ..core.logger import get_logger
 from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..notifications.service import _emit_notification_added_signal
 from ..notifications.store import NotificationRow, get_notification_store
+from ..outreach.contracts import OutreachIntent, OutreachKind, Urgency
 from ..personal_tasks.models import PersonalItem, TaskNotFoundError
 from ..personal_tasks.service import ReminderRegistration, get_personal_task_service
 from ..personal_tasks.store import time_epoch
@@ -245,7 +247,11 @@ class PersonalTaskRemindersModule(LifecycleModule):
                     title=item.title,
                     body=item.title,
                     payload_json=json.dumps(
-                        {"personal_item_id": item.id, "revision": item.reminder_revision}
+                        {
+                            "personal_item_id": item.id,
+                            "revision": item.reminder_revision,
+                            "delivery": item.reminder_delivery,
+                        }
                     ),
                 ),
             )
@@ -254,4 +260,59 @@ class PersonalTaskRemindersModule(LifecycleModule):
             user_id=item.user_id,
             unread_count=await asyncio.to_thread(self._notifications.unread_count, item.user_id),
         )
+        if item.reminder_delivery == "chat":
+            await self._deliver_chat_reminder(item)
         return ScheduledExecutionResult(success=True, message="personal_reminder_delivered")
+
+    async def _resolve_chat_session_id(self, item: PersonalItem) -> str | None:
+        referenced_sessions: list[str] = []
+        for reference in reversed(item.references):
+            if reference.kind == "chat" and reference.session_id and reference.session_id.strip():
+                candidate = reference.session_id.strip()
+                if candidate not in referenced_sessions:
+                    referenced_sessions.append(candidate)
+        try:
+            read_service = get_chat_read_service()
+        except RuntimeError:
+            return referenced_sessions[0] if referenced_sessions else None
+        for session_id in referenced_sessions:
+            try:
+                if await read_service.aget_session_summary(item.user_id, session_id) is not None:
+                    return session_id
+            except Exception:
+                logger.warning("Personal reminder session lookup failed", item_id=item.id, exc_info=True)
+                return session_id
+        try:
+            sessions = await read_service.alist_sessions(item.user_id, limit=1)
+        except Exception:
+            logger.warning("Personal reminder fallback session lookup failed", item_id=item.id, exc_info=True)
+            return None
+        return sessions[0].session_id if sessions else None
+
+    async def _deliver_chat_reminder(self, item: PersonalItem) -> None:
+        outreach_state = getattr(self._context, "outreach", None)
+        outreach = getattr(outreach_state, "service", None)
+        if outreach is None:
+            return
+        session_id = await self._resolve_chat_session_id(item)
+        if not session_id:
+            return
+        intent = OutreachIntent(
+            kind=OutreachKind.PERSONAL_TASK_REMINDER,
+            user_id=item.user_id,
+            origin_session_id=session_id,
+            title=item.title,
+            facts=item.title,
+            correlation_id=f"personal-task-reminder:{item.id}:{item.reminder_revision}",
+            completed_at_ms=int(time.time() * 1000),
+            origin_turn_id=None,
+            urgency=Urgency.HIGH,
+            payload={
+                "personal_item_id": item.id,
+                "reminder_revision": item.reminder_revision,
+            },
+        )
+        try:
+            await outreach.submit(intent)
+        except Exception:
+            logger.warning("Personal reminder chat outreach failed", item_id=item.id, exc_info=True)

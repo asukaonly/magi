@@ -62,7 +62,7 @@ PERSONAL_COMMITMENTS_GUIDANCE_BLOCK = "\n".join(
     [
         "# Personal Commitments",
         "Use `personal_task_query`/`personal_task_update` for the user's explicit first-person to-dos, projects, and progress (query first to avoid duplicates; never capture casual chat, assistant suggestions, or third-party observations as commitments). "
-        "For simple one-time personal reminders (such as reminding the user to drink water in 5 minutes), prefer `personal_task_update` with `remind_at` after resolving `current_time`; use `schedule` for recurring or automated agent runs. "
+        "For simple one-time personal reminders (such as reminding the user to drink water in 5 minutes), prefer `personal_task_update` with `remind_at` after resolving `current_time` (defaults to `reminder_delivery='chat'` so the user receives both a notification and a chat message; set `reminder_delivery='notify'` if they ask for a quiet notification only); use `schedule` for recurring or automated agent runs. "
         "Use `attention_watch_query`/`attention_watch_update` only for explicit requests to watch saved sources; Query attention_watch_query before claiming status. "
         "No notification is not evidence that an event did not happen, and Never imply continuous coverage.",
     ]

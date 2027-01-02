@@ -2568,6 +2568,26 @@
         "title": "FirstContextStoryRequestModel",
         "type": "object"
       },
+      "FixedReasoning": {
+        "additionalProperties": false,
+        "description": "One message's choice bound to a specific model connection.",
+        "properties": {
+          "effort": {
+            "$ref": "#/components/schemas/ReasoningEffort"
+          },
+          "model_key": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Model Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_key",
+          "effort"
+        ],
+        "title": "FixedReasoning",
+        "type": "object"
+      },
       "GatewayAccessSession": {
         "properties": {
           "access_token": {
@@ -3078,6 +3098,21 @@
               }
             ],
             "title": "Remind At"
+          },
+          "reminder_delivery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "notify",
+                  "chat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminder Delivery"
           },
           "status": {
             "anyOf": [
@@ -5024,6 +5059,15 @@
             "default": 0,
             "title": "Reminder Delivered Revision",
             "type": "integer"
+          },
+          "reminder_delivery": {
+            "default": "notify",
+            "enum": [
+              "notify",
+              "chat"
+            ],
+            "title": "Reminder Delivery",
+            "type": "string"
           },
           "reminder_revision": {
             "default": 0,
@@ -7962,6 +8006,21 @@
         ],
         "type": "object"
       },
+      "ReasoningEffort": {
+        "description": "Exact choices exposed by the selected transport, including toggle-only models.",
+        "enum": [
+          "off",
+          "on",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "title": "ReasoningEffort",
+        "type": "string"
+      },
       "RecallFeedbackKind": {
         "description": "Supported answer-level recall correction intents.",
         "enum": [
@@ -10393,6 +10452,16 @@
               }
             ],
             "description": "Question context for a first-context answer"
+          },
+          "fixed_reasoning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixedReasoning"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "interaction_kind": {
             "anyOf": [

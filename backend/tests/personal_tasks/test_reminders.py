@@ -316,3 +316,135 @@ async def test_repair_skips_synced_reminder_writes(personal_service, reminders, 
     await module.reconcile()
     mark.assert_not_awaited()
     module._scheduler.schedule_interval.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_chat_tool_defaults_reminder_delivery_to_chat_and_respects_explicit_notify(
+    reminders, private_tools
+):
+    _, clock, _ = reminders
+    context = ToolExecutionContext(
+        capabilities=private_tools,
+        agent_id="chat",
+        env_vars={"user_id": "local_user", "session_id": "session-1", "turn_id": "turn-1"},
+    )
+    tool = PersonalTaskUpdateTool()
+    due_one = datetime.fromtimestamp(clock["now"] + 300, timezone.utc).isoformat()
+    due_two = datetime.fromtimestamp(clock["now"] + 600, timezone.utc).isoformat()
+
+    created_default = await tool.execute(
+        {
+            "request_id": "chat-default",
+            "action": "create",
+            "fields": {"title": "Drink water", "remind_at": due_one, "timezone": "UTC"},
+        },
+        context,
+    )
+    assert created_default.success
+    assert created_default.data["item"]["reminder_delivery"] == "chat"
+
+    created_notify = await tool.execute(
+        {
+            "request_id": "chat-notify",
+            "action": "create",
+            "fields": {
+                "title": "Silent reminder",
+                "remind_at": due_one,
+                "reminder_delivery": "notify",
+                "timezone": "UTC",
+            },
+        },
+        context,
+    )
+    assert created_notify.success
+    assert created_notify.data["item"]["reminder_delivery"] == "notify"
+
+    # Retiming an existing notify-only reminder preserves reminder_delivery='notify'.
+    retimed = await tool.execute(
+        {
+            "request_id": "chat-notify-retime",
+            "action": "update",
+            "item_id": created_notify.data["item"]["id"],
+            "expected_version": created_notify.data["item"]["version"],
+            "fields": {"remind_at": due_two},
+        },
+        context,
+    )
+    assert retimed.success
+    assert retimed.data["item"]["reminder_delivery"] == "notify"
+
+
+@pytest.mark.asyncio
+async def test_fire_delivers_chat_outreach_only_when_reminder_delivery_is_chat(
+    personal_service, reminders, monkeypatch
+):
+    from magi.outreach.contracts import OutreachKind
+    from magi.personal_tasks.models import TaskReference
+
+    module, clock, scheduled = reminders
+    outreach_submit = AsyncMock()
+    module._context = SimpleNamespace(
+        outreach=SimpleNamespace(service=SimpleNamespace(submit=outreach_submit)),
+    )
+    read_service = SimpleNamespace(
+        aget_session_summary=AsyncMock(
+            side_effect=lambda user_id, sid: SimpleNamespace(session_id=sid) if sid == "session-live" else None
+        ),
+        alist_sessions=AsyncMock(return_value=[SimpleNamespace(session_id="session-fallback")]),
+    )
+    monkeypatch.setattr("magi.bootstrap.personal_tasks.get_chat_read_service", lambda: read_service)
+
+    due = datetime.fromtimestamp(clock["now"] + 60, timezone.utc).isoformat()
+    notify_item = (
+        await personal_service.mutate(
+            "local_user",
+            TaskMutation(
+                request_id="notify-item",
+                action="create",
+                fields=ItemPatch(title="Quiet task", remind_at=due, reminder_delivery="notify"),
+            ),
+            actor="user",
+            references=[TaskReference(kind="chat", id="t1", session_id="session-live")],
+        )
+    ).item
+    chat_item = (
+        await personal_service.mutate(
+            "local_user",
+            TaskMutation(
+                request_id="chat-item",
+                action="create",
+                fields=ItemPatch(title="Drink water", remind_at=due, reminder_delivery="chat"),
+            ),
+            actor="user",
+            references=[TaskReference(kind="chat", id="t2", session_id="session-live")],
+        )
+    ).item
+    fallback_item = (
+        await personal_service.mutate(
+            "local_user",
+            TaskMutation(
+                request_id="ui-chat-item",
+                action="create",
+                fields=ItemPatch(title="Stretch", remind_at=due, reminder_delivery="chat"),
+            ),
+            actor="user",
+        )
+    ).item
+
+    clock["now"] += 61
+    for item in (notify_item, chat_item, fallback_item):
+        schedule_id = f"personal-task:{item.id}:{item.reminder_revision}"
+        result = await module._fire(SimpleNamespace(schedule=scheduled[schedule_id]))
+        assert result.message == "personal_reminder_delivered"
+
+    assert len(module._notifications.list_by_kind(user_id="local_user", kind="personal_task_reminder")) == 3
+    assert outreach_submit.await_count == 2
+    first_intent = outreach_submit.await_args_list[0].args[0]
+    second_intent = outreach_submit.await_args_list[1].args[0]
+    assert first_intent.kind is OutreachKind.PERSONAL_TASK_REMINDER
+    assert first_intent.origin_session_id == "session-live"
+    assert first_intent.title == "Drink water"
+    assert first_intent.payload == {"personal_item_id": chat_item.id, "reminder_revision": 1}
+    assert second_intent.kind is OutreachKind.PERSONAL_TASK_REMINDER
+    assert second_intent.origin_session_id == "session-fallback"
+    assert second_intent.title == "Stretch"

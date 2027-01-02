@@ -17,6 +17,7 @@ class OutreachKind(str, Enum):
     TASK_PARTIAL = "task_partial"
     TASK_FAILED = "task_failed"
     TASK_CANCELLED = "task_cancelled"
+    PERSONAL_TASK_REMINDER = "personal_task_reminder"
     # v2: HEARTBEAT, CLARIFICATION, INSIGHT
 
 

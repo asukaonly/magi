@@ -386,6 +386,7 @@
       "backend_restart": "The service restarted before the task finished.",
       "authorization_expired": "The task was cancelled because its authorization expired.",
       "background_disabled": "The task was cancelled because background work is disabled.",
+      "reminder": "Reminder: {title}",
       "no_details": "(no details)"
     },
     "bootstrap": {

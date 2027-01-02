@@ -15,7 +15,7 @@ from magi_plugin_sdk.tools import (
     ToolSchema,
 )
 
-from .models import TaskConflictError, TaskMutation, TaskNotFoundError, TaskReference
+from .models import PersonalItem, TaskConflictError, TaskMutation, TaskNotFoundError, TaskReference
 from .review import read_personal_review
 from .service import get_personal_task_service
 from .watch_service import get_attention_watch_service
@@ -202,6 +202,8 @@ class PersonalTaskUpdateTool(Tool):
                 "Never invent deadlines. due/defer_until accept ISO dates or offset timestamps. "
                 "Day-only requests must stay YYYY-MM-DD without invented midnight or end-of-day times. "
                 "remind_at requires an offset timestamp and an explicit reminder request. timezone is an IANA timezone. "
+                "reminder_delivery chooses how a due reminder reaches the user: 'chat' (system notification + chat message, default when setting a reminder in chat) "
+                "or 'notify' (notification only, without posting in chat). "
                 "Confirm success only after this tool succeeds. Reuse request_id for a retry of the same logical change."
             ),
             parameters=[
@@ -236,9 +238,9 @@ class PersonalTaskUpdateTool(Tool):
                     required=False,
                     description=(
                         "Partial fields: title, body_md, kind(action|project), parent_id, status(inbox|active|waiting|someday|completed|cancelled), "
-                        "due, defer_until, remind_at, timezone, references([{kind:chat|memory|resource|run|source,id,label,session_id}]). "
+                        "due, defer_until, remind_at, reminder_delivery(notify|chat), timezone, references([{kind:chat|memory|resource|run|source,id,label,session_id}]). "
                         "remind_at is an ISO 8601 string with UTC offset (YYYY-MM-DDTHH:mm:ss±HH:mm), never a Unix number. "
-                        "Use null to clear optional time or parent fields; never send null for title/body/status/kind/timezone."
+                        "Use null to clear optional time or parent fields; never send null for title/body/status/kind/reminder_delivery/timezone."
                     ),
                 ),
                 ToolParameter(
@@ -267,19 +269,26 @@ class PersonalTaskUpdateTool(Tool):
             session_id = context.caller_session_id
             if not turn_id or not session_id:
                 raise ValueError("Personal task changes require a user conversation and turn")
+            existing: PersonalItem | None = None
             needs_timezone = (
                 any((command.fields.due, command.fields.defer_until, command.fields.remind_at))
                 and command.fields.timezone is None
             )
-            if needs_timezone and command.item_id:
+            needs_delivery_default = (
+                command.fields.remind_at is not None
+                and "reminder_delivery" not in command.fields.model_fields_set
+            )
+            if command.item_id and (needs_timezone or needs_delivery_default):
                 existing = (
                     await get_personal_task_service().store.get(user_id, command.item_id)
                 ).item
                 # Existing calendar dates retain their original interpretation.
                 # An undated capture has not established a user timezone yet.
-                if any((existing.due, existing.defer_until, existing.remind_at)):
+                if needs_timezone and any((existing.due, existing.defer_until, existing.remind_at)):
                     command.fields.timezone = existing.timezone
                     needs_timezone = False
+            if needs_delivery_default and (existing is None or existing.remind_at is None):
+                command.fields.reminder_delivery = "chat"
             if needs_timezone:
                 port = context.capabilities.environment if context.capabilities else None
                 client = (

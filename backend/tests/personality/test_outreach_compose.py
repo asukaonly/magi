@@ -139,3 +139,26 @@ async def test_freeform_outreach_uses_author_text_and_keeps_the_grounding_guard(
     system = bridge.chat.await_args.kwargs["system_prompt"]
     assert "  Quiet.\n\nBrief." in system and "Old card" not in system
     assert system.index("</user_persona>") < system.index(oc._GROUNDING_GUARD)
+
+
+@pytest.mark.asyncio
+async def test_personal_task_reminder_compose_and_fallback(monkeypatch):
+    cfg = PersonalityConfig()
+    cfg.name = "七号"
+    cfg.description = "你的伙伴"
+    bridge = MagicMock(chat=AsyncMock(return_value="该喝水啦。"))
+    pool = MagicMock()
+    pool.get = MagicMock(return_value=MagicMock())
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "zh")
+    assert oc.render_outreach_line(kind="personal_task_reminder", title="喝水", facts="喝水") == "提醒：喝水"
+
+    with patch.object(oc, "get_current_personality_config", lambda: cfg), \
+         patch.object(oc, "get_scenario_llm_pool", return_value=pool), \
+         patch.object(oc, "LLMProviderBridge", return_value=bridge):
+        out = await oc.compose_outreach_line(
+            allow_model=True, kind="personal_task_reminder", title="喝水", facts="喝水",
+        )
+    assert out == "该喝水啦。"
+    call = bridge.chat.await_args.kwargs
+    assert oc._REMINDER_GROUNDING_GUARD in call["system_prompt"]
+    assert call["messages"] == [{"role": "user", "content": "A personal reminder is due now.\nReminder: 喝水"}]

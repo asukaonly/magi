@@ -40,3 +40,30 @@ def test_watch_migration_keeps_effects_and_reopens_only_active_windows(tmp_path:
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT COUNT(*) FROM attention_watch_attempts").fetchone() == (1,)
         assert db.execute("SELECT COUNT(*) FROM attention_watch_receipts").fetchone() == (1,)
+
+
+def test_reminder_delivery_migration_defaults_existing_items_and_constrains_values(tmp_path: Path) -> None:
+    path = tmp_path / "tasks.db"
+    cfg = _build_config(next(item for item in MIGRATION_TARGETS if item.name == "personal_tasks"), path)
+    command.upgrade(cfg, "v4_watch_sources")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            """INSERT INTO personal_items(
+                   id,user_id,kind,title,body_md,status,timezone,references_json,origin,
+                   version,created_at,updated_at,reminder_revision,reminder_synced_revision,
+                   reminder_delivered_revision
+               ) VALUES ('item-1','local_user','action','Drink water','','active','UTC','[]','user',1,10,10,1,1,0)"""
+        )
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT reminder_delivery FROM personal_items WHERE id='item-1'").fetchone() == ("notify",)
+        try:
+            db.execute("UPDATE personal_items SET reminder_delivery='invalid' WHERE id='item-1'")
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("CHECK constraint must reject unknown reminder_delivery values")
+    command.downgrade(cfg, "v4_watch_sources")
+    with sqlite3.connect(path) as db:
+        assert "reminder_delivery" not in {row[1] for row in db.execute("PRAGMA table_info(personal_items)")}
+    command.upgrade(cfg, "head")

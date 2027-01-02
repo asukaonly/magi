@@ -2,6 +2,7 @@
 external channel (DeliveryRouter)."""
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from magi_plugin_sdk.channels import ChannelTarget
@@ -49,7 +50,7 @@ class ExternalChannelDeliveryError(RuntimeError):
 
 
 def _role_and_kind(kind: OutreachKind) -> tuple[str, str]:
-    if kind is OutreachKind.TASK_COMPLETED:
+    if kind in {OutreachKind.TASK_COMPLETED, OutreachKind.PERSONAL_TASK_REMINDER}:
         return "assistant", "assistant_final"
     return "system", "background_task_completion"
 
@@ -59,13 +60,19 @@ class DesktopTranscriptExecutor:
     reusing the exact existing persistence semantics (approach B). Swapping
     this for a chat_sse ChannelTarget is the future approach-A migration."""
 
-    def __init__(self, *, chat_store: Any) -> None:
+    def __init__(
+        self,
+        *,
+        chat_store: Any,
+        notify_upsert: Callable[..., Awaitable[None]] | None = None,
+    ) -> None:
         self._chat_store = chat_store
+        self._notify_upsert = notify_upsert
 
     async def write(self, intent: OutreachIntent, body: str):
         role, message_kind = _role_and_kind(intent.kind)
         try:
-            return await persist_completion_message(
+            result = await persist_completion_message(
                 self._chat_store,
                 session_id=intent.origin_session_id or "",
                 user_id=intent.user_id,
@@ -84,6 +91,13 @@ class DesktopTranscriptExecutor:
             raise OutreachIntentConflictError(
                 "Outreach correlation ID was reused with different desktop content"
             ) from exc
+        if result.created and result.record is not None and self._notify_upsert is not None:
+            await self._notify_upsert(
+                user_id=result.record.user_id,
+                session_id=result.record.session_id,
+                message_id=result.record.message_id,
+            )
+        return result
 
 
 class ExternalChannelExecutor:

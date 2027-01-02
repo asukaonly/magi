@@ -386,6 +386,7 @@
       "backend_restart": "服务重启，任务未能完成。",
       "authorization_expired": "原授权已失效，任务已取消。",
       "background_disabled": "后台执行已关闭，任务已取消。",
+      "reminder": "提醒：{title}",
       "no_details": "暂无详情"
     },
     "bootstrap": {
