@@ -76,6 +76,17 @@ def llm_settings_have_masked_secrets(settings: LLMSettings) -> bool:
     return False
 
 
+def _matches_saved_destination(
+    provider: LLMProviderSettings, name: str, key: str, address: str, account_address: str,
+) -> bool:
+    """An inherited key may return to the account or a service that already used it."""
+    if key == (provider.api_key or "").strip() and address == account_address:
+        return True
+    service = getattr(provider.services, name)
+    saved_address = (service.base_url or "").strip().rstrip("/") or account_address
+    return key == effective_service_api_key(provider, service) and address == saved_address
+
+
 def validate_restored_service_key(
     draft: LLMProviderSettings, restored: LLMProviderSettings, saved: LLMProviderSettings | None,
     scenario: LLMScenario, *, registry: LLMProviderRegistryModel | None = None,
@@ -90,9 +101,10 @@ def validate_restored_service_key(
         or saved.provider_type != draft.provider_type
         or saved.provider_plan != draft.provider_plan
         or transport_for(saved) != transport_for(draft)
-        or key != effective_service_api_key(saved, getattr(saved.services, service))
-        or resolve_base_url(saved, scenario, registry=registry).rstrip("/")
-        != resolve_base_url(draft, scenario, registry=registry).rstrip("/")
+        or not _matches_saved_destination(
+            saved, service, key, resolve_base_url(draft, scenario, registry=registry).rstrip("/"),
+            _account_address(saved, registry),
+        )
     ):
         raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
 
@@ -122,11 +134,13 @@ def normalize_masked_llm_settings_secrets(
     return normalized
 
 
-def _account_address(provider: LLMProviderSettings) -> str:
+def _account_address(
+    provider: LLMProviderSettings, registry: LLMProviderRegistryModel | None = None,
+) -> str:
     explicit = (provider.base_url or "").strip()
     if explicit:
         return explicit.rstrip("/")
-    meta = find_provider_meta(provider_registry(), provider.provider_type.value)
+    meta = find_provider_meta(registry or provider_registry(), provider.provider_type.value)
     if meta is None:
         return ""
     return (resolve_provider_plan_meta(meta, provider.provider_plan).default_base_url or "").rstrip("/")
@@ -159,9 +173,9 @@ def _validate_saved_key_destinations(
         uses_saved = is_masked_api_key(new.api_key) and (shared or bool(old.api_key))
         if not (uses_saved or uses_shared):
             continue
-        old_address = (old.base_url or "").strip().rstrip("/") or before
+        key = (previous.api_key or "").strip() if uses_shared else effective_service_api_key(previous, old)
         new_address = (new.base_url or "").strip().rstrip("/") or after
-        if not same_account or old_address != new_address:
+        if not same_account or not _matches_saved_destination(previous, name, key, new_address, before):
             raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
 
 

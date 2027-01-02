@@ -485,3 +485,23 @@ def test_plan_switch_requires_replacing_the_previous_account_key():
         normalize_masked_secrets(draft, saved)
     provider.api_key = "plan-key"
     assert normalize_masked_secrets(draft, saved).llm.providers["work"].api_key == "plan-key"
+
+
+@pytest.mark.parametrize("name", ["chat", "embedding", "image_generation", "tts", "asr"])
+def test_removing_a_dedicated_key_cannot_expose_the_account_key_to_its_endpoint(name):
+    from magi.api.services.config_secrets import mask_system_config_secrets, normalize_masked_secrets
+
+    saved = _config_with_provider_key("shared")
+    custom = getattr(saved.llm.providers["openai"].services, name)
+    custom.api_key = "dedicated"
+    custom.base_url = "https://dedicated.invalid/v1"
+    draft = mask_system_config_secrets(saved)
+    service = getattr(draft.llm.providers["openai"].services, name)
+    service.api_key = " "
+    with pytest.raises(ValueError):
+        normalize_masked_secrets(draft, saved)
+
+    service.base_url = None
+    restored = normalize_masked_secrets(draft, saved).llm.providers["openai"]
+    assert restored.api_key == "shared"
+    assert not (getattr(restored.services, name).api_key or "").strip()

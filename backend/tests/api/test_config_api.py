@@ -2421,3 +2421,24 @@ def test_masked_drafts_validate_the_effective_service_without_blocking_fresh_key
     settings.selections["embedding"] = LLMSelectionSettings(provider_id="a", model="vector")
     with pytest.raises(ValueError):
         normalize_masked_llm_settings_secrets(settings, runtime)
+
+
+def test_draft_can_remove_both_overrides_but_not_only_the_dedicated_key():
+    stored = _provider_settings("custom", base_url="https://account.invalid/v1", api_key="stored")
+    stored.services.chat.api_key = "dedicated"
+    stored.services.chat.base_url = "https://dedicated.invalid/v1"
+    runtime = SimpleNamespace(llm=LLMSettings(providers={"a": stored}))
+    draft = stored.model_copy(deep=True)
+    draft.api_key = "***"
+    draft.services.chat.api_key = None
+    settings = LLMSettings(providers={"a": draft}, selections={
+        "core": LLMSelectionSettings(provider_id="a", model="chat"),
+    })
+
+    with pytest.raises(ValueError):
+        normalize_masked_llm_settings_secrets(settings, runtime)
+
+    draft.services.chat.base_url = None
+    normalized = normalize_masked_llm_settings_secrets(settings, runtime)
+    assert normalized.providers["a"].api_key == "stored"
+    assert normalized.providers["a"].services.chat.api_key is None
