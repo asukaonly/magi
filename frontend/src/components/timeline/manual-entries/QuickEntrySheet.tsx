@@ -885,7 +885,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
               </div>
             </div>
 
-            {editConflict ? <div role="alert" className="rounded-md border border-amber-500/40 p-3 text-sm">
+            {editConflict ? <div role="alert" className="rounded-md border border-status-warning/40 p-3 text-sm">
               <p>{t('timeline.manualEntry.errors.conflict')}</p>
               <Button className="mt-2" variant="outline" disabled={saving} onClick={() => guard.request(asEventHandler(reloadEntry))}>{t('timeline.manualEntry.reload')}</Button>
             </div> : null}

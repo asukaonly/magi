@@ -158,18 +158,18 @@ export function PermissionModal({
   const actionTone = (action: PermissionAction) => {
     if (action === 'allow') {
       return {
-        panel: 'border-emerald-200/80 bg-emerald-50/70',
-        note: 'text-emerald-700',
+        panel: 'border-status-success/30 bg-[hsl(var(--status-success-bg)/0.45)]',
+        note: 'text-status-success',
         button: 'default' as const,
-        itemHover: 'focus:bg-emerald-50/80 focus:text-foreground',
+        itemHover: 'focus:bg-muted/70 focus:text-foreground',
       };
     }
 
     return {
-      panel: 'border-rose-200/80 bg-rose-50/70',
-      note: 'text-rose-700',
+      panel: 'border-status-error/30 bg-[hsl(var(--status-error-bg)/0.45)]',
+      note: 'text-status-error',
       button: 'destructive' as const,
-      itemHover: 'focus:bg-rose-50/80 focus:text-foreground',
+      itemHover: 'focus:bg-muted/70 focus:text-foreground',
     };
   };
 
@@ -224,7 +224,7 @@ export function PermissionModal({
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="w-72 border border-border/80 bg-background p-1.5 shadow-2xl backdrop-blur-none"
+              className="w-72 border border-border/80 bg-card p-1.5 text-card-foreground shadow-2xl backdrop-blur-none dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.55)]"
             >
               {SCOPES.map((candidate) => (
                 <DropdownMenuItem
@@ -268,12 +268,12 @@ export function PermissionModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="overflow-hidden border-border/70 bg-background p-0 shadow-2xl sm:max-w-2xl"
+        className="overflow-hidden border-border/70 bg-card p-0 text-card-foreground shadow-2xl sm:max-w-2xl"
         data-testid="permission-modal"
       >
-        <DialogHeader className="border-b border-border/60 bg-linear-to-br from-amber-50 via-background to-background px-6 py-5 text-left">
+        <DialogHeader className="border-b border-border/60 bg-card px-6 py-5 text-left">
           <div className="flex items-start gap-4">
-            <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+            <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl status-warning">
               <AlertTriangle className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0 space-y-2">
@@ -335,7 +335,7 @@ export function PermissionModal({
             {renderActionCard('deny', denyScope, setDenyScope)}
           </section>
           {expired ? (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
+            <div className="rounded-xl border border-status-warning/30 status-warning px-3 py-2 text-sm">
               {t('permission.expired_help')}
             </div>
           ) : null}

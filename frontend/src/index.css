@@ -169,6 +169,10 @@
     --memory-muted: 30 12% 40%;
   }
 
+  .light[data-theme-style="native"] .timeline-reading-surface {
+    --memory-muted: 220 9% 46%;
+  }
+
   :root,
   .light {
     color-scheme: light;
@@ -363,6 +367,9 @@
     --trace-selected-border: 217 55% 78%;
     --trace-icon-bg: 220 14% 97%;
     --trace-icon-border: 220 13% 89%;
+    --trace-status-pending-fg: 220 9% 46%;
+    --trace-status-pending-bg: 220 14% 94%;
+    --trace-status-pending-border: 220 13% 84%;
   }
 
   .dark {

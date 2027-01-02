@@ -174,13 +174,13 @@ export function RecordDrawer({
                   </Button>
                 ) : null}
                 {canDelete ? (
-                  <Button variant="outline" className="h-9 rounded-lg border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/30" onClick={onDelete} disabled={actionLoading}>
+                  <Button variant="outline" className="h-9 rounded-lg border-status-error/35 text-status-error hover:bg-[hsl(var(--status-error-bg)/0.65)] hover:text-status-error" onClick={onDelete} disabled={actionLoading}>
                     {actionLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
                     {label('drawer.actions.deleteEvent', '删除原始事件')}
                   </Button>
                 ) : null}
                 {canCascadeForget ? (
-                  <Button variant="outline" className="h-9 rounded-lg border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/30" onClick={onCascadeForget} disabled={actionLoading}>
+                  <Button variant="outline" className="h-9 rounded-lg border-status-error/35 text-status-error hover:bg-[hsl(var(--status-error-bg)/0.65)] hover:text-status-error" onClick={onCascadeForget} disabled={actionLoading}>
                     {actionLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
                     {label('drawer.actions.cascadeForgetEntity', '遗忘实体及相关知识')}
                   </Button>

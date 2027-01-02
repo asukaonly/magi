@@ -220,7 +220,7 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
           <div className="flex min-h-0 flex-1 flex-col text-sm">
             <SheetBody className="space-y-5">
               {conflict && (
-                <div role="alert" className="rounded-lg border border-amber-500/40 p-4">
+                <div role="alert" className="rounded-lg border border-status-warning/40 p-4">
                   <p>{t('tasks.scheduled.feedback.changedOnCenter')}</p>
                   {onReload && <Button variant="outline" disabled={saving} onClick={() => {
                     const isCurrent = beginRequest('save');

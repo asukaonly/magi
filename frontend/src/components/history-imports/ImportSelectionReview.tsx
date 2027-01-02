@@ -281,10 +281,10 @@ export function ImportSelectionReview({
         {isConversationImport && job.warning_summary.total_count > 0 ? (
           <div
             role="status"
-            className="flex items-start gap-2 rounded-xl border border-amber-200/70 bg-amber-50/65 px-4 py-3 text-sm leading-6 text-amber-950"
+            className="flex items-start gap-2 rounded-xl border border-status-warning/30 status-warning px-4 py-3 text-sm leading-6"
           >
             <AlertCircle
-              className="mt-1 h-4 w-4 shrink-0 text-amber-700"
+              className="mt-1 h-4 w-4 shrink-0 text-status-warning"
               aria-hidden="true"
             />
             <p>{t("firstContext.history.preview.omittedContentNotice")}</p>

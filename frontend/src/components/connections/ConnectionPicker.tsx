@@ -108,7 +108,7 @@ export function ConnectionPicker({ hasUnsavedSettings = false }: { hasUnsavedSet
           {pendingAction ? <>
             <DialogHeader className="shrink-0 pr-14">
               <div className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg status-warning">
                   <AlertTriangle className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -119,7 +119,7 @@ export function ConnectionPicker({ hasUnsavedSettings = false }: { hasUnsavedSet
                 </div>
               </div>
             </DialogHeader>
-            {hasUnsavedSettings ? <p role="alert" className="mx-6 mb-4 rounded-md bg-amber-500/10 px-3 py-2 text-sm leading-6 text-amber-800 dark:text-amber-200">{t('connections.unsavedSettingsWarning')}</p> : null}
+            {hasUnsavedSettings ? <p role="alert" className="mx-6 mb-4 rounded-md border border-status-warning/25 status-warning px-3 py-2 text-sm leading-6">{t('connections.unsavedSettingsWarning')}</p> : null}
             <DialogFooter className="shrink-0">
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setPendingAction(null)}>{t('common.cancel')}</Button>
               <Button type="button" disabled={busy} onClick={() => { void confirmConnectionChange(); }}>

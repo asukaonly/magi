@@ -89,9 +89,9 @@ export function GovernanceDestructiveActionDialog({
         closeLabel={label('destructiveConfirm.close', '关闭')}
         hideClose={loading}
       >
-        <DialogHeader className="border-b border-border/60 bg-red-50/60 px-6 pb-5 pt-6 dark:bg-red-950/20">
+        <DialogHeader className="border-b border-border/60 bg-card px-6 pb-5 pt-6">
           <div className="flex items-start gap-3 pr-8">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full status-error">
               <TriangleAlert className="h-4 w-4" aria-hidden="true" />
             </span>
             <div className="min-w-0 space-y-2">
@@ -155,7 +155,7 @@ export function GovernanceDestructiveActionDialog({
           {error ? (
             <p
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm leading-5 text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
+              className="rounded-lg border border-status-error/30 status-error px-3.5 py-3 text-sm leading-5"
             >
               {error}
             </p>

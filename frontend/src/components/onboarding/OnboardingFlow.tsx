@@ -1084,7 +1084,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             </div>
           </aside>
         ) : null}
-        {writeIssue ? <div role="alert" className="m-4 rounded-md border border-amber-500/40 p-3 text-sm">
+        {writeIssue ? <div role="alert" className="m-4 rounded-md border border-status-warning/40 p-3 text-sm">
           <p>{t(`messages.${writeIssue === 'conflict' ? 'centerConflict' : 'saveUnconfirmed'}`)}</p>
           <Button className="mt-2" variant="outline" disabled={saving} onClick={() => window.location.reload()}>{t('messages.reloadCenter')}</Button>
         </div> : null}
