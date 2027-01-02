@@ -2254,6 +2254,29 @@ def test_ready_runtime_receives_only_relevant_updates(monkeypatch, change, expec
     assert [mock.await_count for mock in (init, llm, channels)] == [int(expected)] * 3
 
 
+def test_core_reasoning_choices_follow_the_saved_connection_and_are_read_only():
+    client = _config_client()
+    body = client.get("/config/").json()["data"]
+    body["llm"]["providers"]["chat"] = {
+        "provider_type": "gemini", "display_name": "Chat", "api_key": "fixture",
+    }
+    body["llm"]["selections"]["core"] = {"provider_id": "chat", "model": "gemini-4-neon"}
+    body["llm"]["core_reasoning"] = {"model_key": "f" * 64, "efforts": ["off", "on"]}
+    response = client.put("/config/", json=body)
+    assert response.status_code == 200, response.text
+    body = client.get("/config/").json()["data"]
+    neon = body["llm"]["core_reasoning"]
+    assert neon["efforts"] == ["low", "medium", "high", "xhigh"]
+    assert neon["model_key"] != "f" * 64
+    body["llm"]["selections"]["core"]["model"] = "gemini-4-carbon"
+    response = client.put("/config/", json=body)
+    assert response.status_code == 200, response.text
+    carbon = client.get("/config/").json()["data"]["llm"]["core_reasoning"]
+    assert carbon["efforts"] == ["low", "medium", "high"]
+    assert carbon["model_key"] != neon["model_key"]
+    assert "core_reasoning" not in get_config().llm.model_dump()
+
+
 def test_ready_runtime_noop_put_returns_receipt_without_writes(monkeypatch):
     from unittest.mock import Mock
 

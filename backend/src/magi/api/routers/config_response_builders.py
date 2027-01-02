@@ -19,6 +19,7 @@ from ...config.models import (
     effective_service_base_url,
 )
 from ...llm.scenario_pool import scenario_selection
+from ...llm.reasoning_choices import core_reasoning_options
 from ...memory.privacy_filter import evaluate_source_privacy, is_local_llm_endpoint, redact_cloud_egress_text
 from ...core.logger import get_logger
 from .config_schemas import (
@@ -212,6 +213,7 @@ def build_llm_config_model(
         )
 
     return LLMConfigModel(
+        core_reasoning=core_reasoning_options(runtime_config, registry),
         providers=providers,
         selections=selections,
         model_runtime_overrides=dict(

@@ -115,6 +115,13 @@
         "full_content_logging_enabled": false
       },
       "llm": {
+        "core_reasoning": {
+          "efforts": [
+            "low",
+            "high"
+          ],
+          "model_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
         "model_runtime_overrides": {},
         "providers": {
           "openai": {
@@ -628,6 +635,13 @@
           "full_content_logging_enabled": false
         },
         "llm": {
+          "core_reasoning": {
+            "efforts": [
+              "low",
+              "high"
+            ],
+            "model_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
           "model_runtime_overrides": {},
           "providers": {
             "openai": {

@@ -26,6 +26,7 @@ from ...config.models import (
     LLMSelectionLimitsSettings,
 )
 from ...config.speech import SpeechSettings
+from ...core.reasoning import ReasoningOptions
 from ...system_suggestions.contracts import DismissalRecord
 from ...utils.log_redaction import refresh_known_log_secrets
 from .personality_config_schemas import PersonalityConfigModel as FullPersonalityConfigModel
@@ -87,6 +88,9 @@ class LLMSelectionConfigModel(BaseModel):
 
 
 class LLMConfigModel(BaseModel):
+    core_reasoning: ReasoningOptions | None = Field(
+        default=None, description="Read-only effort choices for the active core connection."
+    )
     providers: Dict[str, LLMProviderConfigModel] = Field(default_factory=dict)
     selections: Dict[str, LLMSelectionConfigModel] = Field(
         default_factory=lambda: {

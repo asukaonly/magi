@@ -577,6 +577,11 @@ export interface components {
         };
         /** LLMConfigModel */
         LLMConfigModel: {
+            /**
+             * @description Read-only effort choices for the active core connection.
+             * @default null
+             */
+            core_reasoning: components["schemas"]["ReasoningOptions"] | null;
             /** Model Runtime Overrides */
             model_runtime_overrides: {
                 [key: string]: components["schemas"]["LLMConcurrencyOverrideSettings"];
@@ -1628,6 +1633,22 @@ export interface components {
              * @default 2
              */
             max_expansions: number;
+        };
+        /**
+         * ReasoningEffort
+         * @description Exact choices exposed by the selected transport, including toggle-only models.
+         * @enum {string}
+         */
+        ReasoningEffort: "off" | "on" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+        /**
+         * ReasoningOptions
+         * @description Only choices that can be expressed exactly on the current connection.
+         */
+        ReasoningOptions: {
+            /** Efforts */
+            efforts: components["schemas"]["ReasoningEffort"][];
+            /** Model Key */
+            model_key: string;
         };
         /** RegisterModel */
         RegisterModel: {

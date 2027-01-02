@@ -33,6 +33,20 @@ describe('production configuration contracts', () => {
     expect(parseOnboardingTemplateResponse(examples.onboardingTemplate).data?.config).toEqual(response.data);
   });
 
+  it('validates model-bound reasoning options at the response boundary', () => {
+    const fixture = structuredClone(examples.config);
+    expect(parseConfigResponse(fixture).data?.llm.core_reasoning).toEqual({
+      model_key: 'a'.repeat(64), efforts: ['low', 'high'],
+    });
+    fixture.data.llm.core_reasoning.efforts.push('unknown');
+    expect(() => parseConfigResponse(fixture)).toThrow(ApiContractError);
+    fixture.data.llm.core_reasoning.efforts = ['high'];
+    expect(() => parseConfigResponse(fixture)).toThrow(ApiContractError);
+    fixture.data.llm.core_reasoning.efforts = ['medium', 'high'];
+    fixture.data.llm.core_reasoning.model_key = 'invalid';
+    expect(() => parseConfigResponse(fixture)).toThrow(ApiContractError);
+  });
+
   it('preserves self-hosted speech and rejects unknown speech protocols', () => {
     const fixture = structuredClone(examples.config);
     const speech = fixture.data.llm.providers.openai.services.tts;

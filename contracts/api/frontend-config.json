@@ -1219,6 +1219,18 @@
       },
       "LLMConfigModel": {
         "properties": {
+          "core_reasoning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Read-only effort choices for the active core connection."
+          },
           "model_runtime_overrides": {
             "additionalProperties": {
               "$ref": "#/components/schemas/LLMConcurrencyOverrideSettings"
@@ -1242,6 +1254,7 @@
           }
         },
         "required": [
+          "core_reasoning",
           "providers",
           "selections",
           "model_runtime_overrides"
@@ -3692,6 +3705,46 @@
           "max_expansions"
         ],
         "title": "QueryExpansionConfigModel",
+        "type": "object"
+      },
+      "ReasoningEffort": {
+        "description": "Exact choices exposed by the selected transport, including toggle-only models.",
+        "enum": [
+          "off",
+          "on",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "title": "ReasoningEffort",
+        "type": "string"
+      },
+      "ReasoningOptions": {
+        "additionalProperties": false,
+        "description": "Only choices that can be expressed exactly on the current connection.",
+        "properties": {
+          "efforts": {
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            },
+            "minItems": 2,
+            "title": "Efforts",
+            "type": "array"
+          },
+          "model_key": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Model Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_key",
+          "efforts"
+        ],
+        "title": "ReasoningOptions",
         "type": "object"
       },
       "RegisterModel": {

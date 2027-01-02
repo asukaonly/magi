@@ -130,7 +130,11 @@ export interface LLMSelectionConfig {
   provider_options: Record<string, unknown>;
 }
 
+export type ReasoningOptions = components['schemas']['ReasoningOptions'];
+export type ReasoningEffort = components['schemas']['ReasoningEffort'];
+
 export interface LLMConfig {
+  readonly core_reasoning?: ReasoningOptions | null;
   providers: Record<string, LLMProviderConfig>;
   selections: Record<LLMScenario, LLMSelectionConfig>
     & Partial<Record<'context_compact' | 'timeline_diary_narrative', LLMSelectionConfig>>;
