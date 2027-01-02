@@ -13,8 +13,9 @@ on the connected center: with a remote center, microphone audio crosses the
 connection to that center. Remote mode forwards recordings through the center
 to the explicitly selected provider's OpenAI file-transcription API. Provider
 model, endpoint, key and timeout live once under `llm.providers.<id>.services.asr`;
-blank service credentials inherit the provider credentials. Saving or listing
-models does not prove that a remote provider supports transcription.
+blank or whitespace-only service URLs and credentials inherit the provider's
+URL and credentials. Saving or listing models does not prove that a remote
+provider supports transcription.
 
 Fresh installations offer three local choices: SenseVoice Small (recommended
 for everyday Mandarin, Cantonese, English, Japanese and Korean input), Qwen3-ASR

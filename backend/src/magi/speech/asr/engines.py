@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ...config.models import AppConfig
+from ...config.models import AppConfig, effective_service_api_key, effective_service_base_url
 from .catalog import CATALOG
 from .contracts import ASRError, TranscriptResult
 
@@ -72,7 +72,7 @@ def resolve_options(config: AppConfig) -> ASROptions:
     if provider is None or not provider.enabled or not provider.services.asr.enabled:
         raise ASRError("provider_not_configured", 409)
     service = provider.services.asr
-    endpoint = (service.base_url or provider.base_url or "").strip().rstrip("/")
+    endpoint = effective_service_base_url(provider, service).rstrip("/")
     if not endpoint and provider.provider_type.value == "openai":
         endpoint = "https://api.openai.com/v1"
     url = urlsplit(endpoint)
@@ -92,7 +92,7 @@ def resolve_options(config: AppConfig) -> ASROptions:
         service.model.strip(),
         settings.language,
         endpoint + "/audio/transcriptions",
-        service.api_key or provider.api_key or "",
+        effective_service_api_key(provider, service),
         provider.display_name,
         service.timeout,
         config.network.proxy_url(),

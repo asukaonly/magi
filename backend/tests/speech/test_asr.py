@@ -172,12 +172,13 @@ async def test_expired_request_cannot_restart_paid_work(service):
         )
 
 
-def test_remote_options_are_explicit_and_frozen():
+@pytest.mark.parametrize("blank", [None, "   "])
+def test_remote_options_are_explicit_and_frozen(blank):
     config = AppConfig()
     config.speech.asr.enabled, config.speech.asr.mode = True, "remote"
     config.speech.asr.provider_id = "audio"
     provider = LLMProviderSettings(api_key="private", base_url="https://audio.example/v1")
-    provider.services.asr = LLMProviderASRSettings(enabled=True, model="transcriber")
+    provider.services.asr = LLMProviderASRSettings(enabled=True, model="transcriber", api_key=blank, base_url=blank)
     config.llm.providers["audio"] = provider
     config.network.enabled = True
     options = resolve_options(config)
