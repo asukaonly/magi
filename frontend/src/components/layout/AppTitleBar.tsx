@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight, PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { panelByPathname } from '@/domain/chat/shell-routing';
 import { ChatWorkspacePicker } from './ChatWorkspacePicker';
-import { ModuleNavigation } from './ModuleNavigation';
+import { getActiveModuleLabelKey, ModuleNavigation } from './ModuleNavigation';
 import { SidebarToggle, titleBarSelectionClass } from './TitleBarElements';
 import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
@@ -67,7 +67,15 @@ function TimelineHourControls() {
   );
 }
 
-function TimelineTitleBarSlot({ calendar }: { calendar: boolean }) {
+function TimelineTitleBarSlot({
+  calendar,
+  showModuleNav,
+  activeTitle,
+}: {
+  calendar: boolean;
+  showModuleNav: boolean;
+  activeTitle: string;
+}) {
   const { t } = useTranslation('app');
   const panel = useChatShellStore((s) => s.timelinePanel);
   const masked = useChatShellStore(s => s.timelineDatesOnly);
@@ -79,7 +87,18 @@ function TimelineTitleBarSlot({ calendar }: { calendar: boolean }) {
       </div>
       {/* Center on the window above the compact layout, independent of platform controls. */}
       <div className="shrink-0 min-[960px]:absolute min-[960px]:left-1/2 min-[960px]:-translate-x-1/2">
-        {!masked && <ModuleNavigation section="timeline" />}
+        {!masked ? (
+          showModuleNav ? (
+            <ModuleNavigation section="timeline" />
+          ) : activeTitle ? (
+            <span
+              data-testid="module-titlebar-title"
+              className="text-[13px] font-medium text-foreground/75"
+            >
+              {activeTitle}
+            </span>
+          ) : null
+        ) : null}
       </div>
       <div className="flex min-w-0 items-center gap-2 overflow-x-auto min-[960px]:flex-1">
         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -149,6 +168,12 @@ export const AppTitleBar = () => {
 
   const sidebarCollapsed = useChatShellStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useChatShellStore((state) => state.toggleSidebar);
+  const activeModuleTitle = section === 'timeline' || section === 'memory' || section === 'tasks'
+    ? (() => {
+      const labelKey = getActiveModuleLabelKey(section, location.pathname);
+      return labelKey ? t(labelKey) : '';
+    })()
+    : '';
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || (event.key !== '\\' && event.code !== 'Backslash')
@@ -166,10 +191,27 @@ export const AppTitleBar = () => {
       <SidebarToggle collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
       {section === 'timeline' ? (
         <OverlaySurfaceProvider value="timeline-reading-surface">
-          <TimelineTitleBarSlot calendar={location.pathname.replace(/\/$/, '') === '/timeline'} />
+          <TimelineTitleBarSlot
+            calendar={location.pathname.replace(/\/$/, '') === '/timeline'}
+            showModuleNav={sidebarCollapsed}
+            activeTitle={activeModuleTitle}
+          />
         </OverlaySurfaceProvider>
       ) : section === 'memory' || section === 'tasks' ? (
-        <ModuleNavigation section={section} />
+        sidebarCollapsed ? (
+          <ModuleNavigation section={section} />
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center justify-center px-3">
+            {activeModuleTitle ? (
+              <span
+                data-testid="module-titlebar-title"
+                className="max-w-[min(42vw,26rem)] truncate text-[13px] font-medium text-foreground/75"
+              >
+                {activeModuleTitle}
+              </span>
+            ) : null}
+          </div>
+        )
       ) : (
         <>
           <div className="flex min-w-0 flex-1 items-center justify-center px-3">

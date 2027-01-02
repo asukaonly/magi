@@ -181,6 +181,12 @@
     "clientMode": "Client Mode",
     "conversation": "对话",
     "recentChats": "最近会话",
+    "sessionGroups": {
+      "today": "今天",
+      "yesterday": "昨天",
+      "last7Days": "最近 7 天",
+      "older": "更早"
+    },
     "showSidebar": "展开侧栏",
     "hideSidebar": "收起侧栏",
     "newChat": "新建聊天",

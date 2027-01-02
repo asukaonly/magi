@@ -181,6 +181,12 @@
     "clientMode": "Client Mode",
     "conversation": "Conversation",
     "recentChats": "Recent chats",
+    "sessionGroups": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "last7Days": "Previous 7 days",
+      "older": "Older"
+    },
     "showSidebar": "Show sidebar",
     "hideSidebar": "Hide sidebar",
     "newChat": "New Chat",

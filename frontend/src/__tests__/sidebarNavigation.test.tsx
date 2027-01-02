@@ -8,8 +8,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { toast } from 'sonner';
 import { configApi, messagesApi } from '@/api';
-import { ModuleNavigation } from '@/components/layout/ModuleNavigation';
-import { panelByPathname } from '@/domain/chat/shell-routing';
 import Sidebar from '@/components/layout/Sidebar';
 import { APP_EVENTS, dispatchAppEvent } from '@/constants/events';
 import { useChatShellStore, useConversationStore } from '@/stores';
@@ -153,8 +151,7 @@ describe('sidebar navigation', () => {
 
   const LocationProbe = () => {
     const location = useLocation();
-    const section = panelByPathname(location.pathname);
-    return <>{(section === 'memory' || section === 'tasks') && <ModuleNavigation section={section} />}<div data-testid="location">{location.pathname}</div></>;
+    return <div data-testid="location">{location.pathname}</div>;
   };
 
   beforeEach(() => {
@@ -208,7 +205,7 @@ describe('sidebar navigation', () => {
     } as any);
   });
 
-  it('returns to the selected conversation from the primary navigation', async () => {
+  it('switches the lower sidebar rail by active module and highlights only the active conversation row', async () => {
     const user = userEvent.setup();
     const sessions = ['recent', 'selected'].map((id) => ({
       session_id: id, title: id, last_message_preview: '', last_timestamp: 10, message_count: 1,
@@ -219,24 +216,26 @@ describe('sidebar navigation', () => {
     storage.set(centerStorageKey('chat_session_local_user'), 'selected');
 
     render(<MemoryRouter initialEntries={['/timeline']}><Sidebar /><LocationProbe /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'selected' });
-    const primary = screen.getByRole('navigation');
+    await waitFor(() => expect(messagesApi.listSessions).toHaveBeenCalled());
+    const navs = screen.getAllByRole('navigation');
+    const primary = navs[0];
     const conversation = within(primary).getByRole('button', { name: 'shell.conversation' });
     expect(conversation).not.toHaveAttribute('aria-current');
-    expect(conversation).not.toHaveClass('dark:hover:bg-[hsl(var(--sidebar-active))]');
     expect(within(primary).getByRole('button', { name: 'shell.timeline' })).toHaveAttribute('aria-current', 'page');
     expect(within(primary).getByRole('button', { name: 'shell.memory' })).toBeInTheDocument();
     expect(within(primary).getByRole('button', { name: 'shell.tasks.label' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'shell.recentChats' })).toBeInTheDocument();
+    expect(screen.getByTestId('sidebar-timeline-rail')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'timeline.curate.calendar' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('heading', { name: 'shell.recentChats' })).not.toBeInTheDocument();
 
     await user.click(conversation);
     expect(screen.getByTestId('location')).toHaveTextContent('/chat');
     expect(conversation).toHaveAttribute('aria-current', 'page');
-    expect(conversation).toHaveClass('dark:hover:bg-[hsl(var(--sidebar-active))]');
-    const selected = screen.getByRole('button', { name: 'selected' });
+    expect(conversation.className).not.toContain('bg-[hsl(var(--sidebar-active)');
+    expect(screen.getByRole('heading', { name: 'shell.recentChats' })).toBeInTheDocument();
+    const selected = await screen.findByRole('button', { name: 'selected' });
     expect(selected).toHaveAttribute('aria-current', 'page');
-    expect(selected.parentElement).toHaveClass('dark:text-foreground');
-    expect(selected.parentElement?.className).toContain('var(--sidebar-subactive)');
+    expect(selected.parentElement?.className).toContain('bg-[hsl(var(--sidebar-active)/0.78)]');
     expect(useConversationStore.getState().currentSessionId).toBe('selected');
     expect(messagesApi.createNewSession).not.toHaveBeenCalled();
   });
@@ -388,7 +387,7 @@ describe('sidebar navigation', () => {
 
     await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
     expect(screen.getByRole('button', { name: 'shell.newChat' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'shell.sessionActions' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'shell.sessionActions' })).toHaveLength(2);
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '杭州天气' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '西湖路线' })).toBeInTheDocument();
@@ -613,7 +612,11 @@ describe('sidebar navigation', () => {
     );
 
     await user.click(await screen.findByRole('button', { name: 'shell.conversation' }));
-    expect(screen.queryByRole('button', { name: 'shell.sessionActions' })).not.toBeInTheDocument();
+    const actionButton = screen.getByRole('button', { name: 'shell.sessionActions' });
+    await user.click(actionButton);
+    expect(await screen.findByRole('menuitem', { name: 'shell.renameSession' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'shell.deleteSession' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
 
     await user.pointer([
       {

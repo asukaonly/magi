@@ -72,7 +72,7 @@ export const PersonaHeader = ({ onCreateChat, createChatRef }: PersonaHeaderProp
           title={t('shell.newChat')}
           className="flex h-8 min-w-8 gap-2 px-1.5 text-xs shrink-0 items-center justify-center rounded-lg text-[hsl(var(--sidebar-muted))] transition-colors duration-150 ease-out hover:bg-[hsl(var(--sidebar-hover)/0.68)] hover:text-[hsl(var(--sidebar-active-foreground))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4" strokeWidth={1.75} />
           {!persona && t('shell.newChat')}
         </button>
       ) : null}

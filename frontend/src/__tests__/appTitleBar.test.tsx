@@ -61,7 +61,19 @@ describe('AppTitleBar', () => {
     expect(nav.querySelector('a[aria-current="page"]')).toHaveAttribute('href', destination);
   });
 
+  it.each([
+    ['/timeline/experiences', 'timeline.curate.title'],
+    ['/memory/stories', 'memory.nav.memories'],
+    ['/tasks/personal', 'shell.tasks.personal'],
+  ])('shows a quiet module page title in the title bar for %s while the sidebar is open', (route, labelKey) => {
+    useChatShellStore.setState({ sidebarCollapsed: false });
+    renderBar(route);
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.getByTestId('module-titlebar-title')).toHaveTextContent(i18n.t(labelKey, { ns: 'app' }));
+  });
+
   it('retains the focused timeline link when calendar controls disappear and uses the same selected colors', () => {
+    useChatShellStore.setState({ sidebarCollapsed: true });
     renderBar('/timeline');
     const [calendar, experiences] = screen.getAllByRole('link');
     const active = screen.getByRole('button', { name: i18n.t('timeline.scale.day', { ns: 'app' }) });

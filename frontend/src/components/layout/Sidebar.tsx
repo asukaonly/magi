@@ -4,7 +4,7 @@ import { cachedChatSessions, invalidateChatReadCache, pageCanLoadMore, refreshCh
 import { useAppNavigate as useNavigate } from '@/hooks/useAppNavigate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Brain, ListChecks, MessageCircle, Settings,
+  BookOpen, CalendarDays, CircleCheck, MessageSquare, Settings,
 } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -38,9 +38,21 @@ import { useChatShellStore, useConversationStore } from '@/stores';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { useSchedulesStore } from '@/stores/schedules';
-import { formatChatClockTime } from '@/domain/chat/timestamps';
+import {
+  formatSessionTooltipTime,
+  groupChatSessionsByRecency,
+} from '@/domain/chat/session-groups';
+import { panelByPathname } from '@/domain/chat/shell-routing';
+import { ModuleNavigation } from './ModuleNavigation';
 import { PersonaHeader } from './PersonaHeader';
-import { RecentSessionRow, RecentSessions, SidebarButton, SidebarColumn, SidebarNavigation } from './SidebarElements';
+import {
+  RecentSessionRow,
+  RecentSessions,
+  SidebarButton,
+  SidebarColumn,
+  SidebarNavigation,
+  SidebarRail,
+} from './SidebarElements';
 
 const USER_ID = DEFAULT_USER_ID;
 const persistSessionId = (sessionId: string | null) => {
@@ -51,10 +63,6 @@ const persistSessionId = (sessionId: string | null) => {
   } catch {
     // Keep the in-memory selection authoritative when persistence fails.
   }
-};
-
-const formatSessionTime = (timestamp: number, locale: string): string => {
-  return formatChatClockTime(timestamp, locale);
 };
 
 const getSessionDisplayLabel = (
@@ -81,6 +89,7 @@ export default function Sidebar() {
   const activePanel = useChatShellStore((state) => state.activePanel);
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
   const clearSettingsNavigationIntent = useChatShellStore((state) => state.clearSettingsNavigationIntent);
+  const timelineMasked = useChatShellStore((state) => state.timelineDatesOnly);
   const pendingMemoryCount = usePendingMemoryCountStore((state) => state.totalCount);
   const refreshPendingMemoryCount = usePendingMemoryCountStore((state) => state.refresh);
 
@@ -88,8 +97,11 @@ export default function Sidebar() {
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const [sessionReadState, setSessionReadState] = useState<{ stale: boolean; hasMore: boolean } | null>(null);
-  const isConversationRoute = location.pathname === '/' || location.pathname === '/chat';
-  const isMemoryRoute = location.pathname === '/events' || location.pathname.startsWith('/memory');
+  const activeSection = panelByPathname(location.pathname);
+  const isConversationRoute = activeSection === 'conversation';
+  const isTimelineRoute = activeSection === 'timeline';
+  const isMemoryRoute = activeSection === 'memory';
+  const isTasksRoute = activeSection === 'tasks';
   useEffect(() => {
     void refreshPendingMemoryCount();
   }, [refreshPendingMemoryCount]);
@@ -411,6 +423,10 @@ export default function Sidebar() {
     }
     return [];
   }, [currentSessionId, orderedSessionIds, sessionsById, t]);
+  const groupedSessions = useMemo(
+    () => groupChatSessionsByRecency(sessionRows),
+    [sessionRows],
+  );
   const totalConversationUnread = useMemo(
     () => Object.values(unreadBySession).reduce((total, count) => total + Math.max(0, Number(count) || 0), 0),
     [unreadBySession],
@@ -449,28 +465,37 @@ export default function Sidebar() {
     <RecentSessions
       title={t('shell.recentChats')}
       listRef={recentSessionsRef}
-      status={sessionReadState?.stale && <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">{t('shell.cachedSessions')}</p>}
+      status={sessionReadState?.stale && <p role="status" className="px-2.5 pb-2 text-xs text-muted-foreground">{t('shell.cachedSessions')}</p>}
     >
       {sessionRows.length === 0 ? (
         <div className="rounded-md bg-[hsl(var(--sidebar-tool))] px-3 py-2.5 text-xs leading-5 text-[hsl(var(--sidebar-muted))]">
           {loading ? t('shell.loadingSessions') : t('shell.emptySessions')}
         </div>
       ) : (
-        <div className="space-y-0.5">
-          {sessionRows.map((session) => (
-            <RecentSessionRow
-              key={session.session_id}
-              active={isConversationRoute && currentSessionId === session.session_id}
-              displayLabel={getSessionDisplayLabel(session, t('shell.newChatTitle'))}
-              timeLabel={formatSessionTime(session.last_timestamp, i18n.language)}
-              unreadCount={unreadBySession[session.session_id] || 0}
-              onSelect={() => {
-                persistSessionId(session.session_id);
-                setCurrentSessionId(session.session_id);
-                openConversation();
-              }}
-              onOpenMenu={(anchor) => setSessionMenu({ sessionId: session.session_id, anchor })}
-            />
+        <div className="space-y-3">
+          {groupedSessions.map((group) => (
+            <section key={group.bucket} aria-label={t(`shell.sessionGroups.${group.bucket}`)} className="space-y-0.5">
+              <div className="px-2.5 pb-0.5 pt-1 text-[11px] font-medium text-muted-foreground/75">
+                {t(`shell.sessionGroups.${group.bucket}`)}
+              </div>
+              {group.sessions.map((session) => (
+                <RecentSessionRow
+                  key={session.session_id}
+                  active={isConversationRoute && currentSessionId === session.session_id}
+                  displayLabel={getSessionDisplayLabel(session, t('shell.newChatTitle'))}
+                  timeLabel={formatSessionTooltipTime(session.last_timestamp, group.bucket, i18n.language)}
+                  unreadCount={unreadBySession[session.session_id] || 0}
+                  menuOpen={sessionMenu?.sessionId === session.session_id}
+                  actionsLabel={t('shell.sessionActions')}
+                  onSelect={() => {
+                    persistSessionId(session.session_id);
+                    setCurrentSessionId(session.session_id);
+                    openConversation();
+                  }}
+                  onOpenMenu={(anchor) => setSessionMenu({ sessionId: session.session_id, anchor })}
+                />
+              ))}
+            </section>
           ))}
           {sessionReadState?.hasMore && (
             <Button variant="ghost" size="sm" className="w-full" disabled={loadingMore || loading}
@@ -482,6 +507,37 @@ export default function Sidebar() {
       )}
     </RecentSessions>
   );
+
+  const renderContextualRail = () => {
+    if (isConversationRoute) {
+      return renderConversationPanel();
+    }
+    if (isTimelineRoute) {
+      if (timelineMasked) {
+        return <div className="flex-1" />;
+      }
+      return (
+        <SidebarRail title={t('shell.timeline')} testId="sidebar-timeline-rail">
+          <ModuleNavigation section="timeline" layout="sidebar" />
+        </SidebarRail>
+      );
+    }
+    if (isMemoryRoute) {
+      return (
+        <SidebarRail title={t('shell.memory')} testId="sidebar-memory-rail">
+          <ModuleNavigation section="memory" layout="sidebar" />
+        </SidebarRail>
+      );
+    }
+    return (
+      <SidebarRail title={t('shell.tasks.label')} testId="sidebar-tasks-rail">
+        <ModuleNavigation section="tasks" layout="sidebar" />
+      </SidebarRail>
+    );
+  };
+
+  const conversationHasActiveSession = isConversationRoute
+    && sessionRows.some((session) => session.session_id === currentSessionId);
 
   return (
     <SidebarColumn id="desktop-sidebar">
@@ -509,22 +565,49 @@ export default function Sidebar() {
       ) : null}
       <PersonaHeader createChatRef={createChatRef} onCreateChat={() => { void handleCreateSession(); }} />
       <SidebarNavigation>
-        <SidebarButton label={t('shell.conversation')} icon={<MessageCircle size={16} />} active={isConversationRoute}
-          onClick={openConversation} count={totalConversationUnread} />
-        <SidebarButton label={t('shell.timeline')} icon={<Activity size={16} />}
-          active={location.pathname === '/timeline' || location.pathname.startsWith('/timeline/')}
-          onClick={() => openModule('timeline', '/timeline')} />
-        <SidebarButton label={t('shell.memory')} icon={<Brain size={16} />} active={isMemoryRoute}
-          onClick={() => openModule('memory', '/memory/overview')} count={pendingMemoryCount ?? 0} />
-        <SidebarButton label={t('shell.tasks.label')} icon={<ListChecks size={16} />} active={location.pathname.startsWith('/tasks')}
-          onClick={() => openModule('tasks', '/tasks/personal')} count={tasksActiveCount + runningSchedulesCount} />
+        <SidebarButton
+          label={t('shell.conversation')}
+          icon={<MessageSquare size={16} strokeWidth={1.75} />}
+          active={isConversationRoute}
+          quietActive={conversationHasActiveSession}
+          onClick={openConversation}
+          count={totalConversationUnread}
+        />
+        <SidebarButton
+          label={t('shell.timeline')}
+          icon={<CalendarDays size={16} strokeWidth={1.75} />}
+          active={isTimelineRoute}
+          quietActive={!timelineMasked}
+          onClick={() => openModule('timeline', '/timeline')}
+        />
+        <SidebarButton
+          label={t('shell.memory')}
+          icon={<BookOpen size={16} strokeWidth={1.75} />}
+          active={isMemoryRoute}
+          quietActive
+          onClick={() => openModule('memory', '/memory/overview')}
+          count={pendingMemoryCount ?? 0}
+        />
+        <SidebarButton
+          label={t('shell.tasks.label')}
+          icon={<CircleCheck size={16} strokeWidth={1.75} />}
+          active={isTasksRoute}
+          quietActive
+          onClick={() => openModule('tasks', '/tasks/personal')}
+          count={tasksActiveCount + runningSchedulesCount}
+        />
       </SidebarNavigation>
-      {renderConversationPanel()}
+      {renderContextualRail()}
       <div className="mx-3 mt-2 border-t border-border/50 pt-2">
-        <SidebarButton label={t('shell.settings')} icon={<Settings size={16} />} active={activePanel === 'settings'} onClick={() => {
-          clearSettingsNavigationIntent();
-          setActivePanel('settings');
-        }} />
+        <SidebarButton
+          label={t('shell.settings')}
+          icon={<Settings size={16} strokeWidth={1.75} />}
+          active={activePanel === 'settings'}
+          onClick={() => {
+            clearSettingsNavigationIntent();
+            setActivePanel('settings');
+          }}
+        />
       </div>
 
       <Dialog

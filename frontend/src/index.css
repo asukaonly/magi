@@ -214,7 +214,6 @@
     --sidebar-hover: 36 18% 90%;
     --sidebar-active: 34 18% 89%;
     --sidebar-active-foreground: 24 14% 12%;
-    --sidebar-subactive: 0 0% 100%;
     --sidebar-tool: 36 16% 90.5%;
     --sidebar-tool-hover: 36 18% 87%;
     --sidebar-menu: 0 0% 100%;
@@ -329,7 +328,6 @@
     --sidebar-hover: 220 14% 91.5%;
     --sidebar-active: 220 14% 91%;
     --sidebar-active-foreground: 222 18% 11%;
-    --sidebar-subactive: 0 0% 100%;
     --sidebar-tool: 220 14% 92%;
     --sidebar-tool-hover: 220 14% 88%;
     --sidebar-shadow: 222 24% 14%;
@@ -415,7 +413,6 @@
     --sidebar-hover: 30 5% 17%;
     --sidebar-active: 30 5% 19%;
     --sidebar-active-foreground: var(--foreground);
-    --sidebar-subactive: 30 5% 22%;
     --sidebar-tool: var(--card);
     --sidebar-tool-hover: var(--muted);
     --sidebar-menu: var(--card);
@@ -524,7 +521,6 @@
     --sidebar-hover: 224 11% 15.5%;
     --sidebar-active: 224 11% 17.5%;
     --sidebar-active-foreground: var(--foreground);
-    --sidebar-subactive: 224 10% 21%;
     --memory-accent-soft: 217 30% 21%;
     --trace-selected-border: 217 38% 38%;
     --trace-status-pending-fg: 220 9% 68%;
