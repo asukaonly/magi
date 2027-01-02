@@ -599,8 +599,11 @@ def _prepare_onboarding_update(
     draft = SystemConfigModel(llm=payload.llm)
     draft.preferences.language = payload.language
     with core_i18n.language_context(_request_language(request)):
-        normalized = _normalize_masked_secrets(draft)
-        updates = _build_onboarding_update_paths(normalized)
+        try:
+            normalized = _normalize_masked_secrets(draft)
+            updates = _build_onboarding_update_paths(normalized)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if payload.communication_language is not None:
         updates["preferences.communication_language"] = payload.communication_language
     proposed = _build_system_config(mask_secrets=False).model_copy(update={"llm": normalized.llm}, deep=True)

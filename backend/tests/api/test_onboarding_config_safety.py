@@ -416,3 +416,72 @@ def test_general_config_update_cannot_reset_onboarding_completion(
 
     assert response.status_code == 200
     assert captured_completed == [True]
+
+
+@pytest.mark.parametrize("path", ["/config/", "/config/onboarding-draft", "/config/embedding-preflight"])
+def test_config_writes_refuse_to_move_a_masked_service_key(client, monkeypatch, path):
+    current = _config_with_provider_key("saved-test-credential")
+    submitted = _config_with_provider_key("***")
+    submitted.llm.providers["openai"].services.embedding.base_url = "https://changed.invalid/v1"
+    monkeypatch.setattr(config_module, "get_config", lambda: current)
+    monkeypatch.setattr(config_module, "_build_system_config", lambda **_: current.model_copy(deep=True))
+    monkeypatch.setattr(config_module, "_get_onboarding_completed_or_error", lambda _: False)
+    monkeypatch.setattr(config_module, "get_user_preference", lambda *_args: "en")
+    current.revision = submitted.revision = "test-revision"
+
+    async def reject_persist(**kwargs):
+        kwargs["prepare_update"]()
+        pytest.fail("A redirected key reached persistence")
+
+    monkeypatch.setattr(config_module, "_persist_config_update", reject_persist)
+    if path.endswith("onboarding-draft"):
+        response = client.put(path, json={
+            "revision": config_module._build_onboarding_snapshot().revision,
+            "language": "en", "llm": submitted.llm.model_dump(mode="json"),
+        })
+    elif path.endswith("preflight"):
+        response = client.post(path, json=submitted.model_dump(mode="json"))
+    else:
+        response = client.put(path, json=submitted.model_dump(mode="json"))
+    assert response.status_code == 400
+    assert "saved-test-credential" not in response.text
+    assert current.llm.providers["openai"].services.embedding.base_url == "https://api.openai.com/v1"
+
+
+@pytest.mark.parametrize("service", ["chat", "embedding", "image_generation", "tts", "asr"])
+@pytest.mark.parametrize("inherited", [True, False])
+def test_masked_service_keys_only_follow_unchanged_endpoints(service, inherited):
+    from magi.api.services.config_secrets import mask_system_config_secrets, normalize_masked_secrets
+
+    saved = _config_with_provider_key("stored")
+    connection = getattr(saved.llm.providers["openai"].services, service)
+    connection.api_key = None if inherited else "dedicated"
+    connection.base_url = None
+    draft = mask_system_config_secrets(saved)
+    current = getattr(draft.llm.providers["openai"].services, service)
+    current.base_url = " https://api.openai.com/v1/ "
+    normalize_masked_secrets(draft, saved)
+    current.base_url = "https://changed.invalid/v1"
+    with pytest.raises(ValueError):
+        normalize_masked_secrets(draft, saved)
+    current.api_key = "replacement"
+    normalized = normalize_masked_secrets(draft, saved)
+    assert getattr(normalized.llm.providers["openai"].services, service).api_key == "replacement"
+
+
+def test_plan_switch_requires_replacing_the_previous_account_key():
+    from magi.api.services.config_secrets import mask_system_config_secrets, normalize_masked_secrets
+
+    saved = SystemConfigModel()
+    saved.llm.providers["work"] = LLMProviderConfigModel(provider_type="glm", api_key="saved")
+    draft = mask_system_config_secrets(saved)
+    provider = draft.llm.providers["work"]
+    provider.display_name = "New name"
+    provider.base_url = "https://open.bigmodel.cn/api/paas/v4/"
+    assert normalize_masked_secrets(draft, saved).llm.providers["work"].api_key == "saved"
+    provider.provider_plan = "codeplan"
+    provider.base_url = "https://open.bigmodel.cn/api/coding/paas/v4"
+    with pytest.raises(ValueError):
+        normalize_masked_secrets(draft, saved)
+    provider.api_key = "plan-key"
+    assert normalize_masked_secrets(draft, saved).llm.providers["work"].api_key == "plan-key"

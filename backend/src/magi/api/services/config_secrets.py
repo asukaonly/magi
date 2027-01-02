@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional, TypeVar
 
 from ... import i18n as core_i18n
-from ...config.llm_registry import LLMProviderRegistryModel
+from ...config.llm_registry import LLMProviderRegistryModel, find_provider_meta, resolve_provider_plan_meta
 from ...config.models import LLMProviderSettings, LLMScenario, LLMSettings, effective_service_api_key
-from ...llm.connection import resolve_base_url, transport_for
+from ...llm.connection import provider_registry, resolve_base_url, transport_for
 
 if TYPE_CHECKING:
     from ..routers.config_schemas import LLMProviderConfigModel, SystemConfigModel
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 _Provider = TypeVar("_Provider", LLMProviderSettings, "LLMProviderConfigModel")
 
 MASKED_SECRET = "***"
+_SERVICES = ("chat", "embedding", "image_generation", "tts", "asr")
 
 
 def mask_api_key(api_key: str) -> str:
@@ -34,7 +35,7 @@ def mask_system_config_secrets(config: SystemConfigModel) -> SystemConfigModel:
     masked = config.model_copy(deep=True)
     for provider in masked.llm.providers.values():
         provider.api_key = mask_api_key(provider.api_key or "") or None
-        for service_name in ("chat", "embedding", "image_generation", "tts", "asr"):
+        for service_name in _SERVICES:
             service = getattr(provider.services, service_name)
             service.api_key = mask_api_key(service.api_key or "") or None
 
@@ -54,7 +55,7 @@ def normalize_masked_llm_provider_secrets(
         normalized.api_key = runtime_provider.api_key if runtime_provider is not None else None
 
     runtime_services = getattr(runtime_provider, "services", None)
-    for service_name in ("chat", "embedding", "image_generation", "tts", "asr"):
+    for service_name in _SERVICES:
         service = getattr(normalized.services, service_name)
         if not is_masked_api_key(service.api_key):
             continue
@@ -69,7 +70,7 @@ def llm_settings_have_masked_secrets(settings: LLMSettings) -> bool:
     for provider in settings.providers.values():
         if is_masked_api_key(provider.api_key):
             return True
-        for service_name in ("chat", "embedding", "image_generation", "tts", "asr"):
+        for service_name in _SERVICES:
             if is_masked_api_key(getattr(provider.services, service_name).api_key):
                 return True
     return False
@@ -121,10 +122,54 @@ def normalize_masked_llm_settings_secrets(
     return normalized
 
 
+def _account_address(provider: LLMProviderSettings) -> str:
+    explicit = (provider.base_url or "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    meta = find_provider_meta(provider_registry(), provider.provider_type.value)
+    if meta is None:
+        return ""
+    return (resolve_provider_plan_meta(meta, provider.provider_plan).default_base_url or "").rstrip("/")
+
+
+def _validate_saved_key_destinations(
+    submitted: LLMProviderConfigModel, existing: LLMProviderSettings | None,
+) -> None:
+    """Prevent a save from silently rebinding an existing key to another endpoint."""
+    if existing is None:
+        return
+    shared = is_masked_api_key(submitted.api_key) and bool(existing.api_key)
+    if not shared and not any(is_masked_api_key(getattr(submitted.services, name).api_key) for name in _SERVICES):
+        return
+    previous = LLMProviderSettings.model_validate(existing.model_dump())
+    draft = LLMProviderSettings.model_validate(submitted.model_dump())
+    same_account = (
+        previous.provider_type == draft.provider_type
+        and (previous.provider_plan or "").strip().lower() == (draft.provider_plan or "").strip().lower()
+        and transport_for(previous) == transport_for(draft)
+    )
+    before = _account_address(previous)
+    after = _account_address(draft)
+    if shared and (not same_account or before != after):
+        raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+    for name in _SERVICES:
+        old = getattr(previous.services, name)
+        new = getattr(draft.services, name)
+        uses_shared = shared and not (new.api_key or "").strip()
+        uses_saved = is_masked_api_key(new.api_key) and (shared or bool(old.api_key))
+        if not (uses_saved or uses_shared):
+            continue
+        old_address = (old.base_url or "").strip().rstrip("/") or before
+        new_address = (new.base_url or "").strip().rstrip("/") or after
+        if not same_account or old_address != new_address:
+            raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+
+
 def normalize_masked_secrets(config: SystemConfigModel, runtime_config: Any) -> SystemConfigModel:
     normalized = config.model_copy(deep=True)
 
     for provider_id, provider in normalized.llm.providers.items():
+        _validate_saved_key_destinations(provider, runtime_config.llm.providers.get(provider_id))
         normalized.llm.providers[provider_id] = normalize_masked_llm_provider_secrets(
             provider_id,
             provider,
