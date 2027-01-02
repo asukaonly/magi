@@ -77,7 +77,10 @@ async def harness(tmp_path, ensure_db_schema, monkeypatch):
         if system["content"] == reflection_inference.GENERATION_PROMPT:
             answer = await generate(user["content"])
         else:
-            assert system["content"] in {reflection_inference.REVIEW_PROMPT, reflection_inference.CONTEXT_REVIEW_PROMPT}
+            assert system["content"] in {
+                reflection_inference.REVIEW_PROMPT, reflection_inference.CONTEXT_REVIEW_PROMPT,
+                reflection_inference.DIALOGUE_REVIEW_PROMPT,
+            }
             assert body["reasoning"]["effort"] == "low" and body["max_output_tokens"] == 1024
             review_prompts.append(system["content"])
             answer = await verify(user["content"])
@@ -628,7 +631,7 @@ async def test_review_cannot_publish_after_prior_thought_lost_support(harness, c
     assert not (await h.service.page("u1", "p1")).items
 
 
-@pytest.mark.parametrize("prefix", ["", "coverage_and_attribution:"])
+@pytest.mark.parametrize("prefix", ["", "coverage_and_attribution:", "speaker_grounding:"])
 async def test_old_receipts_cannot_authorize_reuse_or_block_fresh_review(harness, monkeypatch, prefix):
     h = harness
     h.settings.enable_proactive_sharing = True
@@ -904,6 +907,41 @@ async def test_quiet_journal_requires_user_material_and_never_splits_a_late_corr
     assert {e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]} == {"u1", "a2"}
 
 
+@pytest.mark.parametrize("review_question", [False, True])
+async def test_framing_reply_cannot_become_evidence_for_a_sibling(harness, review_question):
+    h = harness
+    lines = ["I am editing a letter.", "Which sentence?", "I work in a hospital.", "Noted."]
+    h.events[:] = [
+        dict(h.events[i % 2], event_id=f"e{i}", turn_id=f"t{i // 2}", timestamp=100 + i, content=line)
+        for i, line in enumerate(lines)
+    ]
+    drafts = [dict(h.draft, kind="perspective", topic="Employment",
+                   content="The user works in a hospital.", sources=[{"event_id": "u3"}])]
+    rejected = {"covered": True, "attributed": False}
+    if review_question:
+        drafts.append(dict(h.draft, topic="Editing", content="I asked for the sentence to edit.",
+                           sources=[{"event_id": "u1"}, {"event_id": "a2"}]))
+    h.generate.return_value = json.dumps({"thoughts": drafts})
+    h.verify.return_value = _verdicts(rejected, APPROVE) if review_question else _verdicts(rejected)
+    assert await h.service.reflect("u1", "p1") == "completed"
+    h.verify.assert_awaited_once()
+    entries = json.loads(h.verify.await_args.args[0])["thoughts"]
+    if review_question:
+        assert h.review_prompts == [reflection_inference.CONTEXT_REVIEW_PROMPT]
+        assert [c["quote"] for c in entries[0]["citations"]] == [lines[2]]
+        assert [c["content"] for c in entries[0]["attribution_context"]] == lines[:2]
+        assert [c["quote"] for c in entries[1]["citations"]] == lines[:2]
+        kept, = (await h.service.page("u1", "p1")).items
+        assert kept.topic == "Editing"
+    else:
+        assert h.review_prompts == [reflection_inference.DIALOGUE_REVIEW_PROMPT]
+        framing, quote = entries[0]["dialogue"]
+        assert framing["context"] == lines[1] and "quote" not in framing
+        assert quote["quote"] == lines[2]
+        assert [m["context"] for m in entries[0]["uncited_user_context"]] == [lines[0]]
+        assert not (await h.service.page("u1", "p1")).items
+
+
 async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_original_reply(harness):
     h = harness
     texts = ["我当场卡了好一会儿。", "嗯，我听着，你慢慢说。",
@@ -934,12 +972,14 @@ async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_origin
     review = h.verify.await_args.args[0]
     assert "真好" not in review and "hidden-session" not in review
     thought, = json.loads(review)["thoughts"]
-    assert h.review_prompts == [reflection_inference.CONTEXT_REVIEW_PROMPT]
-    assert [m["content"] for m in thought["attribution_context"]] == texts[2:4]
-    citations = thought["citations"]
-    assert [(c["order"], c["turn"], c["author"]) for c in citations] == [
-        (5, 3, "user"), (2, 1, "assistant"), (1, 1, "user"),
+    assert h.review_prompts == [reflection_inference.DIALOGUE_REVIEW_PROMPT]
+    assert [m["context"] for m in thought["uncited_user_context"]] == texts[2:3]
+    assert [(c["order"], c["turn"], c["author"]) for c in thought["dialogue"]] == [
+        (1, 1, "user"), (2, 1, "assistant"), (4, 2, "assistant"), (5, 3, "user"),
     ]
+    prompt = thought["dialogue"][2]
+    assert prompt["context"] == texts[3] and "quote" not in prompt and "event_id" not in prompt
+    assert [c["event_id"] for c in thought["dialogue"] if "quote" in c] == ["u1", "a2", "u5"]
     row, = await h.store.rows("u1", "p1")
     assert set(json.loads(row["evidence_json"])["events"]) == {f"e{i}" for i in range(6)}
     detail = await h.service.detail("u1", "p1", row["id"])

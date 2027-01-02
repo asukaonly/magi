@@ -907,7 +907,7 @@ identify a line supplied for editing or a subsequent correction. A late
 answer cannot frame a message that preceded it. The host omits individual
 messages already cited by this candidate, independently on each side. A
 sibling's citations have no effect on this selection. The remaining messages
-form a chronological `attribution_context`. It excludes non-prose messages,
+form a chronological attribution context. It excludes non-prose messages,
 explicit feedback and its target turns. Feedback reviews never expand this way.
 This context can disqualify an interpretation. It cannot supply missing facts
 or become a citation. The generation's withdrawal dependencies already cover it.
@@ -915,7 +915,16 @@ or become a citation. The generation's withdrawal dependencies already cover it.
 Each candidate is reviewed once. Complete quotations are reviewed together
 for speaker authority. Candidates needing uncited text are reviewed together
 with explicit instructions to separate what the quotes establish from how to
-interpret them in context. This prevents another entry's framing from changing
+interpret them in context. When the preceding assistant replies are all
+outside this group's citations, the reviewer sees them as `context` in a
+chronological `dialogue` alongside the quotes they elicited. Uncited user
+statements stay separate in `uncited_user_context`. This lets the reviewer
+distinguish a submitted line from a personal disclosure without promoting
+neighboring facts. If a reply is itself evidence for another entry in that
+group, keep each entry's `citations` and `attribution_context` separate.
+Only `quote` strings can establish facts in either presentation.
+
+The split between complete and contextual reviews prevents framing from changing
 the evidence or instructions for a fully quoted entry. A mixed batch needs
 two requests. The host rechecks authorization before each dispatch, matches
 verdicts within each group and restores proposal order before publishing
@@ -965,7 +974,7 @@ The growth-memory owner stores thoughts and bounded-run receipts in dedicated
 tables, independently of relationship counters and milestones. Existing ungrounded
 journal milestones remain historical records and are not injected into prompts.
 The governance revision binds memory policy and the speaker grounding
-contract. Approvals predating per-entry framing and ownership checks are
+contract. Approvals predating dialogue framing and ownership checks are
 ineligible for display, sharing, chat and future generation.
 The run key also binds this revision, so eligible material can be processed
 under the new contract within the normal attempt budget. User suppression

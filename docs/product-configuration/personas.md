@@ -305,6 +305,8 @@ reply bubble shows just that bubble. Discussion drafts quote the thought
 separately from your own text and remain editable. Recent thoughts require
 review of the evidence and who said or experienced what, including in the
 title. An adjacent question or correction can change how a quote is read.
+For example, an answer to a request for a line to edit may describe the
+speaker in that line. It does not establish the same fact about you.
 Thoughts approved before these checks stay hidden. Original conversations and
 dismissed topics are preserved. A successful run can produce no eligible thoughts. A failed run
 is distinguished from no material. No unread badges are generated

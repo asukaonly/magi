@@ -102,7 +102,7 @@ class PersonaJournalService:
 
     async def _governance_revision(self) -> str:
         """Bind stored approvals and run deduplication to both journal review and memory policy."""
-        return f"speaker_grounding:{await self.evidence.governance_revision()}"
+        return f"dialogue_grounding:{await self.evidence.governance_revision()}"
 
     async def _verified_thoughts(
         self, user_id: str, persona_id: str, *, use: Use = "display",
