@@ -878,7 +878,10 @@ The generator selects evidence before interpreting it. It must include
 the original speaker, scope, framing and any correction the entry relies on.
 Topic, content and applicability must agree on whose experience is described.
 Use neutral references unless user testimony identifies the person's gender
-or relationship. Reusing a previous topic requires current support for it.
+or relationship. A translation or paraphrase must preserve the source's
+level of certainty. If the destination language would require a more
+specific relationship or role, keep the original term or use a broader one.
+Reusing a previous topic requires current support for it.
 The host resolves these references within that request. Only durable L1
 event IDs enter the journal and its citations.
 

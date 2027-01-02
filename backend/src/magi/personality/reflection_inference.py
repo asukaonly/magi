@@ -31,8 +31,10 @@ GENERATION_PROMPT = (
     "\nUse only supported details, including in the title. Previous thoughts are not evidence. A self_review needs "
     "the actual reply. It shows what you wrote, not that the claim was true or an action happened. Check the preceding "
     "request before treating supplied wording as personal testimony. Keep people and relationships with their "
-    'original owners. In journal prose "I" and "my" mean the assistant. Use neutral references unless user evidence '
-    "supports a more specific identity. Later speech alone cannot establish consent or causation."
+    'original owners. In journal prose "I" and "my" mean the assistant. A paraphrase or translation must never '
+    "be more specific than its source. Keep the original term or use a broader one for an uncertain relationship, "
+    "role or identity. Use neutral references unless the user supplies them. Later speech alone cannot establish "
+    "consent or causation."
 )
 
 
