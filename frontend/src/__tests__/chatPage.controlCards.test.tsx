@@ -79,6 +79,7 @@ defineChatPageSuite('ChatPage control cards', () => {
     const popover = await screen.findByTestId('chat-session-settings-popover');
     expect(popover).toBeInTheDocument();
     expect(popover.querySelectorAll('.lucide-check')).toHaveLength(1);
+    expect(screen.queryByTestId('session-safety-plan-approval-switch')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /settings\.follow_global/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'settings.mode.high_only' })).toHaveAttribute('aria-pressed', 'false');
 

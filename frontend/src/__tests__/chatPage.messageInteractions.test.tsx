@@ -109,6 +109,10 @@ defineChatPageSuite('ChatPage message interactions', () => {
     expect(toolbar).toHaveClass('items-end', 'px-2.5', 'pb-2.5');
     expect(options).not.toContainElement(contextUsage);
     expect(primaryAction).toContainElement(contextUsage);
+    const voiceButton = screen.getByRole('button', { name: 'asr.record' });
+    expect(options).not.toContainElement(voiceButton);
+    expect(primaryAction).toContainElement(voiceButton);
+    expect(voiceButton.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(contextUsage).toBeEmptyDOMElement();
     expect(contextUsage.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(primaryAction).not.toHaveClass('pb-2');

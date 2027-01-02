@@ -242,8 +242,6 @@ export const ChatComposerShell = ({
             />
             {recordSlot}
           </div>
-          {voiceSlot}
-          <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/65" />
           {deliverySlot}
           <div className="relative">
             <SessionSafetyControl sessionId={sessionId} />
@@ -256,7 +254,7 @@ export const ChatComposerShell = ({
             disabled={!sessionId || feedbackMode || answeringAsk || effectiveWaitingForReply}
           />
         </div>
-        <div data-testid="chat-composer-primary-action" className="flex items-center gap-2">
+        <div data-testid="chat-composer-primary-action" className="flex items-center gap-1.5">
           <div data-testid="chat-composer-context-usage" className="shrink-0">
             {showContextUsage ? (
               <ContextUsageRing
@@ -265,6 +263,7 @@ export const ChatComposerShell = ({
               />
             ) : null}
           </div>
+          {voiceSlot}
           <button
             type="button"
             onClick={onPrimaryAction}
