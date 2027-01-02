@@ -14,7 +14,10 @@ const pageSchema = z.object({
 });
 const detailSchema = z.object({
   thought: thoughtSchema,
-  evidence: z.array(z.object({ event_id: z.string(), source: z.string(), content: z.string(), occurred_at: z.number(), session_id: z.string().nullable() })),
+  evidence: z.array(z.object({
+    event_id: z.string(), source: z.literal('chat'), author_type: z.enum(['user', 'assistant']),
+    content: z.string(), occurred_at: z.number(), session_id: z.string().nullable(),
+  })),
 });
 export type PersonaThought = z.infer<typeof thoughtSchema>;
 export type PersonaThoughtDetail = z.infer<typeof detailSchema>;

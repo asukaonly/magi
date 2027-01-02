@@ -6951,7 +6951,11 @@
       "evidence": "View evidence",
       "dismiss": "Stop using this interpretation",
       "switchFirst": "Switch to this persona to discuss",
-      "discussPrompt": "Let’s continue discussing “{{topic}}”. Your earlier thought was:\n{{content}}",
+      "authors": {
+        "user": "Your message",
+        "assistant": "Persona reply"
+      },
+      "discussPrompt": "Let’s talk about this thought you shared.",
       "insertDraft": "Add to message",
       "cancel": "Not now",
       "kinds": {

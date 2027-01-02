@@ -110,7 +110,12 @@ async def test_reflection_is_grounded_idempotent_and_only_used_when_relevant(har
     }
     page = await h.service.page("u1", "p1")
     assert len(page.items) == 1
-    assert len((await h.service.detail("u1", "p1", page.items[0].id)).evidence) == 2
+    h.evidence.current.reset_mock()
+    detail = await h.service.detail("u1", "p1", page.items[0].id)
+    h.evidence.current.assert_awaited_once()
+    assert [(event.author_type, event.content) for event in detail.evidence] == [
+        ("user", "Please consider maintenance costs."), ("assistant", "I focused only on speed."),
+    ]
     assert await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance costs")
     assert await h.service.relevant(user_id="u1", persona_id="p1", query="weather") == []
     assert await h.store.rows("other-user", "p1") == []
@@ -947,7 +952,11 @@ async def test_feedback_review_targets_exact_bubble_and_binds_both_sources(bubbl
     assert feedback["reply_feedback"] == anchor
     assert feedback["context"] == "When I vent, don't make plans."
     assert reply["quote"] == "Make a plan." and "context" not in reply
-    assert len((await h.service.page("u1", "p1")).items) == 1
+    (thought,) = (await h.service.page("u1", "p1")).items
+    detail = await h.service.detail("u1", "p1", thought.id)
+    assert [(item.author_type, item.content) for item in detail.evidence] == [
+        ("assistant", "Make a plan."), ("user", "When I vent, don't make plans."),
+    ]
     # The combined reply and its first source ID stay identical.
     h.transcript["early"][2].message_id = "different-bubble"
     assert not (await h.service.page("u1", "p1")).items

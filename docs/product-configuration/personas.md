@@ -296,7 +296,10 @@ unchanged. Settings has no standalone `/settings` route.
 
 The persona page shows **Recent thoughts** with perspective, reflection and open
 question labels. Users can inspect evidence, stop using an interpretation, or carry
-it into a chat draft after selecting that persona. Only thoughts reviewed for
+it into a chat draft after selecting that persona. Evidence distinguishes
+your messages from persona replies in chronological order. Feedback on one
+reply bubble shows just that bubble. Discussion drafts quote the thought
+separately from your own text and remain editable. Only thoughts reviewed for
 both evidence coverage and attribution are available. Earlier thoughts without
 these checks stay hidden. Original conversations and dismissed topics are
 preserved. A successful run can produce no eligible thoughts. A failed run

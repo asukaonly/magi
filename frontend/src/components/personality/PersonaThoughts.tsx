@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { personaThoughtsApi, type PersonaThoughtDetail } from '@/api/modules/personaThoughts';
+import { thoughtDiscussionDraft } from '@/domain/chat/thought-discussion';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { asEventHandler } from '@/utils/as-event-handler';
-import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import { useChatShellStore } from '@/stores/chat-shell';
 
 export function PersonaThoughts({ personaId, canDiscuss }: { personaId: string; canDiscuss: boolean }) {
@@ -58,7 +58,7 @@ export function PersonaThoughts({ personaId, canDiscuss }: { personaId: string; 
       <p className="text-xs text-muted-foreground">{thought.applicability}</p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!canDiscuss} title={!canDiscuss ? t('personality.thoughts.switchFirst') : undefined}
-          onClick={() => navigate('/chat', { state: { suggestedDraft: t('personality.thoughts.discussPrompt', { topic: thought.topic, content: thought.content }) } })}>{t('personality.thoughts.discuss')}</Button>
+          onClick={() => navigate('/chat', { state: { suggestedDraft: thoughtDiscussionDraft(t('personality.thoughts.discussPrompt'), thought) } })}>{t('personality.thoughts.discuss')}</Button>
         <Button size="sm" variant="ghost" onClick={() => setSelected(thought.id)}>{t('personality.thoughts.evidence')}</Button>
         <Button size="sm" variant="ghost" disabled={pending !== null} onClick={asEventHandler(() => dismiss(thought.id))}>{t('personality.thoughts.dismiss')}</Button>
       </div>
@@ -76,7 +76,7 @@ export function PersonaThoughts({ personaId, canDiscuss }: { personaId: string; 
 function ThoughtEvidence({ detail }: { detail: PersonaThoughtDetail }) {
   const { t, i18n } = useTranslation('app');
   return <div className="space-y-4">{detail.evidence.map((item) => <article key={item.event_id} className="space-y-2">
-    <p className="text-xs text-muted-foreground">{getMemorySourceLabel(t, item.source)} · {new Date(item.occurred_at * 1000).toLocaleString(i18n.language)}</p>
+    <p className="text-xs text-muted-foreground">{t(`personality.thoughts.authors.${item.author_type}`)} · {new Date(item.occurred_at * 1000).toLocaleString(i18n.language)}</p>
     <p className="whitespace-pre-wrap text-sm leading-6">{item.content}</p>
   </article>)}</div>;
 }

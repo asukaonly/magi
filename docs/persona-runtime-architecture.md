@@ -911,8 +911,8 @@ out-of-window target withholds the feedback and its response.
 A thought citing explicit feedback must be a self-review with both the user's
 words and an excerpt of that exact bubble. The reviewer receives the link.
 When it needs context for that answer, it sees only the selected bubble.
-Feedback never lets the journal set
-preferences, grant permissions or change persona configuration. The generation
+Feedback never lets the journal set preferences, grant permissions or
+change persona configuration. The generation
 receipt binds the bubble alongside the existing source dependencies. A later
 change to the selected bubble invalidates the thought even if the combined
 reply text stays the same. Normal correction and withdrawal checks cover
@@ -994,8 +994,19 @@ embeddings can participate. Core changes exclude old judgments, including
 for an unsaved draft. Confirmed boundaries still apply. The journal revision
 covers eligible evidence and limits even when the current turn matches none.
 
-The persona page exposes recent thoughts, evidence, discussion drafts and suppression.
-Discussion never auto-sends a user message. Opt-in proactive sharing offers at most
+The persona page exposes recent thoughts, evidence, discussion drafts and
+suppression. Evidence detail reads the same verified message snapshot as
+the thought. It shows each cited message once in occurrence order. The
+required `author_type` identifies the sender (`user` or `assistant`), who can
+be reporting someone else's words. A review of targeted feedback shows
+only the selected reply bubble alongside the user's original feedback.
+
+Discussion never auto-sends a user message. Both discussion entry points
+put the title and every line of the journal text in a Markdown block quote.
+The user's editable introduction and any reply after the blank line are
+separate from that quote. The shared authorship reader therefore keeps
+the quoted persona text out of user testimony on subsequent turns.
+Opt-in proactive sharing offers at most
 one recent thought per rolling day, after a visible chat page has been quiet for
 30 seconds. It is an application card, not a transcript message or OS/channel push.
 The service cannot reflect while stopped or while the host sleeps.

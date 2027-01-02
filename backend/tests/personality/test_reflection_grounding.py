@@ -81,6 +81,16 @@ def test_clipped_quote_cannot_hide_subject_or_negation(events, text, quote):
     assert citation["author"] == "user" and citation["event_id"] == "u1"
 
 
+def test_discussion_draft_does_not_turn_a_personas_journal_into_user_testimony(events):
+    events["user"]["content"] = (
+        "想继续聊聊你之前的这个想法。\n\n> 按人核对忌口\n> 我把小钱的忌口安在了用户头上。\n"
+        ">\n> 不该弄反。\n\n下次我来点菜。"
+    )
+    for quote in ("按人核对忌口", "我把小钱的忌口安在了用户头上。", "不该弄反。"):
+        assert not grounded_contexts(_draft("A detail", ("user", quote)), events)
+    assert grounded_contexts(_draft("A detail", ("user", "下次我来点菜。")), events)
+
+
 def test_incomplete_or_changed_citation_fails_closed_on_read(events):
     thought = _draft("聊得不错。", ("user", "希望热闹一点"))
     assert not grounded_contexts(thought, {})

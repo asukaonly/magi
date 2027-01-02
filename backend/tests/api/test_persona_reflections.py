@@ -19,6 +19,19 @@ def test_public_routes_and_owner_are_enforced(monkeypatch):
     with TestClient(app) as client:
         assert client.get("/reflections/p1").status_code == 200
         service.page.assert_awaited_once_with(str(CANONICAL_LOCAL_USER), "p1")
+        service.detail.return_value = {
+            "thought": {
+                "id": "thought", "persona_id": "p1", "created_at": 3, "status": "active", "kind": "self_review",
+                "topic": "Order", "content": "I asked about the order.", "applicability": "When ordering",
+                "citations": [{"event_id": "a", "quote": "Which dish?"}],
+            },
+            "evidence": [{"event_id": "a", "author_type": "assistant", "content": "Which dish?",
+                          "source": "chat", "occurred_at": 2, "session_id": "s"}],
+        }
+        response = client.get("/reflections/p1/thought")
+        assert response.status_code == 200
+        assert response.json()["evidence"] == service.detail.return_value["evidence"]
+        service.detail.assert_awaited_once_with(str(CANONICAL_LOCAL_USER), "p1", "thought")
         assert client.delete("/reflections/p1/thought").status_code == 204
         service.dismiss.assert_awaited_once_with(str(CANONICAL_LOCAL_USER), "p1", "thought")
         assert client.post("/journal/reflect", json={}).status_code == 404

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { personaThoughtsApi, type PersonaThought } from '@/api/modules/personaThoughts';
+import { thoughtDiscussionDraft } from '@/domain/chat/thought-discussion';
 import { Button } from '@/components/ui/button';
 import { APP_EVENTS } from '@/constants/events';
 import { composerSuggestionClass } from './chat-styles';
@@ -57,7 +58,7 @@ export function QuietThoughtSuggestion({ busy, onDiscuss }: { busy: boolean; onD
             size="sm"
             variant="outline"
             onClick={() => {
-              onDiscuss(t('personality.thoughts.discussPrompt', { topic: thought.topic, content: thought.content }));
+              onDiscuss(thoughtDiscussionDraft(t('personality.thoughts.discussPrompt'), thought));
               setThought(null);
             }}
           >

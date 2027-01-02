@@ -53,7 +53,8 @@ class ReflectionPage(BaseModel):
 
 class ReflectionEvidenceDetail(BaseModel):
     event_id: str
-    source: str
+    source: Literal["chat"]
+    author_type: Literal["user", "assistant"]
     content: str
     occurred_at: float
     session_id: str | None = None

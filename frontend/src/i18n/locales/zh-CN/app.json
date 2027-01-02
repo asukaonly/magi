@@ -6950,7 +6950,11 @@
       "evidence": "查看依据",
       "dismiss": "不再使用这个判断",
       "switchFirst": "切换到此人格后继续聊",
-      "discussPrompt": "想和你继续聊聊「{{topic}}」。你之前的想法是：\n{{content}}",
+      "authors": {
+        "user": "你的消息",
+        "assistant": "人格回复"
+      },
+      "discussPrompt": "想继续聊聊你之前的这个想法。",
       "insertDraft": "放入输入框",
       "cancel": "暂时不聊",
       "kinds": {

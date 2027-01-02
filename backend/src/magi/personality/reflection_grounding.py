@@ -14,6 +14,11 @@ from .reflection_models import ReflectionCitation, ReflectionDraft
 MAX_MESSAGE_CHARS = 1_800
 
 
+def message_order(event: dict) -> tuple[float, bool, str]:
+    """Use the same chronology for model prompts and evidence inspection."""
+    return event["timestamp"], event["author_type"] != "user", event["event_id"]
+
+
 def dialogue_window(material: list[dict]) -> dict[str, dict]:
     """Map durable event IDs to ordered messages with request-local references."""
     groups: dict[tuple[str, str], dict[str, list[dict]]] = {}
@@ -37,7 +42,7 @@ def dialogue_window(material: list[dict]) -> dict[str, dict]:
 
     sessions: dict[str, int] = {}
     turns: dict[tuple[str, str], int] = {}
-    ordered = sorted(originals, key=lambda e: (e["timestamp"], e["author_type"] != "user", e["event_id"]))
+    ordered = sorted(originals, key=message_order)
     anchors = feedback_anchors({e["event_id"]: e for e in ordered})
     result: dict[str, dict] = {}
     for event in ordered:
