@@ -306,7 +306,7 @@ async def test_dispatch_rechecks_already_rendered_originals_after_queue(memory, 
 
 
 @pytest.fixture
-async def previous_chat(tmp_path, ensure_db_schema):
+async def stored_chat(tmp_path, ensure_db_schema):
     path = tmp_path / "chat.db"
     ensure_db_schema("chat", path)
     chat = SqliteChatRepository(db_path=str(path))
@@ -330,6 +330,13 @@ async def previous_chat(tmp_path, ensure_db_schema):
             replaces_message_id=None, replaced_by_message_id=None, persona_id="one", created_at_ms=i + 1,
         ))
     return chat
+
+
+@pytest.fixture
+def previous_chat(stored_chat, monkeypatch):
+    # Exercise transcript authorization even when a busy runner delays SQLite reads.
+    monkeypatch.setattr("magi.context.retrieval._ASSOCIATION_SECONDS", 3.0)
+    return stored_chat
 
 
 async def _with_persona(memory, chat, *, persona_id="one", delivery=True, allow=True, query=_QUERY, excluded=("current",)):
@@ -857,7 +864,10 @@ async def test_transcript_receipts_roundtrip_through_the_storage_worker_and_expi
     assert not await proxy.load_completed_transcripts(user_id="u", session_id="old", turn_ids=("1",))
 
 
-async def test_verification_timeout_omits_every_quoted_message_and_cancels_the_read(memory, previous_chat, monkeypatch):
+async def test_verification_timeout_omits_every_quoted_message_and_cancels_the_read(memory, stored_chat, monkeypatch):
+    from magi.context.retrieval import _ASSOCIATION_SECONDS
+
+    assert _ASSOCIATION_SECONDS == 0.12
     await _turn(memory, 1, _FIRST)
     cancelled = asyncio.Event()
 
@@ -867,8 +877,8 @@ async def test_verification_timeout_omits_every_quoted_message_and_cancels_the_r
         finally:
             cancelled.set()
 
-    monkeypatch.setattr(previous_chat, "load_completed_transcripts", pending)
-    package = await asyncio.wait_for(_with_persona(memory, previous_chat), timeout=3)
+    monkeypatch.setattr(stored_chat, "load_completed_transcripts", pending)
+    package = await asyncio.wait_for(_with_persona(memory, stored_chat), timeout=3)
     assert cancelled.is_set()
     assert _FIRST not in package.working_context and "不可靠的助手假设" not in package.working_context
     state = package.prompt_context.self_memory
