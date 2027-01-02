@@ -12,6 +12,7 @@ from ...config.models import ThinkingDepth
 from ...i18n import llm_language_label
 from ...core.model_priority import LLMRequestPriority
 from ...llm import LLMProviderBridge, LLMScenario, ScenarioLLMPool
+from ...llm.structured_output import JsonContract, object_schema
 from .episodic_evidence import EpisodicEvidencePackMixin
 from .episodic_prompts import EPISODIC_SUMMARY_OUTPUT_SCHEMA, EPISODIC_SUMMARY_SYSTEM_PROMPT
 from .model_recipient import SummaryModelRecipient
@@ -23,6 +24,17 @@ from .models import (
 )
 
 logger = logging.getLogger(__name__)
+
+_EPISODIC_SCHEMA = JsonContract(
+    requested=object_schema(
+        label={"type": "string"},
+        content={"type": "string"},
+        key_topics={"type": "array", "items": {"type": "string"}},
+        key_entities={"type": "array", "items": object_schema(id={"type": "string"}, label={"type": "string"})},
+    ),
+    # The domain parser repairs the label and discards invalid optional metadata.
+    accepted={"type": "object", "properties": {"content": {"type": "string", "minLength": 1}}, "required": ["content"]},
+)
 
 
 def _target_language_instruction() -> str:
@@ -102,6 +114,7 @@ class EpisodicSummaryLLMService(EpisodicEvidencePackMixin):
                 + _target_language_instruction(),
                 messages=[{"role": "user", "content": prompt}],
                 json_mode=True,
+                json_schema=_EPISODIC_SCHEMA,
                 temperature=0.3,
                 thinking_depth=ThinkingDepth.NONE,
                 cache_system=True,

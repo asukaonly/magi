@@ -23,6 +23,7 @@ from ...llm import (
 from ...llm.background_budget import BackgroundBudgetExceededError, get_background_llm_budget_guard
 from ...llm.error_classifier import ClassifiedError, classify_exception, is_rate_limit_exception
 from ...llm.provider_bridge import ModelDispatchRejected
+from ...llm.structured_output import InvalidStructuredOutput
 from .model_egress import RecipientSnapshot, bound_recipient
 from .pipeline.model_window import ProjectionDispatchContended, check_projection_dispatch
 
@@ -95,6 +96,7 @@ class _L2JsonCall:
     thinking_depth: ThinkingDepth | None
     priority: LLMRequestPriority
     output_limit: int | None = None
+    json_schema: dict[str, Any] | None = None
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     before_dispatch: Callable[[], Awaitable[None]] | None = None
 
@@ -131,6 +133,7 @@ class L2LLMJsonClientMixin:
         scenario: LLMScenario = LLMScenario.AUXILIARY,
         thinking_depth: ThinkingDepth | None = ThinkingDepth.NONE,
         priority: LLMRequestPriority | str | int | None = None,
+        json_schema: dict[str, Any] | None = None,
         required_fields: dict[str, type] | None = None,
         contract_normalizer: Callable[[dict[str, Any]], list[str]] | None = None,
         contract_validator: Callable[[dict[str, Any]], list[str]] | None = None,
@@ -149,6 +152,7 @@ class L2LLMJsonClientMixin:
             scenario=scenario,
             thinking_depth=thinking_depth,
             output_limit=output_limit,
+            json_schema=json_schema,
             priority=(
                 LLMRequestPriority.coerce(priority)
                 if priority is not None
@@ -193,15 +197,15 @@ class L2LLMJsonClientMixin:
         call.prompt = safe_prompt
         context = self._json_log_context(call, target=target, log_context=log_context)
         started_at = time.perf_counter()
-        response = await self._call_json_with_retries(
-            call=call,
-            target=target,
-            context=context,
-            started_at=started_at,
-        )
-        completion_context = self._log_json_completion(context, response, started_at)
         validation_issues: list[str] = []
         try:
+            response = await self._call_json_with_retries(
+                call=call,
+                target=target,
+                context=context,
+                started_at=started_at,
+            )
+            completion_context = self._log_json_completion(context, response, started_at)
             return self._parse_json_response(
                 response.content,
                 completion_context,
@@ -211,7 +215,7 @@ class L2LLMJsonClientMixin:
             )
         except L2InvalidJsonResponseError as exc:
             validation_issues = exc.issues
-            logger.info("L2 LLM JSON format retry scheduled", **completion_context)
+            logger.info("L2 LLM JSON format retry scheduled", **context)
 
         correction_suffix = _JSON_FORMAT_RETRY_SUFFIX
         if validation_issues:
@@ -313,6 +317,8 @@ class L2LLMJsonClientMixin:
                     provider_bridge=target.provider_bridge,
                     max_output_tokens=max_output_tokens,
                 )
+            except InvalidStructuredOutput as exc:
+                raise L2InvalidJsonResponseError("L2 response does not match its JSON contract") from exc
             except ModelDispatchRejected as exc:
                 # No transport attempt was made. Preserve projection recovery semantics.
                 if isinstance(exc.__cause__, ProjectionDispatchContended):
@@ -353,6 +359,7 @@ class L2LLMJsonClientMixin:
             max_tokens=max_output_tokens,
             temperature=0.0,
             json_mode=True,
+            json_schema=call.json_schema,
             thinking_depth=call.thinking_depth,
             # L2 extraction system prompts are constants (dynamic entities
             # ride in the user message) — cache them (marker vendors).

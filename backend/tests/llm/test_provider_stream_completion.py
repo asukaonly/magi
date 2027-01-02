@@ -16,6 +16,8 @@ from magi.llm.error_classifier import classify_exception
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
 from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
+from magi.llm.output_limit import OutputLimitReached
+from magi.llm.structured_output import InvalidStructuredOutput, object_schema
 from magi.llm.stream_errors import IncompleteStreamError
 from magi.llm.streaming_events import stream_scope
 
@@ -33,8 +35,10 @@ def _bridge(client, provider, *, publish_usage=False):
     return bridge
 
 
-def _client(provider, payload):
+def _client(provider, payload, sent=None):
     def handler(request):
+        if sent is not None:
+            sent.append(json.loads(request.content))
         if isinstance(payload, list):
             body = "".join(
                 (f"event: {item['type']}\n" if provider == "anthropic" else "")
@@ -629,3 +633,134 @@ async def test_model_span_has_one_bounded_visible_preview(monkeypatch, streaming
         assert attrs["response_preview"] == ("Ready now " + "w" * 300)[:240]
     assert "input_preview" not in attrs and "output_preview" not in attrs
     assert "ZmFrZS1pbWFnZQ==" not in str(attrs)
+
+
+def _json_payload(provider, streaming, text, truncated=False):
+    if provider == "anthropic":
+        reason = "max_tokens" if truncated else "end_turn"
+        message = {
+            "type": "message", "id": "msg", "role": "assistant", "model": "claude-sonnet-5-6",
+            "content": [{"type": "text", "text": text}], "stop_reason": reason,
+            "usage": {"input_tokens": 3, "output_tokens": 7},
+        }
+        return [
+            {"type": "message_start", "message": {**message, "content": [], "stop_reason": None}},
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": reason}, "usage": {"output_tokens": 7}},
+            {"type": "message_stop"},
+        ] if streaming else message
+    reason = "length" if truncated else "stop"
+    usage = {"prompt_tokens": 3, "completion_tokens": 7, "total_tokens": 10}
+    return [
+        _openai_chunk({"content": text[:2]}), _openai_chunk({"content": text[2:]}),
+        _openai_chunk({}, reason), {**_openai_chunk({}), "choices": [], "usage": usage},
+    ] if streaming else {
+        "id": "cmpl", "object": "chat.completion", "created": 1, "model": "test", "usage": usage,
+        "choices": [{"index": 0, "finish_reason": reason, "message": {"role": "assistant", "content": text}}],
+    }
+
+
+_RESULT_SCHEMA = object_schema(score={"type": "number"})
+
+
+async def _structured_request(bridge, streaming):
+    params = dict(
+        system_prompt="Evaluate this entry", messages=[{"role": "user", "content": "hello"}],
+        json_schema=_RESULT_SCHEMA, thinking_depth=ThinkingDepth.MEDIUM,
+    )
+    if streaming:
+        events = [event async for event in bridge.chat_response_stream(**params)]
+        assert events[-1].kind == "done"
+        return "".join(event.text for event in events if event.kind == "text_delta")
+    return (await bridge.chat_response(**params)).content
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("provider,model,level", [
+    ("anthropic", "claude-sonnet-5-6", "messages"),
+    ("openai", "gpt-4.1", "json_schema"),
+    ("kimi", "kimi-k3.2-flash", "json_schema"),
+    ("gemini", "gemini-4-neon", "json_schema"),
+    ("grok", "grok-4.7", "json_schema"),
+    ("dashscope", "qwen4-max", "json_schema"),
+    ("deepseek", "deepseek-flash", "json_object"),
+    ("minimax", "MiniMax-M4", "json_object"),
+    ("minimax", "MiniMax-M4-highspeed", "prompt"),
+    ("minimax", "MiniMax-M3.1-Flash", "prompt"),
+    ("dashscope", "glm-5.4", "prompt"),
+    ("custom", "gateway-alias", "json_object"),
+])
+async def test_json_schema_transport_and_reasoning_coexist(provider, model, level, streaming):
+    sent = []
+    text = '{"score":42}'
+    async with _client(provider, _json_payload(provider, streaming, text), sent) as client:
+        bridge = _bridge(client, provider)
+        bridge.llm._model = model
+        assert await _structured_request(bridge, streaming) == text
+        bridge._operations._emit_usage_event.assert_awaited_once()
+    body, = sent
+    if level == "messages":
+        assert body["output_config"] == {
+            "format": {"type": "json_schema", "schema": _RESULT_SCHEMA}, "effort": "medium",
+        }
+        assert body["thinking"] == {"type": "adaptive"}
+        assert "response_format" not in body
+    elif level == "json_schema":
+        assert body["response_format"] == {
+            "type": level, "json_schema": {"schema": _RESULT_SCHEMA, "name": "result", "strict": True},
+        }
+    else:
+        assert "score" in str(body["messages"][0]["content"])
+        if level == "json_object":
+            assert body["response_format"] == {"type": level}
+        else:
+            assert "response_format" not in body
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "custom"])
+@pytest.mark.parametrize("text,truncated", [
+    ("{}", False), ('{"score":true}', False), ('{"score":1,"private":"secret"}', False),
+    ('{"score":NaN}', False), ('{"score":1e999}', False), ("[]", False), ('{"score":', True),
+])
+async def test_invalid_structured_reply_never_completes_but_preserves_usage(provider, streaming, text, truncated):
+    emitted = []
+    async def record(event):
+        emitted.append(event)
+
+    payload = _json_payload(provider, streaming, text, truncated)
+    async with _client(provider, payload) as client, stream_scope(record):
+        bridge = _bridge(client, provider)
+        with pytest.raises(OutputLimitReached if truncated else InvalidStructuredOutput) as caught:
+            await _structured_request(bridge, streaming)
+        assert "secret" not in str(caught.value)
+        assert not any(event.kind == "done" for event in emitted)
+        if streaming and not truncated:
+            assert emitted[-1].kind == "text_reset"
+        events = bridge._operations._emit_usage_event
+        events.assert_awaited_once()
+        assert events.await_args.kwargs["success"] is False
+        assert events.await_args.kwargs["usage"].total_tokens == 10
+
+
+async def test_invalid_contract_is_rejected_before_dispatch():
+    sent = []
+    async with _client("openai", {}, sent) as client:
+        bridge = _bridge(client, "openai")
+        with pytest.raises(ValueError, match="object schema"):
+            await bridge.chat_response("sys", [], json_schema={"type": "array"})
+        bridge._operations._emit_usage_event.assert_not_awaited()
+        assert not sent
+
+
+async def test_direct_generation_json_mode_uses_the_same_model_rules():
+    sent = []
+    async with _client("minimax", _json_payload("minimax", False, "not-json"), sent) as client:
+        bridge = _bridge(client, "minimax")
+        bridge.llm._model = "MiniMax-M3.1-Flash"
+        with pytest.raises(InvalidStructuredOutput):
+            await bridge.llm.generate("extract", json_mode=True)
+    body, = sent
+    assert "response_format" not in body and "JSON" in body["messages"][0]["content"]

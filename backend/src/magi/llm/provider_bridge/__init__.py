@@ -16,6 +16,7 @@ from magi.core.model_priority import LLMRequestPriority, effective_model_priorit
 from ..background_budget import attribute_model_work, is_background_request_kind
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
+from ..structured_output import InvalidStructuredOutput, JsonContract, JsonOutput, prepare_json_output
 from ..request_budget import current_model_budget
 from ..concurrency_limiter import (
     ForegroundReservation,
@@ -101,9 +102,17 @@ class LLMProviderBridge:
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
+        *,
+        json_schema: dict[str, Any] | JsonContract | None = None,
     ) -> AsyncGenerator[LLMStreamEvent, None]:
         started_at = time.time()
         depth = _requested_depth(thinking_depth)
+        output = prepare_json_output(
+            self.llm, system_prompt, messages_api=self._operations.is_anthropic(),
+            enabled=json_mode, schema=json_schema, depth=depth,
+        )
+        if output is not None:
+            system_prompt = output.prompt
         event_context = enrich_event_context_with_turn_trace(self._request_context(
             event_context, system_prompt=system_prompt, messages=messages, depth=depth,
         ))
@@ -112,7 +121,7 @@ class LLMProviderBridge:
             messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
-            json_mode=json_mode,
+            output=output,
             timeout_seconds=timeout_seconds,
             event_context=event_context,
             thinking_depth=depth,
@@ -139,6 +148,7 @@ class LLMProviderBridge:
         temperature: float = 0.7,
         *,
         json_mode: bool = False,
+        json_schema: dict[str, Any] | JsonContract | None = None,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
@@ -155,6 +165,7 @@ class LLMProviderBridge:
             max_tokens=max_tokens,
             temperature=temperature,
             json_mode=json_mode,
+            json_schema=json_schema,
             timeout_seconds=timeout_seconds,
             event_context=event_context,
             thinking_depth=thinking_depth,
@@ -172,6 +183,7 @@ class LLMProviderBridge:
         temperature: float = 0.7,
         *,
         json_mode: bool = False,
+        json_schema: dict[str, Any] | JsonContract | None = None,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
@@ -188,6 +200,12 @@ class LLMProviderBridge:
         cache boundary.
         """
         depth = _requested_depth(thinking_depth)
+        output = prepare_json_output(
+            self.llm, system_prompt, messages_api=self._operations.is_anthropic(),
+            enabled=json_mode, schema=json_schema, depth=depth,
+        )
+        if output is not None:
+            system_prompt = output.prompt
         event_context = self._request_context(
             event_context, system_prompt=system_prompt, messages=messages, depth=depth, cache_system=cache_system,
         )
@@ -199,7 +217,7 @@ class LLMProviderBridge:
                 max_tokens=max_tokens,
                 temperature=temperature,
                 thinking_depth=depth,
-                json_mode=json_mode,
+                output=output,
                 timeout_seconds=timeout_seconds,
                 event_context=event_context,
                 cache_system=cache_system,
@@ -207,7 +225,7 @@ class LLMProviderBridge:
                 before_dispatch=before_dispatch,
             )
             await self._record_chat_success(
-                provider_response, started_at, event_context, messages, allow_calls=False
+                provider_response, started_at, event_context, messages, allow_calls=False, output=output
             )
             return provider_response
         except (Exception, asyncio.CancelledError) as exc:
@@ -298,7 +316,7 @@ class LLMProviderBridge:
         max_tokens: int | None,
         temperature: float,
         thinking_depth: ThinkingDepth,
-        json_mode: bool,
+        output: JsonOutput | None,
         timeout_seconds: Optional[float],
         event_context: Optional[Dict[str, Any]],
         cache_system: bool,
@@ -321,7 +339,7 @@ class LLMProviderBridge:
                 max_tokens=max_tokens,
                 temperature=temperature,
                 thinking_depth=thinking_depth,
-                json_mode=json_mode,
+                output=output,
                 timeout_seconds=timeout,
                 event_context=event_context,
                 cache_system=cache_system,
@@ -340,6 +358,7 @@ class LLMProviderBridge:
         messages: List[Dict[str, Any]],
         *,
         allow_calls: bool,
+        output: JsonOutput | None = None,
     ) -> None:
         metadata = provider_response.metadata or {}
         if metadata.get("finish_reason") in {"length", "max_tokens"}:
@@ -348,6 +367,8 @@ class LLMProviderBridge:
             metadata.get("finish_reason"), provider_response.usage,
             has_calls=bool(provider_response.tool_calls), allow_calls=allow_calls,
         )
+        if output is not None:
+            output.validate(provider_response.content, provider_response.usage)
         latency_ms = int((time.time() - started_at) * 1000)
         await self._operations._emit_usage_event(
             success=True,
@@ -377,7 +398,9 @@ class LLMProviderBridge:
             # A rejected payload must not enter provider diagnostics or usage previews.
             return
         latency_ms = int((time.time() - started_at) * 1000)
-        usage = exc.usage if isinstance(exc, UnexpectedToolCallError) else None
+        usage = exc.usage if isinstance(exc, (UnexpectedToolCallError, InvalidStructuredOutput)) else None
+        if streaming and isinstance(exc, InvalidStructuredOutput):
+            await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="invalid_structured_output"))
         if isinstance(exc, OutputLimitReached):
             if exc.usage_format == "openai":
                 exc.usage = self._operations._extract_openai_stream_usage(exc.usage)

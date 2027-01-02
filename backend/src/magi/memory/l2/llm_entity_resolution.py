@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...llm.structured_output import object_schema
 from .llm_json_client import L2LLMJsonClientMixin
 from .model_egress import bind_recipient
 from .models import (
@@ -17,6 +18,21 @@ from .pipeline.prompts import (
     render_batch_entity_resolution_prompt,
     render_entity_resolution_prompt,
 )
+
+
+_RESOLUTION_FIELDS: dict[str, dict[str, Any]] = {
+    "decision": {"type": "string", "enum": ["match", "unresolved", "create_new_candidate"]},
+    "matched_entity_id": {"type": ["string", "null"]},
+    "matched_entity_name": {"type": ["string", "null"]},
+    "confidence": {"type": "number"},
+    "reason_tags": {"type": "array", "items": {"type": "string"}},
+    "should_merge": {"type": "boolean"},
+    "canonical_name_suggestion": {"type": ["string", "null"]},
+}
+_SINGLE_RESOLUTION_SCHEMA = object_schema(resolution=object_schema(**_RESOLUTION_FIELDS))
+_BATCH_RESOLUTION_SCHEMA = object_schema(resolutions={
+    "type": "array", "items": object_schema(mention_key={"type": "string"}, **_RESOLUTION_FIELDS),
+})
 
 
 def _decision(
@@ -79,6 +95,7 @@ class L2LLMEntityResolutionMixin(L2LLMJsonClientMixin):
                 request_kind="memory:l2_entity_resolution",
                 priority=l2_llm_priority_for_source(source),
                 required_fields={"resolution": dict},
+                json_schema=_SINGLE_RESOLUTION_SCHEMA,
             )
             return {item.mention_key: payload["resolution"]}
 
@@ -88,6 +105,7 @@ class L2LLMEntityResolutionMixin(L2LLMJsonClientMixin):
             request_kind="memory:l2_entity_resolution",
             priority=l2_llm_priority_for_source(source),
             required_fields={"resolutions": list},
+            json_schema=_BATCH_RESOLUTION_SCHEMA,
         )
         return {
             str(row["mention_key"]): row for row in payload["resolutions"]

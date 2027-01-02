@@ -140,10 +140,13 @@ async def test_reasoning_chat_parameters_on_the_wire(model, effort, cap, tempera
 @pytest.mark.asyncio
 async def test_plain_stream_and_direct_adapter_share_responses_transport():
     requests = []
-    async with client_for([list(events()), response()], requests) as client:
+    chunks = list(events())
+    chunks[0]["delta"] = '{"result": "hello"}'
+    chunks[-1]["response"]["output"][-1]["content"][0]["text"] = chunks[0]["delta"]
+    async with client_for([chunks, response()], requests) as client:
         bridge = bridge_for(client)
         output = [event async for event in bridge.chat_response_stream("sys", [{"role": "user", "content": "hello"}], json_mode=True)]
-        assert "".join(event.text or "" for event in output if event.kind == "text_delta") == "hello"
+        assert "".join(event.text or "" for event in output if event.kind == "text_delta") == '{"result": "hello"}'
         assert requests[0][1]["text"]["format"] == {"type": "json_object"}
         assert await bridge.llm.generate("hello") == "hello"
         assert all(path.endswith("/responses") for path, _ in requests)
@@ -423,3 +426,26 @@ async def test_responses_distinguishes_absent_cache_details_from_an_explicit_zer
     async with client_for([payload], []) as client:
         result = await bridge_for(client).chat_response("test", [{"role": "user", "content": "hi"}])
     assert result.usage.cache_fields_seen is seen
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_native_schema_uses_responses_format(stream):
+    schema = {"type": "object", "properties": {"score": {"type": "integer"}},
+              "required": ["score"], "additionalProperties": False}
+    chunks = list(events())
+    chunks[0]["delta"] = '{"score":42}'
+    terminal = chunks[-1]["response"]
+    terminal["output"][-1]["content"][0]["text"] = chunks[0]["delta"]
+    sent = []
+    async with client_for([chunks if stream else terminal], sent) as client:
+        bridge = bridge_for(client, "gpt-6.3-astra")
+        args = dict(system_prompt="eval", messages=[{"role": "user", "content": "go"}], json_schema=schema)
+        if stream:
+            output = [event async for event in bridge.chat_response_stream(**args)]
+            assert output[-1].kind == "done"
+        else:
+            assert (await bridge.chat_response(**args)).content == chunks[0]["delta"]
+    (path, body), = sent
+    assert path.endswith("/responses")
+    assert body["text"]["format"] == {"type": "json_schema", "schema": schema, "name": "result", "strict": True}
+    assert "response_format" not in body

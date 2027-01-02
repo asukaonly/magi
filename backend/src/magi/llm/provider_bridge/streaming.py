@@ -6,6 +6,7 @@ import time
 from contextlib import aclosing
 
 from ..openai_transport import create_completion
+from ..structured_output import JsonOutput
 from ..anthropic import refusal_notice
 from ..output_limit import OutputLimitReached
 from ..stream_errors import IncompleteStreamError
@@ -48,7 +49,7 @@ class ProviderBridgeChatStreamingMixin:
         thinking_depth: ThinkingDepth,
         max_tokens: int | None = None,
         temperature: float = 0.7,
-        json_mode: bool = False,
+        output: JsonOutput | None = None,
         timeout_seconds: Optional[float] = None,
         event_context: Optional[Dict[str, Any]] = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
@@ -73,7 +74,7 @@ class ProviderBridgeChatStreamingMixin:
                     temperature=temperature,
                     timeout_seconds=timeout_seconds,
                     event_context=event_context,
-                    options={"json_mode": json_mode, "thinking_depth": thinking_depth.value},
+                    options={"json_mode": output is not None, "thinking_depth": thinking_depth.value},
                 )
             elif host.is_anthropic():
                 source = self._stream_anthropic_chat_response(
@@ -84,6 +85,7 @@ class ProviderBridgeChatStreamingMixin:
                     temperature=temperature,
                     timeout_seconds=timeout_seconds,
                     thinking_depth=thinking_depth,
+                    output=output,
                     state=state,
                     event_context=event_context,
                 )
@@ -94,12 +96,13 @@ class ProviderBridgeChatStreamingMixin:
                     messages=messages,
                     max_tokens=max_tokens,
                     temperature=temperature,
-                    json_mode=json_mode,
+                    output=output,
                     timeout_seconds=timeout_seconds,
                     thinking_depth=thinking_depth,
                     event_context=event_context,
                     state=state,
                 )
+            json_parts: list[str] = []
             async with aclosing(source):
                 async for event_payload in source:
                     if plugin:
@@ -114,10 +117,17 @@ class ProviderBridgeChatStreamingMixin:
                         if event_payload.kind == "text_delta":
                             state.preview.append(event_payload.text or "")
                         await emit_stream_event(event_payload)
+                    if output is not None:
+                        if event_payload.kind == "text_reset":
+                            json_parts.clear()
+                        elif event_payload.kind == "text_delta":
+                            json_parts.append(event_payload.text or "")
                     yield event_payload
 
             if state.unexpected_tool_call or state.stop_reason == "tool_use":
                 raise UnexpectedToolCallError(state.usage)
+            if output is not None:
+                output.validate("".join(json_parts), state.usage)
             await self._finish_chat_response_stream(
                 host,
                 messages=messages,
@@ -138,6 +148,7 @@ class ProviderBridgeChatStreamingMixin:
         temperature: float,
         timeout_seconds: Optional[float],
         thinking_depth: ThinkingDepth,
+        output: JsonOutput | None,
         state: _ChatStreamState,
         event_context: Optional[Dict[str, Any]] = None,
     ) -> AsyncGenerator[LLMStreamEvent, None]:
@@ -150,6 +161,10 @@ class ProviderBridgeChatStreamingMixin:
             timeout_seconds=timeout_seconds,
             thinking_depth=thinking_depth,
         )
+        if output is not None and "output_config" in output.options:
+            anthropic_kwargs["output_config"] = {
+                **anthropic_kwargs.get("output_config", {}), **output.options.get("output_config", {}),
+            }
         begin_dispatch(event_context, anthropic_kwargs)
         stream = await host.llm._client.messages.create(**anthropic_kwargs)
         in_thinking = False
@@ -258,7 +273,7 @@ class ProviderBridgeChatStreamingMixin:
         messages: List[Dict[str, Any]],
         max_tokens: int | None,
         temperature: float,
-        json_mode: bool,
+        output: JsonOutput | None,
         timeout_seconds: Optional[float],
         thinking_depth: ThinkingDepth,
         event_context: Optional[Dict[str, Any]],
@@ -270,7 +285,7 @@ class ProviderBridgeChatStreamingMixin:
             messages=messages,
             max_tokens=max_tokens,
             temperature=temperature,
-            json_mode=json_mode,
+            output=output,
             timeout_seconds=timeout_seconds,
             thinking_depth=thinking_depth,
             event_context=event_context,
@@ -293,7 +308,7 @@ class ProviderBridgeChatStreamingMixin:
         messages: List[Dict[str, Any]],
         max_tokens: int | None,
         temperature: float,
-        json_mode: bool,
+        output: JsonOutput | None,
         timeout_seconds: Optional[float],
         thinking_depth: ThinkingDepth,
         event_context: Optional[Dict[str, Any]],
@@ -310,8 +325,8 @@ class ProviderBridgeChatStreamingMixin:
             "temperature": temperature,
             "stream": True,
         }
-        if json_mode:
-            chat_kwargs["response_format"] = {"type": "json_object"}
+        if output is not None:
+            chat_kwargs.update(output.options)
         if timeout_seconds is not None:
             chat_kwargs["timeout"] = timeout_seconds
         chat_kwargs = host._apply_provider_options(chat_kwargs, thinking_depth)

@@ -55,7 +55,6 @@ async def test_generation_availability_preserves_evidence_and_controls_model_cal
                     {
                         "label": "Generated label",
                         "content": "Generated prose",
-                        "narrative": "Generated prose",
                         "key_topics": [],
                         "key_entities": [],
                     }
@@ -93,6 +92,9 @@ async def test_generation_availability_preserves_evidence_and_controls_model_cal
         assert result.candidate.insight_metadata["label"] == "Generated label"
         assert result.candidate.insight_metadata.get("fallback") is not True
         assert bridge.await_count == 1
+        assert bridge.await_args.kwargs["json_schema"].requested["required"] == [
+            "label", "content", "key_topics", "key_entities",
+        ]
 
 
 @pytest.mark.asyncio
@@ -462,3 +464,23 @@ async def test_plan_only_core_cannot_receive_episodic_evidence():
     assert result.used_fallback
     assert result.candidate.content == "Local prose"
     factory.assert_not_called()
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ('{"content":"A public reading group met.","key_topics":42}', "A public reading group met."),
+    ('{"label":"No body"}', "Fallback prose"),
+    ('{"content":["private"]}', "Fallback prose"),
+    ("not-json", "Fallback prose"),
+])
+async def test_episodic_contract_accepts_only_repairable_replies_over_http(answer, expected):
+    from _shared.memory_model_transport import summary_transport
+
+    async with summary_transport(replies=[answer]) as (pool, bodies):
+        service = EpisodicSummaryLLMService(enabled=True, scenario_llm_pool=pool)
+        result = await service.generate_episodic_candidate(
+            _pack(), fallback_label="Fallback label", fallback_content="Fallback prose",
+        )
+    assert len(bodies) == 1 and "json_object" in bodies[0]
+    assert result.used_fallback is (expected == "Fallback prose")
+    assert result.candidate.content == expected
+    assert result.candidate.insight_metadata["label"] == "Fallback label"

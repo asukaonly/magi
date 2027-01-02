@@ -454,8 +454,11 @@ async def test_public_entries_forward_request_options_through_shared_limiter(ent
     assert effective_model_priority() is LLMRequestPriority.HIGH
     assert result.content == '{"summary":"ok"}'
     assert client.kwargs["timeout"] == 180.0
+    expected_prompt = "sys"
+    if entry == "chat_response":
+        expected_prompt += "\n\nReturn exactly one JSON object with no Markdown or surrounding text."
     assert client.kwargs["messages"] == [
-        {"role": "system", "content": "sys"},
+        {"role": "system", "content": expected_prompt},
         {"role": "user", "content": "hi"},
     ]
     if entry == "chat_response":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..openai_transport import create_completion
+from ..structured_output import JsonOutput
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -76,7 +77,7 @@ class _ChatResponseRequest:
     max_tokens: int | None
     temperature: float
     thinking_depth: ThinkingDepth
-    json_mode: bool
+    output: JsonOutput | None
     timeout_seconds: Optional[float]
     event_context: Optional[Dict[str, Any]]
     cache_system: bool
@@ -174,7 +175,7 @@ class ProviderBridgeRequestMixin:
         max_tokens: int | None,
         temperature: float,
         thinking_depth: ThinkingDepth,
-        json_mode: bool,
+        output: JsonOutput | None,
         timeout_seconds: Optional[float],
         event_context: Optional[Dict[str, Any]],
         cache_system: bool = False,
@@ -195,7 +196,7 @@ class ProviderBridgeRequestMixin:
                 timeout_seconds=timeout_seconds,
                 event_context=event_context,
                 options={
-                    "json_mode": json_mode,
+                    "json_mode": output is not None,
                     "thinking_depth": thinking_depth.value,
                 },
             )
@@ -205,7 +206,7 @@ class ProviderBridgeRequestMixin:
             max_tokens=max_tokens,
             temperature=temperature,
             thinking_depth=thinking_depth,
-            json_mode=json_mode,
+            output=output,
             timeout_seconds=timeout_seconds,
             event_context=event_context,
             cache_system=cache_system,
@@ -319,6 +320,8 @@ class ProviderBridgeRequestMixin:
             ),
             "messages": api_messages,
         }
+        if request.output is not None:
+            anthropic_kwargs.update(request.output.options)
         if request.timeout_seconds is not None:
             anthropic_kwargs["timeout"] = request.timeout_seconds
         return host._apply_provider_options(anthropic_kwargs, request.thinking_depth)
@@ -345,8 +348,8 @@ class ProviderBridgeRequestMixin:
             "max_tokens": request.max_tokens,
             "temperature": request.temperature,
         }
-        if request.json_mode:
-            chat_kwargs["response_format"] = {"type": "json_object"}
+        if request.output is not None:
+            chat_kwargs.update(request.output.options)
         if request.timeout_seconds is not None:
             chat_kwargs["timeout"] = request.timeout_seconds
         chat_kwargs = host._apply_provider_options(chat_kwargs, request.thinking_depth)

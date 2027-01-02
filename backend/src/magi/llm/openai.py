@@ -7,6 +7,8 @@ from contextlib import aclosing
 import math
 
 from .openai_transport import create_completion
+from .structured_output import prepare_json_output
+from ..config.models import ThinkingDepth
 
 import httpx
 from openai import AsyncOpenAI
@@ -106,14 +108,17 @@ class OpenAIAdapter(LLMAdapter):
         Returns:
             Generated text
         """
+        output = prepare_json_output(
+            self, system_prompt or "", messages_api=False, enabled=json_mode,
+            schema=None, depth=ThinkingDepth.MEDIUM,
+        )
+        if output is not None:
+            system_prompt = output.prompt
+            kwargs.update(output.options)
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
-
-        # JSON mode: Force valid JSON response
-        if json_mode:
-            kwargs["response_format"] = {"type": "json_object"}
 
         response = await create_completion(
             self._client, provider=self.provider_name,
@@ -124,9 +129,10 @@ class OpenAIAdapter(LLMAdapter):
             **kwargs,
         )
 
-        if not response.choices:
-            return ""
-        return response.choices[0].message.content or ""
+        content = (response.choices[0].message.content or "") if response.choices else ""
+        if output is not None:
+            output.validate(content, None)
+        return content
 
     async def generate_stream(
         self, prompt: str, max_tokens: Optional[int] = None, temperature: float = 0.7, **kwargs

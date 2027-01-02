@@ -512,7 +512,11 @@ def test_provider_failure_raises_instead_of_becoming_empty_result(monkeypatch):
 def test_invalid_resolution_response_is_retried_once_with_original_context(invalid):
     from magi.memory.l2.llm_service import L2LLMService
 
-    adapter = _FakeAdapter([invalid, '{"resolution": {"decision": "unresolved"}}'])
+    corrected = {"resolution": {
+        "decision": "unresolved", "matched_entity_id": None, "matched_entity_name": None,
+        "confidence": 0.0, "reason_tags": [], "should_merge": False, "canonical_name_suggestion": None,
+    }}
+    adapter = _FakeAdapter([invalid, json.dumps(corrected)])
     service = L2LLMService(_FakeScenarioPool(adapter))
 
     resolution = asyncio.run(service.resolve_entities_batch(items=[_cafe()]))["cafe"]
@@ -836,3 +840,31 @@ def test_preferred_address_preserves_typed_time_cue_without_retry(text, cue):
 
     assert result.fact_claims[0].evidence_text == text
     assert result.fact_claims[0].supporting_event_ids == ["evt-address"]
+
+
+@pytest.mark.parametrize("batch", [False, True])
+async def test_entity_resolution_schema_keeps_candidate_check_and_batch_keys(batch):
+    from magi.memory.l2.llm_service import L2LLMService
+
+    row = {
+        "decision": "match", "matched_entity_id": "not-disclosed", "matched_entity_name": "Cafe",
+        "confidence": 0.99, "reason_tags": [], "should_merge": True, "canonical_name_suggestion": None,
+    }
+    items = [_cafe()]
+    reply = {"resolution": row}
+    if batch:
+        items.append(L2BatchEntityResolutionItem(
+            mention_key="coffee", mention=L2EntityResolutionMention(mention_text="Coffee", entity_type="place"),
+            candidate_entities=[],
+        ))
+        reply = {"resolutions": [dict(row, mention_key=item.mention_key) for item in items]}
+    adapter = _FakeAdapter(json.dumps(reply), model_name="gpt-4.1")
+    decisions = await L2LLMService(_FakeScenarioPool(adapter)).resolve_entities_batch(items=items)
+    assert all(result.decision == "unresolved" for result in decisions.values())
+    request, = adapter.calls
+    contract = request["response_format"]["json_schema"]
+    assert contract["strict"] is True
+    schema = contract["schema"]["properties"]
+    record = schema["resolutions"]["items"] if batch else schema["resolution"]
+    assert set(record["required"]) == (set(row) | ({"mention_key"} if batch else set()))
+    assert record["additionalProperties"] is False
