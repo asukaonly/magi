@@ -193,13 +193,20 @@ class TestConfigPrivacyRoutes:
         assert data["was_redacted"] is False
         assert data["redacted_text"] == ""
 
-    @pytest.mark.parametrize(("provider_type", "default_url", "chat_url", "expected"), [
-        ("openai", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
-        ("local", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "sent_unchanged"),
-        ("local", "", "", "sent_unchanged"),
-        ("openai", "https://cloud.example/v1", "http://127.0.0.1:11434/v1", "local_chat_model"),
+    @pytest.mark.parametrize(("provider_type", "default_url", "chat_url", "endpoint", "expected"), [
+        ("openai", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "https://cloud.example/v1", "sent_unchanged"),
+        ("local", "http://127.0.0.1:11434/v1", "https://cloud.example/v1", "https://cloud.example/v1", "sent_unchanged"),
+        ("local", "", "", None, "sent_unchanged"),
+        ("custom", " ", " ", None, "sent_unchanged"),
+        ("openai", "", " ", "https://api.openai.com/v1", "sent_unchanged"),
+        ("openai", "http://localhost:4111/v1", " ", "http://localhost:4111/v1", "local_chat_model"),
+        ("openai", "https://cloud.example/v1", "http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1", "local_chat_model"),
     ])
-    def test_dry_run_uses_the_actual_chat_endpoint(self, monkeypatch, provider_type, default_url, chat_url, expected):
+    def test_dry_run_uses_the_actual_chat_endpoint(
+        self, monkeypatch, provider_type, default_url, chat_url, endpoint, expected
+    ):
+        from unittest.mock import Mock
+
         from magi.config.models import AppConfig, LLMScenario
         from magi.llm.scenario_pool import ScenarioLLMPool
 
@@ -209,13 +216,21 @@ class TestConfigPrivacyRoutes:
                                    "base_url": default_url, "services": {"chat": {"base_url": chat_url}}}},
         }})
         monkeypatch.setattr("magi.memory.privacy_filter.get_config", lambda: cfg)
-        adapter = ScenarioLLMPool(config=cfg, adapter_factory=lambda **kw: SimpleNamespace(**kw)).get(LLMScenario.CORE)
-        assert adapter.base_url == chat_url
+        factory = Mock(side_effect=lambda **kwargs: SimpleNamespace(**kwargs))
+        pool = ScenarioLLMPool(config=cfg, adapter_factory=factory)
+        if endpoint is None:
+            # Unknown destinations use cloud policy in preview and cannot reach an SDK.
+            with pytest.raises(ValueError, match="missing a base URL"):
+                pool.get(LLMScenario.CORE)
+            factory.assert_not_called()
+        else:
+            assert pool.get(LLMScenario.CORE).base_url == endpoint
         response = _public_config_client().post("/api/config/privacy-filter/test", json={
             "sample_text": "ordinary text", "privacy_filter": {"enabled": True},
         })
         assert response.status_code == 200
         assert response.json()["data"]["cloud_egress_outcome"] == expected
+        assert response.json()["data"]["chat_llm_is_local"] is (expected == "local_chat_model")
 
     def test_dry_run_lists_recipient_boundaries_without_provider_details(self, monkeypatch) -> None:
         from magi.config.models import AppConfig
