@@ -79,7 +79,7 @@ async def harness(tmp_path, ensure_db_schema, monkeypatch):
         else:
             assert system["content"] in {
                 reflection_inference.REVIEW_PROMPT, reflection_inference.CONTEXT_REVIEW_PROMPT,
-                reflection_inference.DIALOGUE_REVIEW_PROMPT,
+                reflection_inference.DIALOGUE_REVIEW_PROMPT, reflection_inference.QUOTED_DIALOGUE_PROMPT,
             }
             assert body["reasoning"]["effort"] == "low" and body["max_output_tokens"] == 1024
             review_prompts.append(system["content"])
@@ -578,7 +578,7 @@ async def test_short_quotes_can_keep_a_whole_correction_through_publication_and_
     h.generate.return_value = json.dumps({"thoughts": [draft]})
     assert await h.service.reflect("u1", "p1") == "completed"
     record, = json.loads(h.verify.await_args.args[0])["thoughts"]
-    assert h.review_prompts == [reflection_inference.REVIEW_PROMPT]
+    assert h.review_prompts == [reflection_inference.QUOTED_DIALOGUE_PROMPT]
     assert [ref["quote"] for ref in record["citations"]] == lines
     assert "attribution_context" not in record
     item, = (await h.service.page("u1", "p1")).items
@@ -905,6 +905,47 @@ async def test_quiet_journal_requires_user_material_and_never_splits_a_late_corr
     h.events[2]["author_type"] = "user"
     assert await h.service.reflect("u1", "p1") == "completed"
     assert {e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]} == {"u1", "a2"}
+
+
+@pytest.mark.parametrize("same_session", [False, True])
+async def test_unrelated_or_later_reply_is_not_a_prompt_for_a_user_quote(harness, same_session):
+    h = harness
+    if not same_session:
+        h.events.append(dict(h.events[0], event_id="e3", timestamp=h.events[1]["timestamp"] + 1,
+                             session_id="other", turn_id="later", content="I collect books."))
+    sources = [{"event_id": "a2"}, {"event_id": "u1" if same_session else "u3"}]
+    h.generate.return_value = json.dumps({"thoughts": [dict(h.draft, sources=sources)]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert h.review_prompts == [reflection_inference.REVIEW_PROMPT]
+    item, = json.loads(h.verify.await_args.args[0])["thoughts"]
+    assert [c["event_id"] for c in item["citations"]] == [s["event_id"] for s in sources]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_cited_question_frames_its_answer_without_borrowing_other_entries(harness, reverse):
+    h = harness
+    lines = ["This is for my uncle.", "What should I edit?", "I work in a hospital.", "Noted.", "I play piano."]
+    h.events[:] = [
+        dict(h.events[i % 2], event_id=f"e{i}", turn_id=f"t{i // 2}", timestamp=100 + i, content=line,
+             session_id="other" if i == 4 else "editing")
+        for i, line in enumerate(lines)
+    ]
+    supplied = dict(h.draft, kind="perspective", topic="Work", content="The user works in a hospital.",
+                    sources=[{"event_id": key} for key in ("u1", "a2", "u3", "a4")])
+    own = dict(h.draft, kind="perspective", topic="Music", content="The user plays piano.", sources=[{"event_id": "u5"}])
+    drafts = [own, supplied] if reverse else [supplied, own]
+    h.generate.return_value = json.dumps({"thoughts": drafts})
+    rejected = dict(covered=True, attributed=False)
+    h.verify.return_value = _verdicts(APPROVE, rejected) if reverse else _verdicts(rejected, APPROVE)
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert h.review_prompts == [reflection_inference.QUOTED_DIALOGUE_PROMPT]
+    entries = json.loads(h.verify.await_args.args[0])["thoughts"]
+    work, music = sorted(entries, key=lambda item: len(item["citations"]), reverse=True)
+    assert [c["quote"] for c in work["citations"]] == lines[:4]
+    assert [c["quote"] for c in music["citations"]] == lines[4:]
+    assert all("attribution_context" not in item for item in entries)
+    approved, = (await h.service.page("u1", "p1")).items
+    assert approved.topic == "Music"
 
 
 @pytest.mark.parametrize("review_question", [False, True])

@@ -918,7 +918,12 @@ This context can disqualify an interpretation. It cannot supply missing facts
 or become a citation. The generation's withdrawal dependencies already cover it.
 
 Each candidate is reviewed once. Complete quotations are reviewed together
-for speaker authority. Candidates needing uncited text are reviewed together
+for speaker authority. If an entry quotes an assistant reply followed by
+a user message in the same session, the group also checks whether that
+reply asked for wording to process. This check relies on message order
+within one entry, never on combining quotations across entries or sessions.
+It adds no text to the evidence and does not imply that the messages are
+causally connected. Candidates needing uncited text are reviewed together
 with explicit instructions to separate what the quotes establish from how to
 interpret them in context. When the preceding assistant replies are all
 outside this group's citations, the reviewer sees them as `context` in a
