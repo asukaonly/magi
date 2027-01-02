@@ -878,6 +878,10 @@ async def test_dashscope_chat_with_tools_disables_thinking_for_openai_compatible
 @pytest.mark.parametrize("depth", list(ThinkingDepth))
 def test_current_mandatory_thinking_models_preserve_effort(model, depth):
     host = TestAnthropicThinkingOptions._anthropic_host(model)
+    if depth is ThinkingDepth.MINIMAL:
+        with pytest.raises(ValueError, match="Unsupported exact reasoning depth"):
+            host._apply_provider_options({"max_tokens": 4096}, depth)
+        return
     result = host._apply_provider_options(
         {"max_tokens": 4096, "temperature": 0.7, "top_p": 0.99, "top_k": 5}, depth
     )

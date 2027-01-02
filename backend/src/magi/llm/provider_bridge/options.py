@@ -9,7 +9,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Dict, TypedDict, Typ
 from urllib.parse import urlsplit
 
 from ..anthropic import AnthropicAdapter
-from ..openai_transport import openai_reasoning_effort
+from ...core.reasoning import ReasoningOptions
+from ..reasoning_choices import model_vendor, reasoning_options, supported_efforts, transport_dialect, wire_effort
 from ..base import LLMAdapter
 from ..model_context import automatic_output_reserve, unknown_model_context
 from ..cache_observability import build_cache_observation
@@ -35,8 +36,6 @@ from ..reasoning_dialect import (
     anthropic_thinking_is_required,
     build_reasoning_payload,
     merge_payload,
-    model_reasoning_effort,
-    resolve_dialect,
 )
 from ...config import get_config
 from ...config.loader import get_llm_provider_registry_file
@@ -45,9 +44,7 @@ from ...config.llm_registry import (
     find_chat_model_meta,
     load_llm_provider_registry,
 )
-from ...config.llm_registry_model_resolution import _BUILTIN_PROVIDER_VENDOR
 from ...config.models import ModelVendor, ThinkingDepth
-from ...config.vendor_detection import detect_vendor_from_hints
 
 DEFAULT_CHAT_CONCURRENCY_FALLBACK = 4
 _THINKING_ANSWER_RESERVE = 4096
@@ -128,52 +125,41 @@ class ProviderBridgeOptionsMixin:
         provider_name = self._provider_name()
         model_name = str(getattr(self.llm, "model_name", "unknown"))
 
-        if hasattr(self.llm, "_model_vendor_override"):
-            vendor = self.llm._model_vendor_override
-            if isinstance(vendor, ModelVendor):
-                return vendor
-        else:
+        override = getattr(self.llm, "_model_vendor_override", None)
+        if not hasattr(self.llm, "_model_vendor_override"):
             instance_id = getattr(self.llm, "provider_instance_id", None) or provider_name
             settings = getattr(getattr(get_config(), "llm", None), "providers", {}).get(instance_id)
             if settings is not None:
-                override = settings.model_metadata_overrides.get(model_name)
-                if override is not None and isinstance(override.vendor, ModelVendor):
-                    return override.vendor
-
-        # 2: packaged registry
-        model_meta = find_chat_model_meta(
-            _load_provider_registry(), provider_name, model_name, self._provider_plan()
-        )
-        if model_meta is not None and model_meta.vendor is not None:
-            return model_meta.vendor
-        builtin_default = _BUILTIN_PROVIDER_VENDOR.get(provider_name)
-        if builtin_default is not None:
-            return builtin_default
-
-        # 3: detect from model id / base url for custom-gateway models
-        return detect_vendor_from_hints(
-            model_id=model_name,
-            base_url=getattr(self.llm, "base_url", None),
+                metadata = settings.model_metadata_overrides.get(model_name)
+                override = metadata.vendor if metadata else None
+        return model_vendor(
+            _load_provider_registry(), provider_name, self._provider_plan(), model_name,
+            getattr(self.llm, "base_url", None), override if isinstance(override, ModelVendor) else None,
         )
 
     def _resolve_reasoning_dialect(self) -> ReasoningDialect:
         """Only the Messages transport can accept native thinking parameters."""
         if self.is_anthropic():
             return ReasoningDialect.ANTHROPIC_BUDGET
-        vendor = self._resolve_model_vendor()
-        if vendor == ModelVendor.ANTHROPIC:
-            return ReasoningDialect.NONE
-        return resolve_dialect(vendor)
+        return transport_dialect(self._resolve_model_vendor(), messages=False)
+
+    def reasoning_options(self) -> ReasoningOptions | None:
+        return reasoning_options(
+            account=self.llm.provider_instance_id or self._provider_name(),
+            provider=self._provider_name(), plan=self._provider_plan(), model=self.llm.model_name,
+            base_url=self.llm.base_url or "", dialect=self._resolve_reasoning_dialect(),
+        )
 
     def _model_effort(self, dialect: ReasoningDialect, requested: ThinkingDepth) -> str | None:
-        effort: str | None = model_reasoning_effort(dialect, self.llm.model_name, self._provider_name(), requested)
-        if effort is None and dialect is ReasoningDialect.OPENAI_EFFORT:
-            effort = openai_reasoning_effort(self.llm.model_name, requested.value)
-        return effort
+        return wire_effort(dialect, self.llm.model_name, self._provider_name(), requested)
 
     def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
-        """Project the wire effort onto the host's five reasoning levels."""
+        """Keep exact choices distinct and project automatic targets onto the host ladder."""
         dialect = self._resolve_reasoning_dialect()
+        if requested in {ThinkingDepth.MINIMAL, ThinkingDepth.XHIGH}:
+            if requested.value not in supported_efforts(dialect, self.llm.model_name, self._provider_name()):
+                raise ValueError("Unsupported exact reasoning depth")
+            return requested
         effort = self._model_effort(dialect, requested)
         if effort is not None:
             if effort == "minimal":
@@ -255,6 +241,8 @@ class ProviderBridgeOptionsMixin:
     ) -> Dict[str, Any]:
         """Inject vendor-specific reasoning parameters into LLM request kwargs."""
         profile = getattr(self.llm, "model_context", None) or unknown_model_context(self.llm)
+        if thinking_depth in {ThinkingDepth.MINIMAL, ThinkingDepth.XHIGH}:
+            self.resolve_effective_reasoning_depth(thinking_depth)
         tokens = kwargs.get("max_tokens")
         if (tokens is not None and thinking_depth is ThinkingDepth.NONE
                 and self.resolve_effective_reasoning_depth(thinking_depth) is not ThinkingDepth.NONE):

@@ -64,13 +64,7 @@ _POLICIES = {
     ),
 }
 
-_DEPTH_RANK = {
-    ThinkingDepth.NONE: 0,
-    ThinkingDepth.LOW: 1,
-    ThinkingDepth.MEDIUM: 2,
-    ThinkingDepth.HIGH: 3,
-    ThinkingDepth.MAX: 4,
-}
+_DEPTH_RANK = {depth: rank for rank, depth in enumerate(ThinkingDepth)}
 
 
 def parse_child_preset(value: Any) -> ChildRunPreset | None:

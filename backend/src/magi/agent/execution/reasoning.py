@@ -106,8 +106,11 @@ class ReasoningState:
         for _ in range(self.escalation_count, policy.max_escalations):
             if _rank(candidate) >= _rank(policy.maximum_depth):
                 break
-            index = min(_rank(candidate) + policy.escalation_step, _rank(policy.maximum_depth))
-            candidate = _DEPTHS[index]
+            # Exact-only levels never add steps to the three automatic strategies.
+            choices = [d for d in _DEPTHS if _rank(candidate) < _rank(d) <= _rank(policy.maximum_depth)]
+            if not choices:
+                break
+            candidate = choices[min(policy.escalation_step, len(choices)) - 1]
             first = first or candidate
             effective = resolve(candidate)
             if effective != current:
@@ -154,8 +157,11 @@ _DEPTHS = (
 )
 
 
+_DEPTH_RANK = {depth: rank for rank, depth in enumerate(ThinkingDepth)}
+
+
 def _rank(depth: ThinkingDepth) -> int:
-    return _DEPTHS.index(depth)
+    return _DEPTH_RANK[depth]
 
 
 __all__ = ["ReasoningPolicy", "ReasoningPreference", "ReasoningState"]

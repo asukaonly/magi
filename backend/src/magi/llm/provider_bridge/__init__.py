@@ -14,6 +14,7 @@ from magi.runtime_trace import enrich_event_context_with_turn_trace
 from magi_plugin_sdk.deadline import current_deadline
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority
 from ..background_budget import attribute_model_work, is_background_request_kind
+from ...core.reasoning import ReasoningOptions
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
 from ..structured_output import InvalidStructuredOutput, JsonContract, JsonOutput, prepare_json_output
@@ -87,6 +88,10 @@ class LLMProviderBridge:
 
     def is_anthropic(self) -> bool:
         return self._operations.is_anthropic()
+
+    def reasoning_options(self) -> ReasoningOptions | None:
+        """Return the exact choices available on this bound client."""
+        return self._operations.reasoning_options()
 
     def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
         return self._operations.resolve_effective_reasoning_depth(requested)

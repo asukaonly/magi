@@ -121,6 +121,8 @@ TYPE_GATE_FILES=(
   magi/llm/streaming_events.py
   magi/llm/usage_store.py
   magi/llm/reasoning_dialect.py
+  magi/llm/reasoning_choices.py
+  magi/core/reasoning.py
   magi/runtime_trace/ids.py magi/runtime_trace/usage_tracing.py magi/runtime_trace/work_attribution.py
   magi/runtime_trace/writer.py magi/runtime_trace/trace_records.py
   magi/memory/l1/source_facets.py
