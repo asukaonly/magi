@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RealtimeProvider, useRealtime, type RealtimeMessage } from '@/realtime/provider';
 import { useChatTraceStore } from '@/stores';
 import { useConversationStore } from '@/stores/conversation-store';
+import { useNotificationStore } from '@/stores/notifications';
+import * as notificationsApi from '@/api/modules/notifications';
+import * as desktopNotifications from '@/runtime/desktop-notifications';
 import { APP_EVENTS } from '@/constants/events';
 import type { EventConnectionStatus } from '@/realtime/sse-client';
 import { requestRuntimeReconnect } from '@/runtime/config';
@@ -344,5 +347,68 @@ describe('RealtimeProvider', () => {
         && message.streaming === false
       ))).toBe(true);
     });
+  });
+
+  it('refreshes notifications and dispatches desktop alerts on user_notification_added', async () => {
+    const now = Date.now();
+    const listSpy = vi.spyOn(notificationsApi, 'listNotifications').mockResolvedValue({
+      items: [
+        {
+          id: 42,
+          kind: 'personal_task_reminder',
+          dedupe_key: 'personal-task:drink:1',
+          title: '喝水',
+          body: '喝水',
+          payload: { personal_item_id: 'drink', delivery: 'notify' },
+          status: 'unread',
+          created_at_ms: now - 1_000,
+          read_at_ms: null,
+        },
+        {
+          id: 41,
+          kind: 'personal_task_reminder',
+          dedupe_key: 'personal-task:old:1',
+          title: 'Old reminder',
+          body: 'Old reminder',
+          payload: { personal_item_id: 'old', delivery: 'notify' },
+          status: 'unread',
+          created_at_ms: now - 600_000,
+          read_at_ms: null,
+        },
+      ],
+      total: 2,
+      unread_count: 2,
+    });
+    const prefSpy = vi.spyOn(desktopNotifications, 'getDesktopNotificationPreferences').mockReturnValue({
+      desktopNotificationsEnabled: true,
+      desktopNotificationPreviewsEnabled: true,
+    });
+    const notifySpy = vi.spyOn(desktopNotifications, 'notifyForInboxNotification').mockResolvedValue(true);
+
+    try {
+      render(<RealtimeProvider><div /></RealtimeProvider>);
+      act(() => {
+        bridgeListener?.({ event: 'user_notification_added', data: { unread_count: 2 } });
+      });
+
+      await waitFor(() => {
+        expect(listSpy).toHaveBeenCalledTimes(1);
+        expect(useNotificationStore.getState().unreadCount).toBe(2);
+        expect(notifySpy).toHaveBeenCalledTimes(1);
+      });
+      expect(notifySpy).toHaveBeenCalledWith({
+        kind: 'personal_task_reminder',
+        title: '喝水',
+        body: '喝水',
+        dedupeId: 'personal-task:drink:1',
+        desktopNotificationsEnabled: true,
+        desktopNotificationPreviewsEnabled: true,
+      });
+    } finally {
+      listSpy.mockRestore();
+      prefSpy.mockRestore();
+      notifySpy.mockRestore();
+      useNotificationStore.getState().clearForMemoryClear();
+    }
   });
 });

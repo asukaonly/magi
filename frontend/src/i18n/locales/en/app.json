@@ -7185,6 +7185,9 @@
       "loadFailed": "Could not load alert settings.",
       "saveFailed": "Could not save alert settings. Please retry.",
       "newMessage": "Magi has a new message",
+      "newNotification": "Magi has a new notification",
+      "newReminder": "You have a due reminder",
+      "reminderTitle": "Magi · Reminder",
       "allHint": "Every online device with alerts enabled will show system alerts. Fully closed apps will not show alerts; messages remain in Magi.",
       "autoSaved": "Applies to every device connected to this Magi. Changes are saved immediately."
     },
@@ -7612,6 +7615,11 @@
     "defer": "Defer until",
     "due": "Due date",
     "reminder": "Reminder",
+    "reminderDelivery": "Reminder channel",
+    "reminderDeliveries": {
+      "notify": "Notify",
+      "chat": "Notify & chat"
+    },
     "timeHint": "Due dates and reminders are independent. Reminder times use your device timezone.",
     "save": "Save",
     "saving": "Saving…",
@@ -7687,6 +7695,7 @@
       "due": "Due date",
       "defer_until": "Deferred until",
       "remind_at": "Reminder",
+      "reminder_delivery": "Reminder channel",
       "title": "Title",
       "body_md": "Context",
       "kind": "Kind",

@@ -15,15 +15,18 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConversationStore } from '@/stores/conversation-store';
+import { useNotificationStore } from '@/stores/notifications';
 import {
+  buildInboxNotificationRequests,
   buildUnreadChatNotificationRequest,
   getDesktopNotificationPreferences,
+  notifyForInboxNotification,
   notifyForUnreadChatMessage,
   syncUnreadBadgeCount,
 } from '@/runtime/desktop-notifications';
 import { APP_EVENTS } from '@/constants/events';
 import { resetChatReadMemory } from '@/runtime/chat-read-cache';
-import { requestRuntimeReconnect } from '@/runtime/config';
+import { getRuntimeGeneration, requestRuntimeReconnect } from '@/runtime/config';
 import { isRealtimeChatContentEvent } from './chat-projection-retirement';
 import { applyRealtimeStoreProjection } from './store-projection';
 import { createDesktopEventClient } from './desktop-client';
@@ -95,6 +98,7 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
 
     // One center event connection serves all page subscribers.
     const bridge = createDesktopEventClient();
+    let cancelled = false;
     let lastRejectedProjectionSyncAt = 0;
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, retireMemoryCitations);
     const unsubscribeBridge = bridge.subscribe((message) => {
@@ -113,6 +117,22 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
         return;
       }
 
+      if (eventName === 'user_notification_added') {
+        const generation = getRuntimeGeneration();
+        void useNotificationStore.getState().refresh().then((items) => {
+          if (cancelled || generation !== getRuntimeGeneration() || !items) {
+            return;
+          }
+          const preferences = getDesktopNotificationPreferences();
+          for (const request of buildInboxNotificationRequests(items)) {
+            void notifyForInboxNotification({
+              ...request,
+              ...preferences,
+            });
+          }
+        });
+      }
+
       const conversationStore = useConversationStore.getState();
       const notificationRequest = buildUnreadChatNotificationRequest(
         message,
@@ -126,7 +146,6 @@ export const RealtimeProvider = ({ children }: PropsWithChildren) => {
       }
       dispatcher.dispatch(message);
     });
-    let cancelled = false;
     setAccessDenied(false);
     let wasConnected = false;
     const unsubscribeStatus = bridge.subscribeStatus((status) => {

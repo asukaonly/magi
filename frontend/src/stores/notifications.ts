@@ -13,7 +13,7 @@ interface NotificationState {
   unreadCount: number;
   loading: boolean;
   readError: boolean;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<NotificationItem[] | null>;
   markRead: (ids: number[]) => Promise<void>;
   markAllRead: () => Promise<void>;
   dismiss: (id: number) => Promise<void>;
@@ -37,13 +37,19 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const [{ items, unread_count }, pending] = await Promise.all([
         listNotifications(), readBackgroundDeliveryStatus().catch(() => null),
       ]);
-      if (requestId === refreshRequestId && generation === getRuntimeGeneration()) {
-        const ids = new Set(pending?.notification_read_ids ?? []);
-        const pendingUnread = items.filter((item) => item.status === 'unread' && ids.has(item.id)).length;
-        set({ items: items.map((item) => item.status === 'unread' && ids.has(item.id) ? { ...item, status: 'read' } : item), unreadCount: Math.max(0, unread_count - pendingUnread) });
+      if (generation !== getRuntimeGeneration()) {
+        return null;
       }
+      const ids = new Set(pending?.notification_read_ids ?? []);
+      const pendingUnread = items.filter((item) => item.status === 'unread' && ids.has(item.id)).length;
+      const resolvedItems = items.map((item) => item.status === 'unread' && ids.has(item.id) ? { ...item, status: 'read' as const } : item);
+      if (requestId === refreshRequestId) {
+        set({ items: resolvedItems, unreadCount: Math.max(0, unread_count - pendingUnread) });
+      }
+      return resolvedItems;
     } catch {
       // keep last-known on failure
+      return null;
     } finally {
       if (requestId === refreshRequestId && generation === getRuntimeGeneration()) {
         set({ loading: false });

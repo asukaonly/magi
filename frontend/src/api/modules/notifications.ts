@@ -31,6 +31,7 @@ export interface NotificationItem {
   payload: {
     watch_id?: string;
     personal_item_id?: string;
+    delivery?: 'notify' | 'chat';
     session_id?: string;
     schedule_id?: string;
     reason_code?: string;

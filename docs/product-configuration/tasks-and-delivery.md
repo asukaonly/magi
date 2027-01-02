@@ -78,6 +78,15 @@ became due during the interruption can be delivered once within five minutes
 of its deadline.
 The notification center links a delivered reminder back to the current item.
 
+Each personal task reminder declares its delivery mode via `reminder_delivery`:
+`notify` (default when created in Tasks) delivers through the notification
+center and system alerts; `chat` (default when a reminder is created or newly
+scheduled from conversation unless the user asks for a quiet reminder) also
+delivers a persona-voiced reminder message to the originating conversation via
+the outreach service. Desktop clients surface fresh due reminders and eligible
+inbox alerts as system notifications, sharing the reminder claim identity with
+the chat reminder message so one reminder does not trigger duplicate OS banners.
+
 The Agent captures explicit commitments from current user communication without
 requiring a special phrase. It does not turn every immediate chat request into
 a new to-do. Assistant suggestions, quotations, third-party plans and generic

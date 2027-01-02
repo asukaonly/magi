@@ -7184,6 +7184,9 @@
       "loadFailed": "无法加载提醒设置。",
       "saveFailed": "保存提醒设置失败，请重试。",
       "newMessage": "Magi 有一条新消息",
+      "newNotification": "Magi 有一条新通知",
+      "newReminder": "有一条到期提醒",
+      "reminderTitle": "Magi · 提醒",
       "allHint": "每台开启提醒的在线设备都会收到系统提醒。应用完全退出后不会提醒，消息仍保存在 Magi 中。",
       "autoSaved": "此设置对当前 Magi 的所有设备生效，更改后立即保存。"
     },
@@ -7611,6 +7614,11 @@
     "defer": "暂缓至",
     "due": "截止日期",
     "reminder": "提醒时间",
+    "reminderDelivery": "提醒方式",
+    "reminderDeliveries": {
+      "notify": "仅通知",
+      "chat": "通知并对话"
+    },
     "timeHint": "截止日期与提醒独立设置；提醒按当前设备时区显示。",
     "save": "保存",
     "saving": "正在保存…",
@@ -7686,6 +7694,7 @@
       "due": "截止日期",
       "defer_until": "暂缓至",
       "remind_at": "提醒时间",
+      "reminder_delivery": "提醒方式",
       "title": "标题",
       "body_md": "背景与约束",
       "kind": "类型",

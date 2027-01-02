@@ -1,4 +1,5 @@
 import { serverApi } from '@/api/modules/server';
+import type { NotificationItem } from '@/api/modules/notifications';
 import i18n from 'i18next';
 import { centerLocalStorage } from './center-storage';
 import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window';
@@ -17,12 +18,24 @@ type DesktopNotificationPreferences = {
   desktopNotificationPreviewsEnabled: boolean;
 };
 
+export type DesktopInboxNotificationKind =
+  | 'personal_task_reminder'
+  | 'background_task_finished'
+  | 'interaction_required';
+
 export type UnreadChatNotificationRequest = DesktopNotificationPreferences & {
   sessionId: string;
   currentSessionId: string | null;
   title: string;
   body: string;
   dedupeId?: string | null;
+};
+
+export type InboxDesktopNotificationRequest = DesktopNotificationPreferences & {
+  kind: DesktopInboxNotificationKind;
+  title: string;
+  body: string;
+  dedupeId: string;
 };
 
 type RealtimeLikeMessage = {
@@ -34,11 +47,21 @@ type RealtimeLikeMessage = {
 const PREFERENCES_STORAGE_KEY = 'magi.desktopNotifications.preferences.v1';
 const DEDUPE_STORAGE_KEY = 'magi.desktopNotifications.sent.v1';
 const MAX_DEDUPE_IDS = 80;
+const INBOX_DESKTOP_ALERT_FRESHNESS_MS = 300_000;
+const inFlightDedupeIds = new Set<string>();
 
 const DEFAULT_PREFERENCES: DesktopNotificationPreferences = {
   desktopNotificationsEnabled: false,
   desktopNotificationPreviewsEnabled: true,
 };
+
+const isDesktopInboxNotificationKind = (
+  kind: string,
+): kind is DesktopInboxNotificationKind => (
+  kind === 'personal_task_reminder'
+  || kind === 'background_task_finished'
+  || kind === 'interaction_required'
+);
 
 const canUseLocalStorage = (): boolean => (
   typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
@@ -128,6 +151,7 @@ const rememberNotificationSent = (dedupeId: string | null | undefined): void => 
 };
 
 export function clearDesktopNotificationContentState(): boolean {
+  inFlightDedupeIds.clear();
   if (!canUseLocalStorage()) {
     return typeof window === 'undefined';
   }
@@ -165,32 +189,36 @@ const notificationBody = (body: string, previewsEnabled: boolean): string => {
   return normalized.length > 160 ? `${normalized.slice(0, 157)}...` : normalized;
 };
 
-export async function notifyForUnreadChatMessage(request: UnreadChatNotificationRequest): Promise<boolean> {
-  const sessionId = normalizeString(request.sessionId);
+const deliverDesktopNotification = async (
+  dedupeId: string | null | undefined,
+  title: string,
+  body: string,
+): Promise<boolean> => {
+  const normalizedDedupeId = normalizeString(dedupeId);
   if (
-    !request.desktopNotificationsEnabled
-    || !sessionId
-    || sessionId === normalizeString(request.currentSessionId)
-    || hasNotificationBeenSent(request.dedupeId)
+    !normalizedDedupeId
+    || hasNotificationBeenSent(normalizedDedupeId)
+    || inFlightDedupeIds.has(normalizedDedupeId)
   ) {
     return false;
   }
   const contentGeneration = captureBrowserContentGeneration();
-  if (!await ensureNotificationPermission()) {
-    return false;
-  }
-  if (!isBrowserContentGenerationCurrent(contentGeneration)) {
-    return false;
-  }
-
+  inFlightDedupeIds.add(normalizedDedupeId);
   try {
-    if (!request.dedupeId || !await serverApi.claimNotification(request.dedupeId)) return false;
-    if (!isBrowserContentGenerationCurrent(contentGeneration)) return false;
-    sendNotification({
-      title: normalizeString(request.title) || 'Magi',
-      body: notificationBody(request.body, request.desktopNotificationPreviewsEnabled),
-    });
-    rememberNotificationSent(request.dedupeId);
+    if (!await ensureNotificationPermission()) {
+      return false;
+    }
+    if (!isBrowserContentGenerationCurrent(contentGeneration)) {
+      return false;
+    }
+    if (!await serverApi.claimNotification(normalizedDedupeId)) {
+      return false;
+    }
+    if (!isBrowserContentGenerationCurrent(contentGeneration)) {
+      return false;
+    }
+    sendNotification({ title, body });
+    rememberNotificationSent(normalizedDedupeId);
     try {
       await getCurrentWindow().requestUserAttention(UserAttentionType.Informational);
     } catch {
@@ -199,7 +227,94 @@ export async function notifyForUnreadChatMessage(request: UnreadChatNotification
     return true;
   } catch {
     return false;
+  } finally {
+    inFlightDedupeIds.delete(normalizedDedupeId);
   }
+};
+
+export async function notifyForUnreadChatMessage(request: UnreadChatNotificationRequest): Promise<boolean> {
+  const sessionId = normalizeString(request.sessionId);
+  if (
+    !request.desktopNotificationsEnabled
+    || !sessionId
+    || sessionId === normalizeString(request.currentSessionId)
+  ) {
+    return false;
+  }
+  return deliverDesktopNotification(
+    request.dedupeId,
+    normalizeString(request.title) || 'Magi',
+    notificationBody(request.body, request.desktopNotificationPreviewsEnabled),
+  );
+}
+
+const inboxNotificationDisplay = (
+  request: InboxDesktopNotificationRequest,
+): { title: string; body: string } => {
+  if (!request.desktopNotificationPreviewsEnabled) {
+    return {
+      title: 'Magi',
+      body: i18n.t(
+        request.kind === 'personal_task_reminder'
+          ? 'connections.notifications.newReminder'
+          : 'connections.notifications.newNotification',
+        { ns: 'app' },
+      ),
+    };
+  }
+  if (request.kind === 'personal_task_reminder') {
+    const reminderBody = (normalizeString(request.body) || normalizeString(request.title)).replace(/\s+/g, ' ');
+    return {
+      title: i18n.t('connections.notifications.reminderTitle', { ns: 'app' }),
+      body: reminderBody
+        ? (reminderBody.length > 160 ? `${reminderBody.slice(0, 157)}...` : reminderBody)
+        : i18n.t('connections.notifications.newReminder', { ns: 'app' }),
+    };
+  }
+  const title = normalizeString(request.title) || 'Magi';
+  const body = normalizeString(request.body).replace(/\s+/g, ' ');
+  return {
+    title,
+    body: body
+      ? (body.length > 160 ? `${body.slice(0, 157)}...` : body)
+      : i18n.t('connections.notifications.newNotification', { ns: 'app' }),
+  };
+};
+
+export async function notifyForInboxNotification(
+  request: InboxDesktopNotificationRequest,
+): Promise<boolean> {
+  if (!request.desktopNotificationsEnabled) {
+    return false;
+  }
+  const { title, body } = inboxNotificationDisplay(request);
+  return deliverDesktopNotification(request.dedupeId, title, body);
+}
+
+export function buildInboxNotificationRequests(
+  items: readonly NotificationItem[],
+  nowMs = Date.now(),
+): Omit<InboxDesktopNotificationRequest, keyof DesktopNotificationPreferences>[] {
+  const requests: Omit<InboxDesktopNotificationRequest, keyof DesktopNotificationPreferences>[] = [];
+  for (const item of items) {
+    if (item.status !== 'unread' || !isDesktopInboxNotificationKind(item.kind)) {
+      continue;
+    }
+    if (!Number.isFinite(item.created_at_ms) || nowMs - item.created_at_ms > INBOX_DESKTOP_ALERT_FRESHNESS_MS) {
+      continue;
+    }
+    const rawDedupeKey = normalizeString(item.dedupe_key);
+    const dedupeId = item.kind === 'personal_task_reminder' && rawDedupeKey
+      ? rawDedupeKey
+      : `inbox:${item.kind}:${rawDedupeKey || String(item.id)}`;
+    requests.push({
+      kind: item.kind,
+      title: normalizeString(item.title),
+      body: normalizeString(item.body),
+      dedupeId,
+    });
+  }
+  return requests;
 }
 
 export async function syncUnreadBadgeCount(count: number): Promise<void> {
@@ -257,11 +372,22 @@ export function buildUnreadChatNotificationRequest(
   const rawSummary = data.session_summary && typeof data.session_summary === 'object'
     ? data.session_summary as Record<string, unknown>
     : null;
+  const rawPayload = rawMessage.payload && typeof rawMessage.payload === 'object'
+    ? rawMessage.payload as Record<string, unknown>
+    : null;
+  const reminderItemId = normalizeString(rawPayload?.personal_item_id);
+  const reminderRevision = typeof rawPayload?.reminder_revision === 'number'
+    && Number.isInteger(rawPayload.reminder_revision)
+    ? rawPayload.reminder_revision
+    : null;
+  const dedupeId = reminderItemId && reminderRevision !== null
+    ? `personal-task:${reminderItemId}:${reminderRevision}`
+    : (normalizeString(rawMessage.message_id) || null);
   return {
     sessionId,
     currentSessionId,
     title: normalizeString(rawSummary?.title) || 'Magi',
     body: normalizeString(rawMessage.content),
-    dedupeId: normalizeString(rawMessage.message_id) || null,
+    dedupeId,
   };
 }

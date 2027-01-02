@@ -472,3 +472,47 @@ it('clears stale reviews after a view change and separates loading errors from n
   expect(await screen.findByText('personalTasks.brief.unconfirmed')).toBeVisible();
   expect(screen.queryByText('Removed')).not.toBeInTheDocument();
 });
+
+it('shows and submits reminder delivery only when a reminder is active and renders it in detail', async () => {
+  const user = userEvent.setup();
+  const withoutReminder = render(
+    <PersonalTaskEditor item={personalItem({remind_at: null})} projectRevision={0} onSaved={vi.fn()} onClose={vi.fn()} />,
+  );
+  expect(screen.queryByRole('radiogroup', {name: 'personalTasks.reminderDelivery'})).not.toBeInTheDocument();
+  withoutReminder.unmount();
+
+  const withReminder = personalItem({remind_at: '2030-05-01T01:37:42Z', reminder_delivery: 'notify'});
+  const editorView = render(
+    <PersonalTaskEditor item={withReminder} projectRevision={0} onSaved={vi.fn()} onClose={vi.fn()} />,
+  );
+  const group = screen.getByRole('radiogroup', {name: 'personalTasks.reminderDelivery'});
+  expect(within(group).getByRole('radio', {name: 'personalTasks.reminderDeliveries.notify'})).toBeChecked();
+  await user.click(within(group).getByRole('radio', {name: 'personalTasks.reminderDeliveries.chat'}));
+  await user.click(screen.getByRole('button', {name: 'personalTasks.save'}));
+  expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({
+    fields: expect.objectContaining({
+      remind_at: withReminder.remind_at,
+      reminder_delivery: 'chat',
+    }),
+  }));
+  editorView.unmount();
+
+  mocks.get.mockResolvedValue({
+    ...personalDetail(personalItem({remind_at: '2030-05-01T01:37:42Z', reminder_delivery: 'chat'})),
+    changes: [{
+      id: 1,
+      item_id: 'item-one',
+      action: 'update',
+      actor: 'user',
+      version: 2,
+      note: '',
+      changes: {reminder_delivery: {before: 'notify', after: 'chat'}},
+      references: [],
+      created_at: 200,
+    }],
+  });
+  renderPage();
+  expect(await screen.findByText('personalTasks.fields.reminder_delivery')).toBeVisible();
+  expect(screen.getByText('personalTasks.reminderDeliveries.chat')).toBeVisible();
+  expect(screen.getByText('personalTasks.fields.reminder_delivery: personalTasks.reminderDeliveries.chat')).toBeVisible();
+});

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { api, unwrapGatewayPayload } from '../client';
 
 export const personalTaskStatuses = ['inbox', 'active', 'waiting', 'someday', 'completed', 'cancelled'] as const;
+export const reminderDeliveryModes = ['notify', 'chat'] as const;
 const referenceSchema = z.object({
   kind: z.enum(['chat', 'memory', 'resource', 'run', 'source']), id: z.string(),
   label: z.string(), session_id: z.string().nullable(),
@@ -12,6 +13,7 @@ export const personalItemSchema = z.object({
   kind: z.enum(['action', 'project']), parent_id: z.string().nullable(),
   status: z.enum(personalTaskStatuses), origin: z.enum(['user', 'source']),
   defer_until: z.string().nullable(), due: z.string().nullable(), remind_at: z.string().nullable(),
+  reminder_delivery: z.enum(reminderDeliveryModes),
   timezone: z.string(), references: z.array(referenceSchema), version: z.number().int().positive(),
   created_at: z.number(), updated_at: z.number(), closed_at: z.number().nullable(),
   reminder_revision: z.number().int(), reminder_synced_revision: z.number().int(), reminder_delivered_revision: z.number().int(),
@@ -31,8 +33,9 @@ export type PersonalItem = z.infer<typeof personalItemSchema>;
 export type PersonalItemPage = z.infer<typeof pageSchema>;
 export type PersonalItemDetail = z.infer<typeof detailSchema>;
 export type PersonalTaskStatus = PersonalItem['status'];
+export type ReminderDeliveryMode = PersonalItem['reminder_delivery'];
 export type PersonalTaskFields = Partial<Pick<PersonalItem,
-  'title' | 'body_md' | 'kind' | 'parent_id' | 'status' | 'defer_until' | 'due' | 'remind_at' | 'timezone' | 'references'>>;
+  'title' | 'body_md' | 'kind' | 'parent_id' | 'status' | 'defer_until' | 'due' | 'remind_at' | 'reminder_delivery' | 'timezone' | 'references'>>;
 export interface PersonalTaskMutation {
   request_id: string;
   action: 'create' | 'update' | 'progress' | 'delete';

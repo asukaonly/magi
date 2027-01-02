@@ -10,7 +10,6 @@ import {
   normalizeTurnPresentation,
 } from '@/domain/chat/state';
 import { invalidateChatHistorySession } from '@/hooks/chatRetryInvalidation';
-import { useNotificationStore } from '@/stores/notifications';
 import { useConversationStore } from '@/stores/conversation-store';
 import { useContextUsageStore } from '@/stores/context-usage';
 import { useDelegationsStore } from '@/stores/delegations-store';
@@ -102,7 +101,6 @@ export const applyRealtimeStoreProjection = (
   }
 
   if (eventName === 'user_notification_added') {
-    void useNotificationStore.getState().refresh();
     return true;
   }
 

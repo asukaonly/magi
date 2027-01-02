@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, CalendarClock, CalendarDays, CircleDot, Folder, Layers, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarClock, CalendarDays, CircleDot, Folder, Layers, MessageCircle, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/select';
 import { TaskProjectPicker } from './TaskProjectPicker';
@@ -13,7 +13,7 @@ import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle, u
 import { Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { getRuntimeGeneration } from '@/runtime/config';
-import { personalTaskStatuses, personalTasksApi, type PersonalItem, type PersonalTaskFields } from '@/api/modules/personalTasks';
+import { personalTaskStatuses, personalTasksApi, reminderDeliveryModes, type PersonalItem, type PersonalTaskFields } from '@/api/modules/personalTasks';
 
 interface Props {
   item: PersonalItem | null;
@@ -33,6 +33,7 @@ function initialFields(item: PersonalItem | null, parentId?: string) {
     due: item?.due?.slice(0, 10) ?? '',
     defer: item?.defer_until?.slice(0, 10) ?? '',
     reminder: taskInstant(item?.remind_at ? Date.parse(item.remind_at) / 1000 : null),
+    reminderDelivery: item?.reminder_delivery ?? 'notify',
   };
 }
 
@@ -54,7 +55,7 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
   const exit = useSheetExit();
   const [initial] = useState(() => initialFields(item, parentId));
   const [draft, setDraft] = useState(initial);
-  const {title, body, kind, status, parent, due, defer, reminder} = draft;
+  const {title, body, kind, status, parent, due, defer, reminder, reminderDelivery} = draft;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<{signature: string; id: string} | null>(null);
@@ -63,6 +64,7 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
 
   const update = (patch: Partial<Draft>) => setDraft(previous => ({...previous, ...patch}));
   const canRemind = status === 'active' || status === 'waiting';
+  const hasReminder = canRemind && reminder.seconds !== null;
   const reminderValid = !canRemind || !unresolvedInstant(reminder);
   const guard = useDiscardGuard({
     dirty: () => Object.entries(initial).some(([key, value]) => draft[key as keyof typeof draft] !== value),
@@ -82,6 +84,7 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
         defer_until: defer === initial.defer ? item?.defer_until ?? null : defer || null,
         remind_at: !canRemind || reminder.seconds === null ? null
           : reminder === initial.reminder ? item?.remind_at ?? null : new Date(reminder.seconds * 1000).toISOString(),
+        reminder_delivery: hasReminder ? reminderDelivery : (item?.reminder_delivery ?? 'notify'),
         timezone: item && (item.due || item.defer_until || item.remind_at)
           ? item.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone,
       };
@@ -152,6 +155,11 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
                   <TaskInstantField original={initial.reminder} label={t('personalTasks.reminder')} value={canRemind ? reminder : taskInstant(null)}
                     disabled={pending || !canRemind} onChange={value => update({reminder: value})} />
                 </Property>
+                {hasReminder && <Property icon={MessageCircle} label={t('personalTasks.reminderDelivery')}>
+                  <SegmentedControl label={t('personalTasks.reminderDelivery')} className="w-full" value={reminderDelivery} disabled={pending}
+                    options={reminderDeliveryModes.map(value => ({ value, label: t('personalTasks.reminderDeliveries.' + value) }))}
+                    onChange={value => update({reminderDelivery: value})} />
+                </Property>}
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">{t('personalTasks.timeHint')}</p>
               </div>
             </fieldset>

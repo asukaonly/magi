@@ -14,7 +14,9 @@ describe('personal task response boundaries', () => {
   });
 
   it('rejects partial or invalid persisted records', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({success: true, message: '', data: {items: [{...personalItem(), status: 'unknown'}], total: 1, next_offset: null, counts: {}}});
+    const get = vi.spyOn(api, 'get').mockResolvedValue({success: true, message: '', data: {items: [{...personalItem(), status: 'unknown'}], total: 1, next_offset: null, counts: {}}});
+    await expect(personalTasksApi.list({})).rejects.toThrow();
+    get.mockResolvedValue({success: true, message: '', data: {items: [{...personalItem(), reminder_delivery: 'email'}], total: 1, next_offset: null, counts: {}}});
     await expect(personalTasksApi.list({})).rejects.toThrow();
   });
 

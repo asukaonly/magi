@@ -17,7 +17,11 @@ const {
   claimNotification: vi.fn(),
 }));
 
-vi.mock('i18next', () => ({ default: { t: () => 'Magi 有一条新消息' } }));
+vi.mock('i18next', () => ({
+  default: {
+    t: (key: string) => (key === 'connections.notifications.newMessage' ? 'Magi 有一条新消息' : key),
+  },
+}));
 vi.mock('@/api/modules/server', () => ({ serverApi: { claimNotification } }));
 vi.mock('@tauri-apps/plugin-notification', () => ({
   isPermissionGranted: isPermissionGrantedMock,
@@ -206,4 +210,169 @@ it('suppresses system alerts when another device owns the claim or the center is
   expect(await notifyForUnreadChatMessage(request)).toBe(false);
   expect(await notifyForUnreadChatMessage(request)).toBe(false);
   expect(sendNotificationMock).not.toHaveBeenCalled();
+});
+
+describe('desktop inbox notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claimNotification.mockResolvedValue(true);
+    window.localStorage.clear();
+    isPermissionGrantedMock.mockResolvedValue(true);
+    requestPermissionMock.mockResolvedValue('granted');
+  });
+
+  it('sends an OS notification for a due personal task reminder and respects preview privacy', async () => {
+    const { notifyForInboxNotification } = await import('@/runtime/desktop-notifications');
+
+    const sentWithPreview = await notifyForInboxNotification({
+      kind: 'personal_task_reminder',
+      title: '喝水',
+      body: '喝水',
+      dedupeId: 'personal-task:item-1:1',
+      desktopNotificationsEnabled: true,
+      desktopNotificationPreviewsEnabled: true,
+    });
+    expect(sentWithPreview).toBe(true);
+    expect(sendNotificationMock).toHaveBeenCalledWith({
+      title: 'connections.notifications.reminderTitle',
+      body: '喝水',
+    });
+
+    const sentWithoutPreview = await notifyForInboxNotification({
+      kind: 'personal_task_reminder',
+      title: 'Private medical appointment',
+      body: 'Private medical appointment',
+      dedupeId: 'personal-task:item-2:1',
+      desktopNotificationsEnabled: true,
+      desktopNotificationPreviewsEnabled: false,
+    });
+    expect(sentWithoutPreview).toBe(true);
+    expect(sendNotificationMock).toHaveBeenLastCalledWith({
+      title: 'Magi',
+      body: 'connections.notifications.newReminder',
+    });
+  });
+
+  it('selects only fresh unread eligible inbox notifications', async () => {
+    const { buildInboxNotificationRequests } = await import('@/runtime/desktop-notifications');
+    const now = 1_700_000_000_000;
+    const requests = buildInboxNotificationRequests([
+      {
+        id: 1,
+        kind: 'personal_task_reminder',
+        dedupe_key: 'personal-task:item-1:2',
+        title: 'Drink water',
+        body: 'Drink water',
+        payload: { personal_item_id: 'item-1', delivery: 'chat' },
+        status: 'unread',
+        created_at_ms: now - 5_000,
+        read_at_ms: null,
+      },
+      {
+        id: 2,
+        kind: 'personal_task_reminder',
+        dedupe_key: 'personal-task:item-stale:1',
+        title: 'Stale reminder',
+        body: 'Stale reminder',
+        payload: { personal_item_id: 'item-stale' },
+        status: 'unread',
+        created_at_ms: now - 400_000,
+        read_at_ms: null,
+      },
+      {
+        id: 3,
+        kind: 'suggestion',
+        dedupe_key: 'chrome-history',
+        title: 'Connect Chrome',
+        body: 'Connect Chrome',
+        payload: {},
+        status: 'unread',
+        created_at_ms: now - 1_000,
+        read_at_ms: null,
+      },
+      {
+        id: 4,
+        kind: 'background_task_finished',
+        dedupe_key: 'scheduled-dispatch-failed:s1:1',
+        title: 'Scheduled task could not run',
+        body: 'Workspace missing',
+        payload: { schedule_id: 's1' },
+        status: 'read',
+        created_at_ms: now - 1_000,
+        read_at_ms: now - 500,
+      },
+      {
+        id: 5,
+        kind: 'background_task_finished',
+        dedupe_key: 'scheduled-dispatch-failed:s2:1',
+        title: 'Scheduled task could not run',
+        body: 'Workspace missing',
+        payload: { schedule_id: 's2' },
+        status: 'unread',
+        created_at_ms: now - 2_000,
+        read_at_ms: null,
+      },
+    ], now);
+
+    expect(requests).toEqual([
+      {
+        kind: 'personal_task_reminder',
+        title: 'Drink water',
+        body: 'Drink water',
+        dedupeId: 'personal-task:item-1:2',
+      },
+      {
+        kind: 'background_task_finished',
+        title: 'Scheduled task could not run',
+        body: 'Workspace missing',
+        dedupeId: 'inbox:background_task_finished:scheduled-dispatch-failed:s2:1',
+      },
+    ]);
+  });
+
+  it('deduplicates a chat outreach reminder message against its inbox reminder alert', async () => {
+    const {
+      buildUnreadChatNotificationRequest,
+      notifyForInboxNotification,
+      notifyForUnreadChatMessage,
+    } = await import('@/runtime/desktop-notifications');
+
+    const inboxSent = await notifyForInboxNotification({
+      kind: 'personal_task_reminder',
+      title: '喝水',
+      body: '喝水',
+      dedupeId: 'personal-task:item-water:3',
+      desktopNotificationsEnabled: true,
+      desktopNotificationPreviewsEnabled: true,
+    });
+    expect(inboxSent).toBe(true);
+
+    const chatRequest = buildUnreadChatNotificationRequest({
+      event: 'chat_message_upserted',
+      data: {
+        session_id: 'session-water',
+        session_summary: { title: '喝水' },
+        message: {
+          message_id: 'msg-outreach-1',
+          role: 'assistant',
+          kind: 'assistant_final',
+          content: '该喝水啦',
+          payload: {
+            personal_item_id: 'item-water',
+            reminder_revision: 3,
+          },
+        },
+      },
+    }, 'session-other');
+    expect(chatRequest?.dedupeId).toBe('personal-task:item-water:3');
+
+    const chatSent = await notifyForUnreadChatMessage({
+      ...chatRequest!,
+      desktopNotificationsEnabled: true,
+      desktopNotificationPreviewsEnabled: true,
+    });
+    expect(chatSent).toBe(false);
+    expect(sendNotificationMock).toHaveBeenCalledTimes(1);
+    expect(claimNotification).toHaveBeenCalledTimes(1);
+  });
 });

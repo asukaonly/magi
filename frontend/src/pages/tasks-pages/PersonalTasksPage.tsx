@@ -320,7 +320,10 @@ const PersonalTasksView = () => {
             <div className="flex flex-wrap gap-2">{(['active', 'waiting', 'someday', 'cancelled'] as const).map((status) => <Button key={status} size="sm" variant={current.item.status === status ? 'secondary' : 'ghost'} disabled={pending || current.item.status === status}
               onClick={() => { void updateItem(current.item, status); }}>{t(`personalTasks.statuses.${status}`)}</Button>)}</div>
             {current.item.origin === 'source' && current.item.status === 'inbox' ? <p className="rounded-lg bg-muted p-3 text-sm">{t('personalTasks.inboxHint')}</p> : null}
-            <dl className="grid grid-cols-2 gap-2 text-sm">{(['due', 'defer_until', 'remind_at'] as const).map((field) => current.item[field] ? <div key={field}><dt className="text-muted-foreground">{t(`personalTasks.fields.${field}`)}</dt><dd>{formatTime(current.item[field])}</dd></div> : null)}</dl>
+            <dl className="grid grid-cols-2 gap-2 text-sm">
+              {(['due', 'defer_until', 'remind_at'] as const).map((field) => current.item[field] ? <div key={field}><dt className="text-muted-foreground">{t(`personalTasks.fields.${field}`)}</dt><dd>{formatTime(current.item[field])}</dd></div> : null)}
+              {current.item.remind_at ? <div><dt className="text-muted-foreground">{t('personalTasks.fields.reminder_delivery')}</dt><dd>{t(`personalTasks.reminderDeliveries.${current.item.reminder_delivery}`)}</dd></div> : null}
+            </dl>
             {current.item.remind_at ? <p className="text-xs text-muted-foreground">{current.item.reminder_delivered_revision === current.item.reminder_revision ? t('personalTasks.reminderDelivered') : current.item.reminder_synced_revision !== current.item.reminder_revision ? t('personalTasks.reminderPending') : new Date(current.item.remind_at).getTime() < Date.now() ? t('personalTasks.reminderUnsent') : null}</p> : null}
             {current.item.body_md ? <MarkdownBlock>{current.item.body_md}</MarkdownBlock> : <p className="text-sm text-muted-foreground">{t('personalTasks.noContext')}</p>}
             {current.item.references.length ? <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.sources')}</h2><div className="flex flex-wrap gap-2">{current.item.references.map((reference) => <span key={`${reference.kind}:${reference.id}`}>
@@ -337,7 +340,16 @@ const PersonalTasksView = () => {
             <Button variant="outline" disabled={pending || !!detailError || !note.trim()} onClick={() => { void updateItem(current.item, undefined, note.trim()); }}>{t('personalTasks.recordProgress')}</Button>
             <ol className="space-y-3 pt-3">{current.changes.map((change) => <li key={change.id} className="border-l-2 pl-3"><div className="flex gap-2 text-xs text-muted-foreground"><span>{t(`personalTasks.changes.${change.action}`, {defaultValue: t('personalTasks.changes.update')})}</span><span>{new Date(change.created_at * 1000).toLocaleString(i18n.language)}</span><span>{t(`personalTasks.actors.${change.actor}`, {defaultValue: change.actor})}</span></div>{Object.entries(change.action === 'create' ? {} : change.changes).map(([field, value]) => {
               const after = value && typeof value === 'object' && 'after' in value ? value.after : null;
-              return <p key={field} className="mt-1 text-sm">{t(`personalTasks.fields.${field}`, {defaultValue: field})}{['body_md', 'parent_id'].includes(field) ? `: ${t('personalTasks.contextUpdated')}` : typeof after === 'string' ? `: ${field === 'status' ? t(`personalTasks.statuses.${after}`) : field === 'kind' ? t(`personalTasks.${after}`) : after}` : `: ${t('personalTasks.cleared')}`}</p>;
+              const formattedAfter = typeof after !== 'string'
+                ? t('personalTasks.cleared')
+                : field === 'status'
+                  ? t(`personalTasks.statuses.${after}`)
+                  : field === 'kind'
+                    ? t(`personalTasks.${after}`)
+                    : field === 'reminder_delivery'
+                      ? t(`personalTasks.reminderDeliveries.${after}`, {defaultValue: after})
+                      : after;
+              return <p key={field} className="mt-1 text-sm">{t(`personalTasks.fields.${field}`, {defaultValue: field})}{['body_md', 'parent_id'].includes(field) ? `: ${t('personalTasks.contextUpdated')}` : `: ${formattedAfter}`}</p>;
             })}{change.note ? <MarkdownBlock>{change.note}</MarkdownBlock> : null}</li>)}</ol>{current.next_history_offset !== null ? <Button variant="ghost" disabled={historyPending || !!detailError} onClick={() => { void loadHistory(); }}>{t('personalTasks.moreHistory')}</Button> : null}
           </div>}
         </SheetBody>
