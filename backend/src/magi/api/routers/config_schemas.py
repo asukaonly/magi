@@ -21,15 +21,14 @@ from ...config.models import (
     LLMCapabilitiesSettings,
     LLMConcurrencyOverrideSettings,
     LLMModelMetadataOverrideSettings,
+    LLMProviderASRSettings,
+    LLMProviderTTSSettings,
     LLMSelectionLimitsSettings,
 )
+from ...config.speech import SpeechSettings
 from ...system_suggestions.contracts import DismissalRecord
 from ...utils.log_redaction import refresh_known_log_secrets
 from .personality_config_schemas import PersonalityConfigModel as FullPersonalityConfigModel
-
-
-from ...config.speech import SpeechSettings
-from ...config.models import LLMProviderASRSettings
 
 
 class AgentConfigModel(BaseModel):
@@ -49,12 +48,6 @@ class LLMProviderImageGenerationConfigModel(LLMProviderConnectionConfigModel):
     native_protocol: Optional[str] = Field(default=None)
 
 
-class LLMProviderTTSConfigModel(LLMProviderConnectionConfigModel):
-    enabled: bool = Field(default=False)
-    protocol: Literal["openai", "minimax", "dashscope"] = "openai"
-    timeout: int = Field(default=90, ge=1, le=180)
-
-
 class LLMProviderServicesConfigModel(BaseModel):
     chat: LLMProviderConnectionConfigModel = Field(default_factory=LLMProviderConnectionConfigModel)
     embedding: LLMProviderConnectionConfigModel = Field(
@@ -64,7 +57,7 @@ class LLMProviderServicesConfigModel(BaseModel):
         default_factory=LLMProviderImageGenerationConfigModel
     )
     asr: LLMProviderASRSettings = Field(default_factory=LLMProviderASRSettings)
-    tts: LLMProviderTTSConfigModel = Field(default_factory=LLMProviderTTSConfigModel)
+    tts: LLMProviderTTSSettings = Field(default_factory=LLMProviderTTSSettings)
 
 
 class LLMProviderConfigModel(BaseModel):

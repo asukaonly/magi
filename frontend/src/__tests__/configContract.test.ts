@@ -33,6 +33,15 @@ describe('production configuration contracts', () => {
     expect(parseOnboardingTemplateResponse(examples.onboardingTemplate).data?.config).toEqual(response.data);
   });
 
+  it('preserves self-hosted speech and rejects unknown speech protocols', () => {
+    const fixture = structuredClone(examples.config);
+    const speech = fixture.data.llm.providers.openai.services.tts;
+    speech.protocol = 'openai_compatible';
+    expect(parseConfigResponse(fixture).data?.llm.providers.openai.services.tts?.protocol).toBe('openai_compatible');
+    speech.protocol = 'unsupported';
+    expect(() => parseConfigResponse(fixture)).toThrow(ApiContractError);
+  });
+
   it('preserves the optional freeform marker and rejects unknown prompt modes', () => {
     const fixture = structuredClone(examples.config);
     const core = fixture.data.personality.identity_core;

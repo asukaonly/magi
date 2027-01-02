@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from magi.config.loader import get_llm_provider_registry_file
 from magi.config.llm_registry import build_default_llm_provider_registry, load_llm_provider_registry
-from magi.config.models import AppConfig, LLMProviderSettings
+from magi.config.models import AppConfig, LLMProviderSettings, effective_service_base_url
 
 from .contracts import TTSModelChoice, TTSModelRetirement, VoiceInfo
 from .models import MODEL_NAMES, REMOTE_VOICES, TTSModelStore, local_voices, MLX_MODELS, VOX_ID, NANO_ID, QWEN_ID, MOSS_ID
@@ -12,9 +12,10 @@ from .models import MODEL_NAMES, REMOTE_VOICES, TTSModelStore, local_voices, MLX
 
 def endpoint(provider: LLMProviderSettings) -> str:
     service = provider.services.tts
-    defaults = {"minimax": "https://api.minimax.io/v1", "dashscope": "https://dashscope.aliyuncs.com/api/v1"}
-    return service.base_url or defaults.get(service.protocol) or provider.base_url or (
-        "https://api.openai.com/v1" if provider.provider_type == "openai" else "")
+    configured = effective_service_base_url(provider, service)
+    if not configured and service.protocol == "openai" and provider.provider_type == "openai":
+        return "https://api.openai.com/v1"
+    return configured
 
 
 def remote_voices(base_url: str, model: str) -> list[str]:

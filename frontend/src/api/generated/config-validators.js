@@ -5719,7 +5719,7 @@ return errors === 0;
 }
 validate63.evaluated = {"props":{"capabilities":true,"cost":true,"description":true,"dimensions":true,"hidden":true,"icon":true,"input_modalities":true,"label":true,"limits":true,"output_modalities":true,"preferred":true,"provider_options_example":true,"source_note":true,"vendor":true},"dynamicProps":false,"dynamicItems":false};
 
-const schema35 = {"properties":{"asr":{"$ref":"#/components/schemas/LLMProviderASRSettings"},"chat":{"$ref":"#/components/schemas/LLMProviderConnectionConfigModel"},"embedding":{"$ref":"#/components/schemas/LLMProviderConnectionConfigModel"},"image_generation":{"$ref":"#/components/schemas/LLMProviderImageGenerationConfigModel"},"tts":{"$ref":"#/components/schemas/LLMProviderTTSConfigModel"}},"required":["chat","embedding","image_generation","asr","tts"],"title":"LLMProviderServicesConfigModel","type":"object"};
+const schema35 = {"properties":{"asr":{"$ref":"#/components/schemas/LLMProviderASRSettings"},"chat":{"$ref":"#/components/schemas/LLMProviderConnectionConfigModel"},"embedding":{"$ref":"#/components/schemas/LLMProviderConnectionConfigModel"},"image_generation":{"$ref":"#/components/schemas/LLMProviderImageGenerationConfigModel"},"tts":{"$ref":"#/components/schemas/LLMProviderTTSSettings"}},"required":["chat","embedding","image_generation","asr","tts"],"title":"LLMProviderServicesConfigModel","type":"object"};
 const schema36 = {"description":"OpenAI file-transcription protocol configuration.","properties":{"api_key":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Api Key"},"base_url":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Base Url"},"enabled":{"default":false,"title":"Enabled","type":"boolean"},"model":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Model"},"timeout":{"default":90,"maximum":180,"minimum":5,"title":"Timeout","type":"integer"}},"required":["enabled","api_key","base_url","model","timeout"],"title":"LLMProviderASRSettings","type":"object"};
 
 function validate80(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -6387,7 +6387,7 @@ return errors === 0;
 }
 validate85.evaluated = {"props":{"api_key":true,"base_url":true,"enabled":true,"native_protocol":true,"timeout":true},"dynamicProps":false,"dynamicItems":false};
 
-const schema39 = {"properties":{"api_key":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Api Key"},"base_url":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Base Url"},"enabled":{"default":false,"title":"Enabled","type":"boolean"},"protocol":{"default":"openai","enum":["openai","minimax","dashscope"],"title":"Protocol","type":"string"},"timeout":{"default":90,"maximum":180,"minimum":1,"title":"Timeout","type":"integer"}},"required":["enabled","api_key","base_url","protocol","timeout"],"title":"LLMProviderTTSConfigModel","type":"object"};
+const schema39 = {"description":"Provider-specific speech generation service settings.","properties":{"api_key":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Api Key"},"base_url":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Base Url"},"enabled":{"default":false,"title":"Enabled","type":"boolean"},"protocol":{"default":"openai","enum":["openai","openai_compatible","minimax","dashscope"],"title":"Protocol","type":"string"},"timeout":{"default":90,"maximum":180,"minimum":1,"title":"Timeout","type":"integer"}},"required":["enabled","api_key","base_url","protocol","timeout"],"title":"LLMProviderTTSSettings","type":"object"};
 
 function validate87(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -6546,7 +6546,7 @@ if(typeof data3 !== "string"){
 validate87.errors = [{instancePath:instancePath+"/protocol",schemaPath:"#/properties/protocol/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((data3 === "openai") || (data3 === "minimax")) || (data3 === "dashscope"))){
+if(!((((data3 === "openai") || (data3 === "openai_compatible")) || (data3 === "minimax")) || (data3 === "dashscope"))){
 validate87.errors = [{instancePath:instancePath+"/protocol",schemaPath:"#/properties/protocol/enum",keyword:"enum",params:{allowedValues: schema39.properties.protocol.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

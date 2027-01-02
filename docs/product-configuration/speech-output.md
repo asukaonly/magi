@@ -18,7 +18,11 @@ Provider `services.tts` owns enablement, protocol (`openai`, `minimax`, `dashsco
 Model/voice/expression settings belong to `speech.tts`. The model page links to
 Service Connections for online or self-hosted speech. Self-hosted connections use
 an explicit OpenAI-compatible `/audio/speech` complete-WAV contract, manual model
-and voice IDs, and an optional key. The endpoint is reached from the **service
+and voice IDs, and an optional key. Enter a speech URL on a built-in account.
+A custom account can use its own configured URL. A different self-hosted speech
+endpoint receives only its dedicated key, if set. Switching speech protocols or
+their default endpoints requires a fresh credential when an existing key would
+otherwise be reused. The endpoint is reached from the **service
 host**, including its loopback address. Private/loopback HTTP is permitted only
 for this explicit protocol; public endpoints require HTTPS. These connections
 bypass the general proxy and do not inherit OpenAI's official model catalog or

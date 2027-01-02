@@ -301,12 +301,30 @@ class LLMProviderSettings(BaseModel):
 
 def effective_service_api_key(provider: LLMProviderSettings, service: LLMProviderConnectionSettings) -> str:
     """Prefer nonblank service credentials to the shared account key."""
-    return (service.api_key or "").strip() or (provider.api_key or "").strip()
+    dedicated = (service.api_key or "").strip()
+    if dedicated:
+        return dedicated
+    if isinstance(service, LLMProviderTTSSettings) and service.protocol == "openai_compatible":
+        # Self-hosted speech is keyless unless it uses the account endpoint or has its own key.
+        account = (provider.base_url or "").strip().rstrip("/")
+        if not account or effective_service_base_url(provider, service).rstrip("/") != account:
+            return ""
+    return (provider.api_key or "").strip()
 
 
 def effective_service_base_url(provider: LLMProviderSettings, service: LLMProviderConnectionSettings) -> str:
     """Resolve the endpoint used by a model service on this provider."""
-    return (service.base_url or "").strip() or (provider.base_url or "").strip()
+    address = (service.base_url or "").strip()
+    if address:
+        return address
+    if isinstance(service, LLMProviderTTSSettings):
+        if service.protocol == "minimax":
+            return "https://api.minimax.io/v1"
+        if service.protocol == "dashscope":
+            return "https://dashscope.aliyuncs.com/api/v1"
+        if service.protocol == "openai_compatible" and provider.provider_type != LLMProvider.CUSTOM:
+            return ""
+    return (provider.base_url or "").strip()
 
 
 class LLMSelectionSettings(BaseModel):

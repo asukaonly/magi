@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from magi_plugin_sdk.audio import AudioClip
 
-from magi.config.models import AppConfig
+from magi.config.models import AppConfig, effective_service_api_key
 from magi.runtime_trace.work_attribution import AuxiliaryDispatch
 from magi.runtime_trace.usage_tracing import publish_llm_usage_span
 from .catalog import endpoint, provider_models, local_capabilities
@@ -94,7 +94,7 @@ def resolve_options(config: AppConfig) -> EngineOptions:
     if (selection.instructions and not capability.instructions) or (
             selection.emotion and selection.emotion not in capability.emotions):
         raise ValueError("unsupported_parameter")
-    key = service.api_key or provider.api_key or ""
+    key = effective_service_api_key(provider, service)
     if (service.protocol in {"minimax", "dashscope"} or selection.remote_model == "gpt-realtime-2.1-mini") and not key:
         raise ValueError("provider_not_configured")
     override = provider.model_metadata_overrides.get(selection.remote_model)

@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from magi.config.models import AppConfig, LLMProviderSettings
+from magi.config.models import AppConfig, LLMProvider, LLMProviderSettings
 from magi.config.tts import TTSSettings, TTSVoicePreset
 from magi.speech.tts.catalog import choices
 from magi.speech.tts.engines import resolve_options, pcm_wav
@@ -196,3 +196,24 @@ def test_reference_removal_can_repair_corrupt_files(tmp_path):
     store.delete(item.id)
     assert store.list() == []
     assert not list(tmp_path.glob("*.wav"))
+
+
+def test_self_hosted_speech_does_not_inherit_a_different_hosts_key():
+    config = AppConfig()
+    provider = LLMProviderSettings(provider_type="openai", api_key="account", base_url="https://api.openai.com/v1")
+    config.llm.providers["voice"] = provider
+    config.speech.tts = TTSSettings(engine="remote", provider_id="voice", remote_model="demo", remote_voice="test")
+    speech = provider.services.tts
+    speech.enabled = True
+    speech.protocol = "openai_compatible"
+    with pytest.raises(ValueError, match="invalid_endpoint"):
+        resolve_options(config)
+    speech.base_url = "http://localhost:8880/v1"
+    assert resolve_options(config).api_key == ""
+    speech.api_key = "voice-key"
+    assert resolve_options(config).api_key == "voice-key"
+    provider.provider_type = LLMProvider.CUSTOM
+    provider.base_url = speech.base_url
+    speech.api_key = None
+    speech.base_url = None
+    assert resolve_options(config).api_key == "account"

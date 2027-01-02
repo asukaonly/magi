@@ -11,7 +11,13 @@ from ...config.llm_registry import (
     resolve_llm_profile,
 )
 from ...config.memory_models import EmbeddingMode, PrivacyFilterSettings
-from ...config.models import AppConfig, LLMCapabilitiesSettings, LLMScenario, effective_service_base_url
+from ...config.models import (
+    AppConfig,
+    LLMCapabilitiesSettings,
+    LLMProviderTTSSettings,
+    LLMScenario,
+    effective_service_base_url,
+)
 from ...llm.scenario_pool import scenario_selection
 from ...memory.privacy_filter import evaluate_source_privacy, is_local_llm_endpoint, redact_cloud_egress_text
 from ...core.logger import get_logger
@@ -27,7 +33,6 @@ from .config_schemas import (
     LLMProviderImageGenerationConfigModel,
     LLMProviderConfigModel,
     LLMProviderServicesConfigModel,
-    LLMProviderTTSConfigModel,
     LLMSelectionConfigModel,
     MemoryConfigModel,
     MemoryL0ConfigModel,
@@ -279,8 +284,8 @@ def _build_image_generation_connection_config(
 
 def _build_tts_connection_config(
     tts: Any,
-) -> LLMProviderTTSConfigModel:
-    return LLMProviderTTSConfigModel(
+) -> LLMProviderTTSSettings:
+    return LLMProviderTTSSettings(
         enabled=getattr(tts, "enabled", False),
         api_key=getattr(tts, "api_key", None),
         base_url=getattr(tts, "base_url", None),

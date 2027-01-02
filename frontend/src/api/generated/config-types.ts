@@ -1013,10 +1013,13 @@ export interface components {
             chat: components["schemas"]["LLMProviderConnectionConfigModel"];
             embedding: components["schemas"]["LLMProviderConnectionConfigModel"];
             image_generation: components["schemas"]["LLMProviderImageGenerationConfigModel"];
-            tts: components["schemas"]["LLMProviderTTSConfigModel"];
+            tts: components["schemas"]["LLMProviderTTSSettings"];
         };
-        /** LLMProviderTTSConfigModel */
-        LLMProviderTTSConfigModel: {
+        /**
+         * LLMProviderTTSSettings
+         * @description Provider-specific speech generation service settings.
+         */
+        LLMProviderTTSSettings: {
             /**
              * Api Key
              * @default null
@@ -1037,7 +1040,7 @@ export interface components {
              * @default openai
              * @enum {string}
              */
-            protocol: "openai" | "minimax" | "dashscope";
+            protocol: "openai" | "openai_compatible" | "minimax" | "dashscope";
             /**
              * Timeout
              * @default 90

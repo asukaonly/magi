@@ -505,3 +505,36 @@ def test_removing_a_dedicated_key_cannot_expose_the_account_key_to_its_endpoint(
     restored = normalize_masked_secrets(draft, saved).llm.providers["openai"]
     assert restored.api_key == "shared"
     assert not (getattr(restored.services, name).api_key or "").strip()
+
+
+@pytest.mark.parametrize("dedicated", [True, False])
+def test_speech_protocol_defaults_do_not_redirect_masked_credentials(dedicated):
+    from magi.api.services.config_secrets import mask_system_config_secrets, normalize_masked_secrets
+
+    stored = _config_with_provider_key("account")
+    service = stored.llm.providers["openai"].services.tts
+    service.enabled = True
+    service.api_key = "speech" if dedicated else None
+    service.base_url = None
+    draft = mask_system_config_secrets(stored)
+    edited = draft.llm.providers["openai"].services.tts
+    edited.protocol = "dashscope"
+    with pytest.raises(ValueError):
+        normalize_masked_secrets(draft, stored)
+    edited.api_key = "new"
+    restored = normalize_masked_secrets(draft, stored)
+    assert restored.llm.providers["openai"].services.tts.api_key == "new"
+
+
+def test_dropping_a_speech_override_checks_the_native_protocol_address():
+    from magi.api.services.config_secrets import mask_system_config_secrets, normalize_masked_secrets
+
+    stored = _config_with_provider_key("account")
+    service = stored.llm.providers["openai"].services.tts
+    service.protocol = "minimax"
+    service.base_url = stored.llm.providers["openai"].base_url
+    service.api_key = "speech"
+    draft = mask_system_config_secrets(stored)
+    draft.llm.providers["openai"].services.tts.base_url = None
+    with pytest.raises(ValueError):
+        normalize_masked_secrets(draft, stored)

@@ -2442,3 +2442,30 @@ def test_draft_can_remove_both_overrides_but_not_only_the_dedicated_key():
     normalized = normalize_masked_llm_settings_secrets(settings, runtime)
     assert normalized.providers["a"].api_key == "stored"
     assert normalized.providers["a"].services.chat.api_key is None
+
+
+def test_self_hosted_speech_protocol_survives_public_save_and_reload(monkeypatch):
+    import magi.config.loader as loader
+
+    async def skip_runtime_refresh(**kwargs):
+        return None
+
+    monkeypatch.setattr(config_module, "_refresh_or_initialize_runtime_after_config_update", skip_runtime_refresh)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_channels_refresh_command", skip_runtime_refresh)
+    client = _config_client()
+    body = client.get("/config/").json()["data"]
+    dedicated = {"enabled": True, "protocol": "openai_compatible", "base_url": "http://127.0.0.1:8880/v1"}
+    body["llm"]["providers"]["voice"] = {
+        "provider_type": "custom", "base_url": "https://account.example/v1",
+        "api_key": "account-only", "services": {"tts": dedicated},
+    }
+    response = client.put("/config/", json=body)
+    assert response.status_code == 200, response.text[:400]
+    monkeypatch.setattr(loader, "_loader", loader.ConfigLoader())
+    saved = client.get("/config/").json()["data"]
+    for data in (response.json()["data"], saved):
+        provider = data["llm"]["providers"]["voice"]
+        assert provider["api_key"] == "***"
+        assert provider["services"]["tts"].items() >= dedicated.items()
+    saved["llm"]["providers"]["voice"]["services"]["tts"]["protocol"] = "unsupported"
+    assert client.put("/config/", json=saved).status_code == 422

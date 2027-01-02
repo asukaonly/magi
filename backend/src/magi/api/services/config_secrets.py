@@ -6,7 +6,13 @@ from typing import TYPE_CHECKING, Any, Optional, TypeVar
 
 from ... import i18n as core_i18n
 from ...config.llm_registry import LLMProviderRegistryModel, find_provider_meta, resolve_provider_plan_meta
-from ...config.models import LLMProviderSettings, LLMScenario, LLMSettings, effective_service_api_key
+from ...config.models import (
+    LLMProviderSettings,
+    LLMScenario,
+    LLMSettings,
+    effective_service_api_key,
+    effective_service_base_url,
+)
 from ...llm.connection import provider_registry, resolve_base_url, transport_for
 
 if TYPE_CHECKING:
@@ -83,7 +89,7 @@ def _matches_saved_destination(
     if key == (provider.api_key or "").strip() and address == account_address:
         return True
     service = getattr(provider.services, name)
-    saved_address = (service.base_url or "").strip().rstrip("/") or account_address
+    saved_address = effective_service_base_url(provider, service).rstrip("/") or account_address
     return key == effective_service_api_key(provider, service) and address == saved_address
 
 
@@ -169,13 +175,19 @@ def _validate_saved_key_destinations(
     for name in _SERVICES:
         old = getattr(previous.services, name)
         new = getattr(draft.services, name)
-        uses_shared = shared and not (new.api_key or "").strip()
+        uses_shared = (
+            shared and not (new.api_key or "").strip()
+            and is_masked_api_key(effective_service_api_key(draft, new))
+        )
         uses_saved = is_masked_api_key(new.api_key) and (shared or bool(old.api_key))
         if not (uses_saved or uses_shared):
             continue
         key = (previous.api_key or "").strip() if uses_shared else effective_service_api_key(previous, old)
-        new_address = (new.base_url or "").strip().rstrip("/") or after
-        if not same_account or not _matches_saved_destination(previous, name, key, new_address, before):
+        new_address = effective_service_base_url(draft, new).rstrip("/") or after
+        protocol_changed = name == "tts" and old.protocol != new.protocol
+        if not same_account or protocol_changed or not _matches_saved_destination(
+            previous, name, key, new_address, before,
+        ):
             raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
 
 
