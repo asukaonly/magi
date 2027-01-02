@@ -121,9 +121,8 @@ class TimelineService:
         locale: str = "en",
         client_id: str = "local-owner",
     ) -> dict[str, Any]:
-        viewport: dict[str, Any]
         with self._read_batch():
-            viewport, preference = await asyncio.gather(
+            results: tuple[dict[str, Any], TimelineCoverPreference | None] = await asyncio.gather(
                 self._viewport_builder.build_viewport(
                     scale=scale,
                     start=start,
@@ -136,6 +135,7 @@ class TimelineService:
                 ),
                 self._get_cover_preference(scale=scale, start=start, end=end),
             )
+        viewport, preference = results
         candidates = self._cover_candidates_from_viewport(viewport)
         if preference and preference.source == "current_period" and await self._restricted(client_id):
             if preference.asset_ref not in {item["asset_ref"] for item in candidates}:
