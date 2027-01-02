@@ -80,10 +80,10 @@ def model_context_from_selection(selection: object) -> ModelContextProfile:
     )
 
 
-def automatic_output_reserve(profile: ModelContextProfile) -> int:
+def automatic_output_reserve(profile: ModelContextProfile, *, unknown_capacity: int = 8_192) -> int:
     """Reserve practical generation headroom without reserving the model's full capacity."""
     window = profile.context_window if profile.context_window and profile.context_window > 0 else 128_000
-    capacity = profile.max_output_tokens if profile.max_output_tokens and profile.max_output_tokens > 0 else 8_192
+    capacity = profile.max_output_tokens if profile.max_output_tokens and profile.max_output_tokens > 0 else unknown_capacity
     return max(1, min(65_536, capacity, window // 4))
 
 

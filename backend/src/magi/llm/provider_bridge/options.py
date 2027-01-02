@@ -35,6 +35,7 @@ from ..reasoning_dialect import (
     anthropic_thinking_is_required,
     build_reasoning_payload,
     merge_payload,
+    model_reasoning_effort,
     resolve_dialect,
 )
 from ...config import get_config
@@ -164,46 +165,32 @@ class ProviderBridgeOptionsMixin:
             return ReasoningDialect.NONE
         return resolve_dialect(vendor)
 
-    def resolve_effective_reasoning_depth(
-        self,
-        requested: ThinkingDepth,
-    ) -> ThinkingDepth:
-        """Return the closest depth the active provider dialect can express."""
+    def _model_effort(self, dialect: ReasoningDialect, requested: ThinkingDepth) -> str | None:
+        effort = model_reasoning_effort(dialect, self.llm.model_name, self._provider_name(), requested)
+        if effort is None and dialect is ReasoningDialect.OPENAI_EFFORT:
+            return openai_reasoning_effort(self.llm.model_name, requested.value)
+        return effort
 
+    def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
+        """Project the wire effort onto the host's five reasoning levels."""
         dialect = self._resolve_reasoning_dialect()
-        model_id = self.llm.model_name.lower()
-        if dialect is ReasoningDialect.GLM_TOGGLE and model_id.startswith(("glm-5.3", "kimi-k3.1")):
-            if requested in {ThinkingDepth.NONE, ThinkingDepth.LOW}:
+        effort = self._model_effort(dialect, requested)
+        if effort is not None:
+            if effort == "minimal":
                 return ThinkingDepth.LOW
-            return ThinkingDepth.MAX if requested is ThinkingDepth.MAX else ThinkingDepth.HIGH
-        if model_id.startswith(("gemini-3.", "gemini-4-")):
-            if requested is ThinkingDepth.NONE:
-                return ThinkingDepth.LOW
-            if requested is ThinkingDepth.MAX and model_id not in {"gemini-4-neon", "gemini-4-hydrogen"}:
-                return ThinkingDepth.HIGH
-            return requested
-        if model_id == "qwen4-max":
-            return ThinkingDepth.HIGH if requested is ThinkingDepth.MEDIUM else requested
-        if model_id.startswith("minimax-m3.1-flash") or model_id == "grok-4.7":
-            return ThinkingDepth.LOW if requested is ThinkingDepth.NONE else requested
+            if effort == "xhigh":
+                return ThinkingDepth.MAX
+            return ThinkingDepth(effort)
         if dialect is ReasoningDialect.NONE:
             return ThinkingDepth.NONE
         if dialect is ReasoningDialect.OPENAI_EFFORT:
-            effort = openai_reasoning_effort(model_id, requested.value)
-            if effort is not None:
-                return ThinkingDepth.MAX if effort == "xhigh" else ThinkingDepth(effort)
             if not self._model_supports_reasoning():
                 return ThinkingDepth.NONE
             return ThinkingDepth.HIGH if requested is ThinkingDepth.MAX else requested
-        if dialect is ReasoningDialect.DEEPSEEK_THINKING:
-            if requested is ThinkingDepth.NONE:
-                return ThinkingDepth.NONE
-            return ThinkingDepth.MAX if requested is ThinkingDepth.MAX else ThinkingDepth.HIGH
         if dialect in {ReasoningDialect.DASHSCOPE_ENABLE, ReasoningDialect.GLM_TOGGLE}:
             return ThinkingDepth.NONE if requested is ThinkingDepth.NONE else ThinkingDepth.HIGH
         if dialect is ReasoningDialect.ANTHROPIC_BUDGET:
-            model_id = str(getattr(self.llm, "model_name", ""))
-            if requested is ThinkingDepth.NONE and anthropic_thinking_is_required(model_id):
+            if requested is ThinkingDepth.NONE and anthropic_thinking_is_required(self.llm.model_name):
                 return ThinkingDepth.LOW
         return requested
 
@@ -272,7 +259,7 @@ class ProviderBridgeOptionsMixin:
         if (tokens is not None and thinking_depth is ThinkingDepth.NONE
                 and self.resolve_effective_reasoning_depth(thinking_depth) is not ThinkingDepth.NONE):
             # Mandatory reasoning shares the output allowance even for short classifications.
-            tokens = max(tokens, min(16_384, automatic_output_reserve(profile)))
+            tokens = max(tokens, min(16_384, automatic_output_reserve(profile, unknown_capacity=16_384)))
             kwargs["max_tokens"] = tokens
         if tokens is None:
             if self.is_anthropic():
@@ -291,39 +278,29 @@ class ProviderBridgeOptionsMixin:
             return self._apply_anthropic_thinking_options(kwargs, thinking_depth)
 
         model_id = self.llm.model_name.lower()
-        if model_id.startswith(("gemini-3.", "gemini-4-")) or model_id == "qwen4-max":
-            depth = self.resolve_effective_reasoning_depth(thinking_depth)
-            if model_id == "qwen4-max":
-                kwargs = merge_payload(kwargs, {"_extra_body": {"enable_thinking": depth is not ThinkingDepth.NONE}})
-                if depth is ThinkingDepth.NONE:
-                    if "max_tokens" in kwargs:
-                        kwargs["max_tokens"] = min(kwargs["max_tokens"], 131_072)
-                    return kwargs
-                kwargs["extra_body"].update(thinking_display="summarized", preserve_thinking=True)
-            effort = "xhigh" if depth is ThinkingDepth.MAX else depth.value
-            if thinking_depth is ThinkingDepth.NONE and model_id.startswith("gemini-3.") and "flash" in model_id:
-                effort = "minimal"
-            kwargs["reasoning_effort"] = effort
-            return kwargs
-
-        # Relays may expose a known OpenAI model without a local catalog entry.
+        effort = self._model_effort(dialect, thinking_depth)
         if dialect is ReasoningDialect.OPENAI_EFFORT:
-            effort = openai_reasoning_effort(self.llm.model_name, thinking_depth.value)
             if effort is not None:
                 kwargs["reasoning_effort"] = effort
                 return kwargs
             if not self._model_supports_reasoning():
                 return kwargs
 
-        if model_id.startswith(("kimi-k3.1", "minimax-m3.1-flash")) or model_id == "grok-4.7":
-            depth = self.resolve_effective_reasoning_depth(thinking_depth)
-            kwargs["reasoning_effort"] = "xhigh" if model_id == "grok-4.7" and depth is ThinkingDepth.MAX else depth.value
+        if dialect is ReasoningDialect.GLM_TOGGLE and effort is not None:
+            kwargs["reasoning_effort"] = effort
+            if model_id.startswith("glm-5.") and self._provider_name() != "dashscope":
+                merge_payload(kwargs, {"_extra_body": {"thinking": {"type": "enabled", "clear_thinking": False}}})
             return kwargs
-        if dialect is ReasoningDialect.GLM_TOGGLE and self.llm.model_name.lower().startswith("glm-5.3"):
-            return merge_payload(kwargs, {
-                "_kwargs": {"reasoning_effort": self.resolve_effective_reasoning_depth(thinking_depth).value},
-                "_extra_body": {"thinking": {"type": "enabled", "clear_thinking": False}},
-            })
+
+        if dialect is ReasoningDialect.DASHSCOPE_ENABLE and effort is not None:
+            merge_payload(kwargs, build_reasoning_payload(dialect, thinking_depth))
+            if thinking_depth is not ThinkingDepth.NONE:
+                kwargs["reasoning_effort"] = effort
+                if model_id == "qwen4-max":
+                    kwargs["extra_body"].update(thinking_display="summarized", preserve_thinking=True)
+            elif model_id in {"qwen4-max", "qwen4-35b-a3b"} and "max_tokens" in kwargs:
+                kwargs["max_tokens"] = min(kwargs["max_tokens"], 131_072)
+            return kwargs
 
         if (
             dialect is ReasoningDialect.DEEPSEEK_THINKING
@@ -341,8 +318,12 @@ class ProviderBridgeOptionsMixin:
                 for message in kwargs["messages"]
             ]
 
-        payload = build_reasoning_payload(dialect, thinking_depth)
-        return cast(Dict[str, Any], merge_payload(kwargs, payload))
+        if dialect is ReasoningDialect.DEEPSEEK_THINKING and self._provider_name() == "dashscope":
+            dialect = ReasoningDialect.DASHSCOPE_ENABLE
+        merge_payload(kwargs, build_reasoning_payload(dialect, thinking_depth))
+        if effort is not None and thinking_depth is not ThinkingDepth.NONE:
+            kwargs["reasoning_effort"] = effort
+        return kwargs
 
     def _cache_marked_system(self, system_prompt: str, *, cache_whole: bool = False) -> Any:
         """Build the system content with a prompt-cache breakpoint.

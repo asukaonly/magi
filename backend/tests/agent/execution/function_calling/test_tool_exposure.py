@@ -681,3 +681,28 @@ async def test_discovery_does_not_authorize_a_call_in_the_same_model_decision(ru
     assert outcome.status == "completed", outcome
     assert gateway.seen == ["find-relevant-tools", "file_read"]
     assert decisions == 3
+
+
+@pytest.mark.asyncio
+async def test_fast_chat_keeps_the_requested_minimum_for_the_wire(runtime, monkeypatch):
+    host, _, _ = runtime
+    orchestrator = FunctionCallingOrchestrator(
+        tool_registry=host.tool_registry,
+        llm_adapter=SimpleNamespace(model_name="gemini-helium", provider_name="gemini"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    sent = []
+
+    async def model_call(**kwargs):
+        sent.append(kwargs["thinking_depth"])
+        return {"content": "Ready."}
+
+    monkeypatch.setattr(orchestrator, "_call_llm_with_tools", model_call)
+    await run_agent(
+        orchestrator, turn=UserTurnInput(text="What time is it?"),
+        system_prompt="Provide a short response.", selected_tools=["current_time"],
+        user_id="alice", session_id="session-a",
+        reasoning_policy=ReasoningPolicy.from_preference(ReasoningPreference.FAST),
+    )
+    assert sent == [ThinkingDepth.NONE]
+    assert orchestrator.provider_bridge.resolve_effective_reasoning_depth(sent[0]) is ThinkingDepth.LOW

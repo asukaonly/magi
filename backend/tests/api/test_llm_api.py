@@ -223,7 +223,7 @@ def test_all_recommended_connections_use_the_expected_wire_protocol(monkeypatch)
                     else:
                         assert url == template["default_base_url"].rstrip("/") + "/chat/completions"
                         cap = ("max_completion_tokens" if provider_id in {"kimi", "minimax", "xiaomimimo", "grok"}
-                               or model_id == "qwen4-max" else "max_tokens")
+                               or model_id in {"qwen4-max", "qwen4-35b-a3b"} else "max_tokens")
                     assert set(payload) & {"max_output_tokens", "max_completion_tokens", "max_tokens"} == {cap}, model_id
 
 

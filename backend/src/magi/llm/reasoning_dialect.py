@@ -1,37 +1,8 @@
-"""Reasoning / thinking parameter dialect table.
+"""Default vendor dialects and model-specific effort controls for LLM calls.
 
-Different model vendors express the "how much reasoning to spend" knob
-in incompatible payload shapes:
-
-- OpenAI / OpenAI-compatible gateways use
-    ``reasoning_effort`` as a top-level kwarg when reasoning is enabled.
-- DeepSeek uses ``extra_body.thinking: {type: "enabled"|"disabled"}``
-    plus top-level ``reasoning_effort: "high" | "max"`` when thinking is
-    enabled.
-- Anthropic uses ``thinking: {type: "enabled", budget_tokens: N}`` as a
-  top-level kwarg with provider-specific token budgets per depth.
-- Alibaba DashScope / Bailian (vendor=DASHSCOPE) uses
-  ``extra_body.enable_thinking: bool``.
-- Zhipu GLM (vendor=GLM) uses ``extra_body.thinking: {type: "disabled"}``
-  and only supports an on/off toggle.
-- Grok (vendor=GROK) and Gemini (vendor=GEMINI) both expose a top-level
-  ``reasoning_effort`` on their OpenAI-compatible endpoints, so they map
-  to ``OPENAI_EFFORT`` (the builder omits the kwarg on NONE, which is
-  safe for models that cannot disable thinking).
-- Kimi (vendor=KIMI, Moonshot) and MiniMax (vendor=MINIMAX) use the
-  ``extra_body.thinking: {type: ...}`` toggle shape; they map to
-  ``GLM_TOGGLE``, which sends ``{type: "disabled"}`` on NONE and nothing
-  otherwise — matching their default-on behavior (a no-op on the
-  always-on variants).
-- Anything with no verified reasoning contract (vendor=GENERIC) maps to
-  ``NONE`` and gets no injected reasoning parameters.
-
-Historically the dialect was looked up by ``provider_name``. That broke
-on OneAPI / NewAPI gateways where a single ``provider`` entry proxies
-models from multiple vendors (``glm-4-plus`` + ``qwen-max`` + ``claude-*``
-under one URL): provider was no longer the right key. Dialect is now
-keyed off ``ModelVendor`` declared on the model itself, so the lookup
-is correct regardless of who hosts the endpoint.
+The endpoint selects the transport. A model's resolved vendor determines
+its dialect, including on multi-vendor gateways. Known model families can
+constrain the effort further or require controls from their hosting service.
 """
 
 from __future__ import annotations
@@ -120,16 +91,54 @@ def _deepseek_thinking_builder(depth: ThinkingDepth) -> Dict[str, Any]:
     if depth == ThinkingDepth.NONE:
         return {"_extra_body": {"thinking": {"type": "disabled"}}}
 
-    effort_map = {
-        ThinkingDepth.LOW: "high",
-        ThinkingDepth.MEDIUM: "high",
-        ThinkingDepth.HIGH: "high",
-        ThinkingDepth.MAX: "max",
-    }
     return {
-        "_kwargs": {"reasoning_effort": effort_map.get(depth, "high")},
+        "_kwargs": {"reasoning_effort": _three_level_effort(depth)},
         "_extra_body": {"thinking": {"type": "enabled"}},
     }
+
+
+def _three_level_effort(depth: ThinkingDepth) -> str:
+    if depth in {ThinkingDepth.NONE, ThinkingDepth.LOW}:
+        return "low"
+    return "max" if depth is ThinkingDepth.MAX else "high"
+
+
+def model_reasoning_effort(
+    dialect: ReasoningDialect, model_id: str, provider: str, depth: ThinkingDepth,
+) -> str | None:
+    """Return the exact effort sent for a known model, or defer to the dialect."""
+    model = model_id.lower()
+    requested = depth.value
+    if dialect is ReasoningDialect.GLM_TOGGLE:
+        if model.startswith(("glm-5.3", "glm-5.4", "kimi-k3.1")):
+            return _three_level_effort(depth)
+        if model.startswith(("kimi-k3.2", "minimax-m3.1-flash", "minimax-m4")):
+            return "low" if depth is ThinkingDepth.NONE else requested
+    if dialect is ReasoningDialect.DEEPSEEK_THINKING:
+        if depth is ThinkingDepth.NONE or (provider == "minimax" and model == "deepseek-flash"):
+            return requested
+        if provider == "dashscope" and model == "deepseek-v4-pro" and depth is ThinkingDepth.LOW:
+            return "high"
+        return _three_level_effort(depth)
+    if dialect is ReasoningDialect.DASHSCOPE_ENABLE:
+        if model in {"qwen4-max", "qwen4-35b-a3b"}:
+            return {"medium": "high", "max": "xhigh"}.get(requested, requested)
+        if model.startswith(("qwen3.8-max", "qwen3.8-flash", "qwen3.6-flash")):
+            return "xhigh" if depth in {ThinkingDepth.HIGH, ThinkingDepth.MAX} else requested
+    if dialect is ReasoningDialect.OPENAI_EFFORT:
+        if model.startswith(("gemini-3.", "gemini-4-")) or model == "gemini-helium":
+            if depth is ThinkingDepth.NONE:
+                if model == "gemini-helium" or (model.startswith("gemini-3.") and "flash" in model):
+                    return "minimal"
+                return "low"
+            if depth is ThinkingDepth.MAX:
+                return "xhigh" if model in {"gemini-4-neon", "gemini-4-hydrogen", "gemini-helium"} else "high"
+            return requested
+        if model == "grok-4.3":
+            return "medium" if depth in {ThinkingDepth.HIGH, ThinkingDepth.MAX} else requested
+        if model in {"grok-4.5", "grok-4.6", "grok-4.7"}:
+            return {"none": "low", "max": "xhigh"}.get(requested, requested)
+    return None
 
 
 # Anthropic exposes budgeted "extended thinking" via a token budget per
@@ -218,5 +227,6 @@ __all__ = [
     "anthropic_thinking_is_adaptive_only",
     "build_reasoning_payload",
     "merge_payload",
+    "model_reasoning_effort",
     "resolve_dialect",
 ]

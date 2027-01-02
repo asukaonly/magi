@@ -102,7 +102,9 @@ async def _request_answer(
     response = await host._call_llm_without_tools(
         system_prompt=system_prompt,
         messages=messages,
-        thinking_depth=thinking_depth,
+        thinking_depth=(
+            state.reasoning_state.requested_depth if state.reasoning_state is not None else thinking_depth
+        ),
         json_mode=request.final_response_json_mode,
         timeout_seconds=request.llm_timeout_seconds,
         session_id=request.session_id,

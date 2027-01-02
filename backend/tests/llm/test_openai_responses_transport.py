@@ -98,7 +98,7 @@ async def test_native_tool_roundtrip_retains_reasoning_and_usage(stream, model, 
     path, request = requests[0]
     assert path == "/v1/responses"
     assert request["reasoning"]["effort"] == effort
-    assert request["max_output_tokens"] == 8192
+    assert request["max_output_tokens"] == (16_384 if depth is ThinkingDepth.NONE else 8_192)
     assert "max_completion_tokens" not in request
     assert request["store"] is False
     assert "temperature" not in request and "max_tokens" not in request

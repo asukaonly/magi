@@ -302,7 +302,10 @@ async def create_completion(client: Any, *, provider: str, **kwargs: Any) -> Any
     if kwargs.get("max_tokens") is None:
         kwargs.pop("max_tokens", None)
     model = _model_family(kwargs["model"])
-    if model.startswith(("kimi-k3.1", "minimax-m3.1-flash")):
+    hosted_flash = provider == "minimax" and model == "deepseek-flash"
+    if model.startswith(("kimi-k3.1", "kimi-k3.2", "minimax-m3.1-flash", "minimax-m4")) or (
+        hosted_flash and kwargs.get("extra_body", {}).get("thinking", {}).get("type") != "disabled"
+    ):
         for key in ("temperature", "top_p", "n", "presence_penalty", "frequency_penalty"):
             kwargs.pop(key, None)
     if model.startswith("mimo-v2.6"):
@@ -320,7 +323,8 @@ async def create_completion(client: Any, *, provider: str, **kwargs: Any) -> Any
             kwargs["stream_options"] = {**(kwargs.get("stream_options") or {}), "include_usage": True}
         reasoning_chat = _OPENAI_REASONING_CHAT.match(model)
         if "max_tokens" in kwargs and (
-            reasoning_chat or model == "qwen4-max" or model.startswith(("mimo-v2.6", "kimi-k3.1", "minimax-m3", "grok-4"))
+            reasoning_chat or hosted_flash or model in {"qwen4-max", "qwen4-35b-a3b"}
+            or model.startswith(("mimo-v2.6", "kimi-k3.1", "kimi-k3.2", "minimax-m3", "minimax-m4", "grok-4"))
         ):
             kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
         if reasoning_chat:

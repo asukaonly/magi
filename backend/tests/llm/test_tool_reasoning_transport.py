@@ -75,9 +75,10 @@ async def test_host_read_followup_uses_provider_tool_protocol(preference, stream
         assert request["thinking"] == {"type": "disabled"}
         assert "reasoning_content" not in host
     else:
-        assert effective is ThinkingDepth.HIGH
+        expected = ThinkingDepth.LOW if preference is ReasoningPreference.AUTO else ThinkingDepth.HIGH
+        assert effective is expected
         assert request["thinking"] == {"type": "enabled"}
-        assert request["reasoning_effort"] == "high"
+        assert request["reasoning_effort"] == expected.value
         assert host["reasoning_content"] == ""
 
 

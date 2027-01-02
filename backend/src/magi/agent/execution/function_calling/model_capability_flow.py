@@ -170,7 +170,9 @@ class FunctionCallingModelCapabilityFlow:
                 response = await self._host._call_llm_without_tools(
                     system_prompt=state.effective_system_prompt,
                     messages=grounding_messages,
-                    thinking_depth=thinking_depth,
+                    thinking_depth=(
+                        state.reasoning_state.requested_depth if state.reasoning_state is not None else thinking_depth
+                    ),
                     json_mode=True,
                     timeout_seconds=run_input.llm_timeout_seconds,
                     session_id=run_input.session_id,

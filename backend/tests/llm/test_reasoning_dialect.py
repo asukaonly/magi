@@ -43,7 +43,7 @@ _VENDOR_PAYLOADS = [
         ModelVendor.DEEPSEEK,
         (
             {"extra_body": {"thinking": {"type": "disabled"}}},
-            {"reasoning_effort": "high", "extra_body": {"thinking": {"type": "enabled"}}},
+            {"reasoning_effort": "low", "extra_body": {"thinking": {"type": "enabled"}}},
             {"reasoning_effort": "high", "extra_body": {"thinking": {"type": "enabled"}}},
             {"reasoning_effort": "high", "extra_body": {"thinking": {"type": "enabled"}}},
             {"reasoning_effort": "max", "extra_body": {"thinking": {"type": "enabled"}}},

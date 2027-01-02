@@ -880,7 +880,7 @@ def test_current_mandatory_thinking_models_preserve_effort(model, depth):
     assert result["thinking"] == {"type": "adaptive"}
     assert result["output_config"]["effort"] == ("low" if depth is ThinkingDepth.NONE else depth.value)
     assert not {"temperature", "top_p", "top_k"} & result.keys()
-    assert result["max_tokens"] == (8_192 if depth is ThinkingDepth.NONE else 4_096)
+    assert result["max_tokens"] == (16_384 if depth is ThinkingDepth.NONE else 4_096)
 
 
 def test_current_optional_thinking_model_explicitly_disables_thinking():
@@ -890,7 +890,7 @@ def test_current_optional_thinking_model_explicitly_disables_thinking():
     assert "temperature" not in result
 
 
-@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash", "glm-5.3-flashx"])
+@pytest.mark.parametrize("model", ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.3-flashx"])
 @pytest.mark.parametrize("depth,effort", [(ThinkingDepth.NONE, "low"), (ThinkingDepth.MEDIUM, "high"), (ThinkingDepth.MAX, "max")])
 def test_current_glm_models_always_think(model, depth, effort):
     bridge = LLMProviderBridge(DummyLLMAdapter(model=model, provider="glm"))
@@ -926,7 +926,10 @@ async def test_tool_roundtrip_preserves_provider_reasoning():
     assert streamed.provider_response.assistant_message["encrypted_content"] == "whole-frame"
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider,model", [("kimi", "kimi-k3.1-pro"), ("minimax", "MiniMax-M3.1-Flash")])
+@pytest.mark.parametrize("provider,model", [
+    ("kimi", "kimi-k3.1-pro"), ("kimi", "kimi-k3.2-flash"), ("minimax", "MiniMax-M3.1-Flash"),
+    ("minimax", "MiniMax-M4"), ("minimax", "MiniMax-M4-Highspeed"),
+])
 @pytest.mark.parametrize("depth,expected", [(ThinkingDepth.NONE, "low"), (ThinkingDepth.LOW, "low"), (ThinkingDepth.MAX, "max")])
 async def test_new_always_on_models_use_effort_without_sampling(provider, model, depth, expected):
     response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="hello", tool_calls=[]), finish_reason="stop")])
@@ -982,6 +985,17 @@ async def test_current_mimo_uses_supported_thinking_and_output_limit(depth, disa
 
 @pytest.mark.parametrize("model,provider,depth,effort", [
     ("gemini-4-neon", "gemini", ThinkingDepth.MAX, "xhigh"),
+    ("gemini-helium", "gemini", ThinkingDepth.MAX, "xhigh"),
+    ("gemini-helium", "gemini", ThinkingDepth.NONE, "minimal"),
+    ("gemini-4-carbon", "gemini", ThinkingDepth.MAX, "high"),
+    ("grok-4.3", "grok", ThinkingDepth.NONE, "none"),
+    ("grok-4.3", "grok", ThinkingDepth.MAX, "medium"),
+    ("grok-4.7", "grok", ThinkingDepth.MAX, "xhigh"),
+    ("kimi-k3.1-pro", "kimi", ThinkingDepth.MEDIUM, "high"),
+    ("kimi-k3.2-flash", "kimi", ThinkingDepth.MEDIUM, "medium"),
+    ("qwen4-35b-a3b", "dashscope", ThinkingDepth.MEDIUM, "high"),
+    ("qwen3.8-flash", "dashscope", ThinkingDepth.MEDIUM, "medium"),
+    ("qwen3.8-flash", "dashscope", ThinkingDepth.HIGH, "xhigh"),
     ("gemini-4-hydrogen", "gemini", ThinkingDepth.NONE, "low"),
     ("gemini-3.5-flash-lite", "gemini", ThinkingDepth.NONE, "minimal"),
     ("qwen4-max", "dashscope", ThinkingDepth.MEDIUM, "high"),
@@ -995,7 +1009,9 @@ def test_model_specific_reasoning_options(model, provider, depth, effort):
     if provider == "dashscope":
         assert options["extra_body"]["enable_thinking"] is (effort is not None)
     elif depth is ThinkingDepth.NONE:
-        assert options["max_tokens"] > 32
+        assert options["max_tokens"] == (32 if effort == "none" else 16_384)
+    projected = {"minimal": "low", "xhigh": "max", None: "none"}.get(effort, effort)
+    assert bridge.resolve_effective_reasoning_depth(depth).value == projected
 
 
 @pytest.mark.asyncio
@@ -1089,3 +1105,36 @@ async def test_model_options_cannot_shift_into_a_different_positional_argument(e
     with pytest.raises(TypeError):
         await getattr(LLMProviderBridge(llm), entry)(*args, 2048, 0.1, True)
     assert not llm.chat_kwargs
+
+
+@pytest.mark.parametrize("model,provider,vendor,depth,expected", [
+    ("gemini-helium", "custom", "generic", ThinkingDepth.MAX, {}),
+    ("MiniMax-M4", "custom", "generic", ThinkingDepth.NONE, {}),
+    ("glm-5.4", "dashscope", "glm", ThinkingDepth.NONE, {"reasoning_effort": "low"}),
+    ("deepseek-v4.1-flash", "dashscope", "deepseek", ThinkingDepth.NONE,
+     {"extra_body": {"enable_thinking": False}}),
+    ("deepseek-v4.1-flash", "dashscope", "deepseek", ThinkingDepth.LOW,
+     {"extra_body": {"enable_thinking": True}, "reasoning_effort": "low"}),
+    ("DeepSeek-Flash", "minimax", "deepseek", ThinkingDepth.MEDIUM,
+     {"extra_body": {"thinking": {"type": "enabled"}}, "reasoning_effort": "medium"}),
+])
+def test_hosted_reasoning_respects_endpoint_and_explicit_vendor(model, provider, vendor, depth, expected):
+    from magi.config.models import ModelVendor
+
+    adapter = DummyLLMAdapter(model=model, provider=provider)
+    adapter._model_vendor_override = ModelVendor(vendor)
+    bridge = LLMProviderBridge(adapter)
+    assert bridge._operations._apply_provider_options({}, depth) == expected
+    assert bridge.resolve_effective_reasoning_depth(depth).value == expected.get("reasoning_effort", "none")
+
+
+@pytest.mark.parametrize("window,limit,expected", [
+    (None, None, 16_384), (128_000, 2_048, 2_048), (16_384, None, 4_096),
+])
+def test_mandatory_thinking_floor_respects_capacity_and_context(window, limit, expected):
+    from magi.llm.model_context import ModelContextProfile
+
+    adapter = DummyLLMAdapter(model="grok-4.7", provider="grok")
+    adapter.model_context = ModelContextProfile("grok", "grok-4.7", window, limit)
+    result = LLMProviderBridge(adapter)._operations._apply_provider_options({"max_tokens": 32}, ThinkingDepth.NONE)
+    assert result["max_tokens"] == expected

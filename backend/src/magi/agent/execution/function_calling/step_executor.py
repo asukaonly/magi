@@ -216,7 +216,9 @@ class FunctionCallingStepExecutor:
                 system_prompt=state.effective_system_prompt,
                 messages=state.messages,
                 tools=state.tools,
-                thinking_depth=thinking_depth,
+                thinking_depth=(
+                    state.reasoning_state.requested_depth if state.reasoning_state is not None else thinking_depth
+                ),
                 timeout_seconds=llm_timeout_seconds,
                 session_id=ctx.session_id,
                 turn_id=ctx.turn_id,
