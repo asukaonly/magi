@@ -2254,7 +2254,11 @@ def test_ready_runtime_receives_only_relevant_updates(monkeypatch, change, expec
     assert [mock.await_count for mock in (init, llm, channels)] == [int(expected)] * 3
 
 
-def test_core_reasoning_choices_follow_the_saved_connection_and_are_read_only():
+def test_core_reasoning_choices_follow_the_saved_connection_and_are_read_only(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(config_module, "_refresh_or_initialize_runtime_after_config_update", AsyncMock())
+    monkeypatch.setattr(config_module, "_enqueue_runtime_channels_refresh_command", AsyncMock())
     client = _config_client()
     body = client.get("/config/").json()["data"]
     body["llm"]["providers"]["chat"] = {
