@@ -9,7 +9,6 @@ import json
 
 from ..memory.reflection_evidence import journal_digest
 from ..memory.chat_learning import chat_learning_scope
-from .reflection_models import ReflectionDraft
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,17 +50,19 @@ def feedback_anchors(material: Mapping[str, dict]) -> dict[str, FeedbackAnchor |
     return anchors
 
 
-def feedback_targets(draft: ReflectionDraft, material: Mapping[str, dict]) -> dict[str, str] | None:
-    """Bind each reviewed answer to its selected bubble. None means invalid feedback."""
-    anchors = feedback_anchors(material)
+def feedback_targets(
+    kind: str, cited: set[str], anchors: Mapping[str, FeedbackAnchor | None],
+) -> dict[str, str] | None:
+    """Only a linked self-review can select a reply restricted to feedback bubbles."""
     targets: dict[str, str] = {}
-    cited = {citation.event_id for citation in draft.citations}
     for identity in cited.intersection(anchors):
         anchor = anchors[identity]
-        if not anchor or draft.kind != "self_review" or anchor.target_event_id not in cited:
+        if not anchor or kind != "self_review" or anchor.target_event_id not in cited:
             return None
         if targets.setdefault(anchor.target_event_id, anchor.bubble) != anchor.bubble:
             return None
+    if any(a and a.target_event_id in cited and a.target_event_id not in targets for a in anchors.values()):
+        return None
     return targets
 
 

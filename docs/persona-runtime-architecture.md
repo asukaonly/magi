@@ -864,8 +864,17 @@ forget barriers.
 
 The generator sees messages in occurrence order. The host assigns local
 session, turn and message references (for example `u1` and `a2`). A missing
-or ambiguous user turn cannot be paired with a nearby reply. The generator
-selects self-contained quotations before interpreting them. It must include
+or ambiguous user turn cannot be paired with a nearby reply. A proposal
+selects an ordered list of `sources`. A local message reference selects
+the complete short message. The host copies the original words. Long
+messages and user messages containing non-prose blocks carry
+`excerpt_required`. For those, the model must select a self-contained
+literal `excerpt`. Gaps between eligible prose blocks remain visible as
+`context_only` markers without the excluded text. The host checks each
+selection against the original, without joining across gaps, expanding
+partial quotations or adding uncited messages.
+
+The generator selects evidence before interpreting it. It must include
 the original speaker, scope, framing and any correction the entry relies on.
 Topic, content and applicability must agree on whose experience is described.
 Use neutral references unless user testimony identifies the person's gender
@@ -929,11 +938,15 @@ explicit relationship or general feedback, the chat owner verifies the scope
 and quoted message against the saved receipt. The journal admits the pair
 only when the original question and complete answer are still in its
 authorized, same-persona window. It identifies the selected bubble within
-that answer using verified transcript boundaries. A missing, changed or
-out-of-window target withholds the feedback and its response.
+that answer using verified transcript boundaries. Generation sees only
+the selected bubbles on that target. A missing, changed or out-of-window
+target withholds the feedback and its response.
 
-A thought citing explicit feedback must be a self-review with both the user's
-words and an excerpt of that exact bubble. The reviewer receives the link.
+A thought citing either side of this pair must be a self-review with
+both the user's feedback and that exact bubble or an excerpt of it.
+Selecting the target by reference resolves to the bubble identified by
+the cited feedback. Conflicting selections of different bubbles from the
+same reply cannot be combined in one thought. The reviewer receives the link.
 When it needs context for that answer, it sees only the selected bubble.
 Feedback never lets the journal set preferences, grant permissions or
 change persona configuration. The generation

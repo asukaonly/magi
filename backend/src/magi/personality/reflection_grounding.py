@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from ..events.literals import mask_quoted
 from ..memory.authorship import HistoryDocumentSpanKind, classify_history_document_spans
 from .reflection_feedback import feedback_anchors, feedback_targets
-from .reflection_models import MAX_CITATION_CHARS, ReflectionCitation, ReflectionDraft
+from .reflection_models import (
+    MAX_CITATION_CHARS, MAX_QUOTE_CHARS, ReflectionCitation, ReflectionDraft, ReflectionExcerpt, ReflectionProposal,
+)
 
 MAX_MESSAGE_CHARS = 1_800
 
@@ -68,6 +70,37 @@ def dialogue_window(material: list[dict]) -> dict[str, dict]:
     return result
 
 
+def generation_events(window: Mapping[str, dict]) -> list[dict]:
+    """Expose selectable text without splicing across gaps or showing sibling reply bubbles."""
+    bubbles: dict[str, dict[str, None]] = {}
+    for message in window.values():
+        if anchor := message.get("reply_feedback"):
+            bubbles.setdefault(anchor["target_event_id"], {})[anchor["bubble"]] = None
+
+    events = []
+    for message in window.values():
+        event = message.copy()
+        text = message["content"]
+        if selected := bubbles.get(message["event_id"]):
+            event.update(content=list(selected), selected_bubbles_only=True)
+            if any(len(bubble) > MAX_QUOTE_CHARS for bubble in selected):
+                event["excerpt_required"] = True
+        else:
+            if message["author"] == "user":
+                spans = classify_history_document_spans(text)
+                if any(span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE for span in spans):
+                    event["content"] = [
+                        {"prose": text[s.start:s.end]} if s.kind is HistoryDocumentSpanKind.AUTHOR_PROSE
+                        else {"context_only": None}
+                        for s in spans
+                    ]
+                    event["excerpt_required"] = True
+            if len(text) > MAX_QUOTE_CHARS:
+                event["excerpt_required"] = True
+        events.append(event)
+    return events
+
+
 def _authored_context(text: str, quote: str) -> str | None:
     """Keep every possible match inside one authored span, without joining over omitted text."""
     first = text.find(quote)
@@ -91,10 +124,13 @@ def _authored_context(text: str, quote: str) -> str | None:
 
 def grounded_contexts(draft: ReflectionDraft, material: Mapping[str, dict]) -> list[str] | None:
     """Validate the same literal evidence on publication, read and reuse."""
+    cited = {ref.event_id for ref in draft.citations}
+    targets = feedback_targets(draft.kind, cited, feedback_anchors(material))
+    return _contexts(draft, material, targets) if targets is not None else None
+
+
+def _contexts(draft: ReflectionDraft, material: Mapping[str, dict], targets: Mapping[str, str]) -> list[str] | None:
     if sum(len(ref.quote) for ref in draft.citations) > MAX_CITATION_CHARS:
-        return None
-    targets = feedback_targets(draft, material)
-    if targets is None:
         return None
     authors = set()
     contexts = []
@@ -125,18 +161,30 @@ class GroundedThought:
 
 
 def ground_proposals(
-    proposals: list[ReflectionDraft], window: Mapping[str, dict], material: Mapping[str, dict],
+    proposals: list[ReflectionProposal], window: Mapping[str, dict], material: Mapping[str, dict],
 ) -> list[GroundedThought]:
     """Resolve only references issued for this generation, independently for each proposal."""
     originals = {item["event_id"]: key for key, item in window.items()}
+    anchors = feedback_anchors(material)
     result = []
     for proposal in proposals:
-        if any(c.event_id not in originals for c in proposal.citations):
+        if any(ref.event_id not in originals for ref in proposal.sources):
             continue
-        draft = proposal.model_copy(update={"citations": [
-            ReflectionCitation(event_id=originals[c.event_id], quote=c.quote) for c in proposal.citations
-        ]})
-        contexts = grounded_contexts(draft, material)
+        ids = [originals[ref.event_id] for ref in proposal.sources]
+        targets = feedback_targets(proposal.kind, set(ids), anchors)
+        if targets is None:
+            continue
+        quotes = [
+            ref.excerpt if isinstance(ref, ReflectionExcerpt) else targets.get(key, window[key]["content"])
+            for ref, key in zip(proposal.sources, ids, strict=True)
+        ]
+        if any(not quote or len(quote) > MAX_QUOTE_CHARS for quote in quotes):
+            continue
+        draft = ReflectionDraft(
+            **proposal.model_dump(exclude={"sources"}),
+            citations=[ReflectionCitation(event_id=key, quote=q) for key, q in zip(ids, quotes, strict=True)],
+        )
+        contexts = _contexts(draft, material, targets)
         if contexts is not None:
             result.append(GroundedThought(draft, contexts))
     return result

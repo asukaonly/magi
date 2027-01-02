@@ -19,7 +19,7 @@ from ..memory.reflection_evidence import JournalEvidenceReader
 from .persona_repository import PersonaRepository
 from .reflection_feedback import journal_digests
 from .reflection_grounding import (
-    MAX_MESSAGE_CHARS, dialogue_window, ground_proposals, grounded_contexts, message_order, review_records,
+    MAX_MESSAGE_CHARS, dialogue_window, generation_events, ground_proposals, grounded_contexts, message_order, review_records,
 )
 from .reflection_inference import generate_reflections, review_reflections
 from .reflection_lineage import ReflectionLineage, build_lineage
@@ -406,7 +406,7 @@ class PersonaJournalService:
                 prompt = json.dumps({
                     "persona": {"name": source.name, "identity_core": source.identity_core.to_dict()},
                     "previous_thoughts": previous_thoughts,
-                    "events": list(window.values()),
+                    "events": generation_events(window),
                 }, ensure_ascii=False)
                 batch = await generate_reflections(prompt, before_dispatch)
                 candidates = [

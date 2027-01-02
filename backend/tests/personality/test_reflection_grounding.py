@@ -5,8 +5,17 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from magi.personality.reflection_grounding import dialogue_window, ground_proposals, grounded_contexts, review_records
-from magi.personality.reflection_models import ReflectionDraft
+from magi.personality.reflection_grounding import (
+    dialogue_window, generation_events, ground_proposals, grounded_contexts, review_records,
+)
+from magi.personality.reflection_models import ReflectionBatch, ReflectionDraft, ReflectionProposal
+
+
+def _proposal(content, *sources, kind="perspective"):
+    return ReflectionProposal(
+        kind=kind, topic="Conversation", content=content, applicability="When relevant",
+        sources=[{"event_id": x} if isinstance(x, str) else {"event_id": x[0], "excerpt": x[1]} for x in sources],
+    )
 
 
 def _draft(content, *quotes, kind="perspective"):
@@ -43,13 +52,13 @@ def test_real_user_quote_and_review_of_own_mistake_remain_eligible(events):
 
 
 def test_only_local_references_are_bound_and_each_entry_keeps_its_own_sources(events):
-    one = _draft("我猜错了。", ("a2", "他肯定回你一句"), kind="self_review")
-    two = _draft("两个人坐着也好。", ("u3", "我俩就坐那儿晒太阳呗"))
+    one = _proposal("我猜错了。", ("a2", "他肯定回你一句"), kind="self_review")
+    two = _proposal("两个人坐着也好。", ("u3", "我俩就坐那儿晒太阳呗"))
     window = dialogue_window([
         dict(events[key], event_id=key, session_id="original", turn_id=turn, timestamp=i)
         for i, (key, turn) in enumerate([("user", "a"), ("reply", "a"), ("other", "b")])
     ])
-    forged = _draft("A real ID outside the prompt", ("user", "门口"))
+    forged = _proposal("A real ID outside the prompt", ("user", "门口"))
     grounded = ground_proposals([one, forged, two], window, events)
     assert [item.draft.citations[0].event_id for item in grounded] == ["reply", "other"]
     thoughts = review_records(grounded, window)
@@ -88,7 +97,7 @@ def test_isolated_user_quote_can_be_a_script_or_retracted_in_the_same_session():
         for i, (session, turn, author, text) in enumerate(messages)
     }
     window = dialogue_window(list(events.values()))
-    drafts = ground_proposals([_draft("用户叫林宇。", ("u5", "我叫林宇。"))], window, events)
+    drafts = ground_proposals([_proposal("用户叫林宇。", ("u5", "我叫林宇。"))], window, events)
     record, = review_records(drafts, window)
     assert [c["event_id"] for c in record["citations"]] == ["u5"]
     assert record["attribution_context"] == [
@@ -116,7 +125,7 @@ def test_each_quote_retains_its_uncited_setup_and_correction(other, expected_ord
         ])
     }
     window = dialogue_window(list(events.values()))
-    draft = _draft("The user lives in Venice.", *[(k, events[k]["content"]) for k in (other, "u3")])
+    draft = _proposal("The user lives in Venice.", *[(k, events[k]["content"]) for k in (other, "u3")])
     record, = review_records(ground_proposals([draft], window, events), window)
     assert [m["order"] for m in record["attribution_context"]] == expected_orders
     assert [c["event_id"] for c in record["citations"]] == [other, "u3"]
@@ -133,7 +142,7 @@ def test_late_answer_cannot_frame_an_earlier_statement():
         ])
     }
     window = dialogue_window(list(events.values()))
-    draft = _draft("The user lives in Venice.", ("u2", "I live in Venice."))
+    draft = _proposal("The user lives in Venice.", ("u2", "I live in Venice."))
     record, = review_records(ground_proposals([draft], window, events), window)
     assert [m["content"] for m in record["attribution_context"]] == ["Ready."]
 
@@ -148,9 +157,9 @@ def test_quote_budget_belongs_to_one_entry_and_applies_on_read():
     events["f"]["content"] = "ff"
     window = dialogue_window(list(events.values()))
     refs = [(f"u{i}", q) for i, q in enumerate(quotes, 1)]
-    exact = _draft("At the limit", *refs)
-    over = _draft("Over the limit", *refs[:-1], ("u6", "ff"))
-    wrong = _draft("Forged final quote", *refs[:-1], ("u6", "x"))
+    exact = _proposal("At the limit", *refs)
+    over = _proposal("Over the limit", *refs[:-1], ("u6", "ff"))
+    wrong = _proposal("Forged final quote", *refs[:-1], ("u6", "x"))
     kept, = ground_proposals([over, exact, wrong], window, events)
     assert kept.draft.content == "At the limit"
     assert grounded_contexts(kept.draft, events)
@@ -164,6 +173,61 @@ def test_quotes_remain_bounded_by_source_window_and_excerpt_size():
         _draft("Too many", *[(f"u{i}", "x") for i in range(1, 26)])
     with pytest.raises(ValidationError):
         _draft("Too long", ("u1", "x" * 501))
+
+
+@pytest.mark.parametrize("invalid", [
+    {"citations": [{"event_id": "u1", "quote": "old"}]},
+    {"sources": [{"event_id": "u1", "quote": "old"}]},
+    {"sources": [{"event_id": "u1", "excerpt": None}]},
+    {"sources": ["u1"]},
+    {"sources": []},
+    {"sources": [{"event_id": "u1"}] * 25},
+])
+def test_source_selection_requires_explicit_message_or_excerpt_objects(invalid):
+    fields = _proposal("A thought", "u1").model_dump(exclude={"sources"})
+    with pytest.raises(ValidationError):
+        ReflectionBatch.model_validate({"thoughts": [fields | invalid]})
+
+
+def test_long_sources_require_a_bounded_excerpt_without_losing_other_entries():
+    short = "文" * 500
+    long = "a" * 501 + " My friend collects maps."
+    events = {
+        k: dict(event_id=k, session_id="s", turn_id="t", source="chat", author_type=author, content=text, timestamp=i)
+        for i, (k, author, text) in enumerate([("user", "user", short), ("reply", "assistant", long)])
+    }
+    window = dialogue_window(list(events.values()))
+    first, second = generation_events(window)
+    assert first["content"] == short and "excerpt_required" not in first
+    assert second["content"] == long and second["excerpt_required"] is True
+    for invalid in ("a2", ("a2", "a" * 501), ("a2", "")):
+        proposals = [
+            _proposal("Too much", invalid, kind="self_review"),
+            _proposal("Select", "u1", ("a2", "My friend collects maps."), kind="self_review"),
+        ]
+        kept, = ground_proposals(proposals, window, events)
+        assert [ref.quote for ref in kept.draft.citations] == [short, "My friend collects maps."]
+        assert kept.contexts == [short, long]
+
+
+def test_mixed_sources_hide_untrusted_blocks_and_preserve_exact_prose_boundaries():
+    text = "We work here.\n\n> Private transcript.\n\nMy name is Lea."
+    event = dict(event_id="raw", session_id="s", turn_id="t", timestamp=1,
+                 source="chat", author_type="user", content=text)
+    window = dialogue_window([event])
+    view, = generation_events(window)
+    assert view["excerpt_required"] is True
+    assert view["content"] == [{"prose": "We work here.\n\n"}, {"context_only": None}, {"prose": "\nMy name is Lea."}]
+    assert window["raw"]["content"] == text
+    proposals = [
+        _proposal("Whole", "u1"),
+        _proposal("Hidden", ("u1", "Private transcript.")),
+        _proposal("Joined", ("u1", "We work here.\n\n\nMy name is Lea.")),
+        _proposal("Name", ("u1", "My name is Lea.")),
+    ]
+    kept, = ground_proposals(proposals, window, {"raw": event})
+    assert kept.draft.content == "Name"
+    assert kept.contexts == ["\nMy name is Lea."]
 
 
 def test_uncited_transcript_feedback_and_its_target_cannot_expand_review():
@@ -186,10 +250,42 @@ def test_uncited_transcript_feedback_and_its_target_cannot_expand_review():
     }
     window = dialogue_window(list(events.values()))
     assert "reply_feedback" in window["feedback"]
-    drafts = [_draft("One", ("u2", "First")), _draft("Two", ("u6", "Last"))]
+    drafts = [_proposal("One", ("u2", "First")), _proposal("Two", ("u6", "Last"))]
     records = review_records(ground_proposals(drafts, window, events), window)
     assert len(records) == 2
     assert all("attribution_context" not in t for t in records)
+
+
+def test_whole_reply_resolves_only_the_bubble_bound_by_each_entry():
+    parts = {"one": "First.", "two": "Second.", "three": "Third."}
+    events = {
+        key: dict(event_id=key, user_id="u", session_id="s", turn_id=turn, author_type=role,
+                  source="chat", content=text, timestamp=i)
+        for i, (key, turn, role, text) in enumerate([
+            ("question", "1", "user", "Tell me more."),
+            ("answer", "1", "assistant", " ".join(parts.values())),
+            ("one", "2", "user", "I like this one."),
+            ("three", "3", "user", "That one misses my point."),
+        ])
+    }
+    events["answer"]["_journal_reply_parts"] = parts
+    for key in ("one", "three"):
+        events[key]["metadata_json"] = {
+            "reply_feedback_scope": "user", "feedback_target_turn_id": "1", "feedback_target_message_id": key,
+        }
+    window = dialogue_window(list(events.values()))
+    assert generation_events(window)[1]["content"] == ["First.", "Third."]
+    proposals = [
+        _proposal("First", "a2", "u3", kind="self_review"),
+        _proposal("Both", "a2", "u3", "u4", kind="self_review"),
+        _proposal("Third", "u4", "a2", kind="self_review"),
+    ]
+    first, third = ground_proposals(proposals, window, events)
+    assert first.draft.citations[0].quote == "First."
+    assert third.draft.citations[1].quote == "Third."
+    assert "Second." not in json.dumps(review_records([first, third], window))
+    third.draft.citations.pop(0)
+    assert grounded_contexts(third.draft, events) is None
 
 
 @pytest.mark.parametrize(("text", "quote"), [
@@ -202,7 +298,7 @@ def test_clipped_quote_cannot_hide_subject_or_negation(events, text, quote):
     user = dict(events["user"], event_id="original", session_id="private", turn_id="turn",
                 timestamp=1, content=text + "\n\n> excluded transcript")
     window = dialogue_window([user])
-    grounded = ground_proposals([_draft("View", ("u1", quote))], window, {"original": user})
+    grounded = ground_proposals([_proposal("View", ("u1", quote))], window, {"original": user})
     thought, = review_records(grounded, window)
     citation, = thought["citations"]
     assert citation["quote"] == quote and citation["context"].strip() == text

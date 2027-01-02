@@ -15,18 +15,36 @@ class ReflectionCitation(BaseModel):
     quote: str = Field(min_length=1, max_length=MAX_QUOTE_CHARS)
 
 
-class ReflectionDraft(BaseModel):
+class ReflectionText(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["perspective", "self_review", "open_question"]
     topic: str = Field(min_length=1, max_length=120)
     content: str = Field(min_length=1, max_length=1200)
     applicability: str = Field(min_length=1, max_length=400)
+
+
+class ReflectionSource(BaseModel):
+    """Select a complete message by its request-local reference."""
+
+    model_config = ConfigDict(extra="forbid")
+    event_id: str = Field(min_length=1)
+
+
+class ReflectionExcerpt(ReflectionSource):
+    excerpt: str
+
+
+class ReflectionProposal(ReflectionText):
+    sources: list[ReflectionExcerpt | ReflectionSource] = Field(min_length=1, max_length=JOURNAL_WINDOW_SIZE)
+
+
+class ReflectionDraft(ReflectionText):
     citations: list[ReflectionCitation] = Field(min_length=1, max_length=JOURNAL_WINDOW_SIZE)
 
 
 class ReflectionBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    thoughts: list[ReflectionDraft] = Field(max_length=3)
+    thoughts: list[ReflectionProposal] = Field(max_length=3)
 
 
 class ReflectionVerdict(BaseModel):

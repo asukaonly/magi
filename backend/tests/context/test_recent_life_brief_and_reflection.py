@@ -605,14 +605,14 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
             "topic": "深夜爵士放松",
             "content": "用户夜间经常借爵士乐舒缓压力。",
             "applicability": "聊到深夜听歌或放松方式时",
-            "citations": [{"event_id": "u1", "quote": "深夜循环听爵士乐"}],
+            "sources": [{"event_id": "u1"}],
         },
         {
             "kind": "open_question",
             "topic": "周末数据库迁移",
             "content": "数据库迁移的窗口安排是否需要提前备份验证。",
             "applicability": "讨论数据库变更计划时",
-            "citations": [{"event_id": "u2", "quote": "数据库迁移放到周末"}],
+            "sources": [{"event_id": "u2"}],
         },
     ]
     service = PersonaJournalService(

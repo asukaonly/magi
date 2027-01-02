@@ -297,7 +297,10 @@ unchanged. Settings has no standalone `/settings` route.
 The persona page shows **Recent thoughts** with perspective, reflection and open
 question labels. Users can inspect evidence, stop using an interpretation, or carry
 it into a chat draft after selecting that persona. Evidence distinguishes
-your messages from persona replies in chronological order. Feedback on one
+your messages from persona replies in chronological order. The persona can
+select whole short messages, including the question and your correction.
+Longer or mixed messages require exact passages. Pasted conversation blocks
+and code are excluded from the text offered as your own words. Feedback on one
 reply bubble shows just that bubble. Discussion drafts quote the thought
 separately from your own text and remain editable. Recent thoughts require
 review of the evidence and who said or experienced what, including in the
