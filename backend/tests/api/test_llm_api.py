@@ -177,8 +177,20 @@ def test_llm_custom_provider_template_returns_template_defaults() -> None:
 
 def test_all_recommended_connections_use_the_expected_wire_protocol(monkeypatch):
     import json
+    import socket
+
     import httpx
 
+    network_attempts: list[bool] = []
+
+    def forbid_network(*args, **kwargs):
+        network_attempts.append(True)
+        raise AssertionError("Network disabled for model catalog tests")
+
+    # Guard the transport boundary independently of the SDK's choice of HTTP client.
+    monkeypatch.setattr(socket, "getaddrinfo", forbid_network)
+    monkeypatch.setattr(socket.socket, "connect", forbid_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", forbid_network)
     sent = []
     async def respond(_transport, request):
         payload = json.loads(request.content)
@@ -211,6 +223,7 @@ def test_all_recommended_connections_use_the_expected_wire_protocol(monkeypatch)
                             "provider_type": provider_id, "provider_plan": plan, "api_key": "fixture",
                         },
                     })
+                    assert not network_attempts, "A catalog probe bypassed its offline transport"
                     assert response.status_code == 200 and response.json()["data"]["preview"] == "ok", model_id
                     url, payload = sent[-1]
                     assert payload["model"] == model_id
