@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .base import LLMAdapter
 from ..config.loader import get_llm_provider_registry_file
 from ..config.llm_registry import (
     LLMProviderRegistryModel,
@@ -51,3 +52,15 @@ def resolve_base_url(
     if not address:
         raise ValueError(f"LLM provider '{provider_type}' is missing a base URL for scenario '{scenario.value}'")
     return address
+
+
+def bind_model_settings(
+    adapter: LLMAdapter,
+    provider: LLMProviderSettings,
+    provider_id: str | None,
+    model: str,
+) -> None:
+    """Bind the selected account's override, including the absence of a draft override."""
+    adapter._provider_instance_id = provider_id
+    override = provider.model_metadata_overrides.get(model)
+    adapter._model_vendor_override = override.vendor if override else None

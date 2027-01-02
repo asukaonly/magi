@@ -6,7 +6,7 @@ from typing import Callable
 
 from ..config import AppConfig
 from ..config.models import LLMProvider, LLMScenario, LLMSelectionSettings
-from .connection import resolve_base_url, transport_for
+from .connection import bind_model_settings, resolve_base_url, transport_for
 from .model_context import ModelContextProfile, ResolvedModel, model_context_from_selection
 
 AdapterFactory = Callable[..., object]
@@ -172,7 +172,7 @@ class ScenarioLLMPool:
         if provider_plan:
             adapter_kwargs["provider_plan"] = provider_plan
         adapter = self._adapter_factory(**adapter_kwargs)
-        adapter._provider_instance_id = selection.provider_id
+        bind_model_settings(adapter, provider, selection.provider_id, selection.model)
         for configurator in self._adapter_configurators:
             configurator(adapter)
         return adapter

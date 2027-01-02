@@ -519,3 +519,59 @@ async def test_interactive_plan_adapter_cannot_be_reused_by_unattended_jobs():
         await bridge.chat_response("", [], event_context={"request_kind": "memory:l2_extraction"})
     with unattended_model_scope("scheduled"), pytest.raises(ModelDispatchRejected, match="background work"):
         await anext(bridge.chat_response_stream("", [], event_context={"request_kind": "chat:turn"}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["anthropic/claude-sonnet-5-5", "claude-sonnet-4-6", "private-alias"])
+async def test_gateway_uses_account_vendor_without_crossing_sdk_protocols(monkeypatch, model):
+    import httpx
+    import json
+    from magi.config.models import LLMModelMetadataOverrideSettings, ModelVendor
+    from magi.llm.draft import resolve_adapter_for_scenario
+    from magi.llm.factory import create_llm_adapter
+    from magi.llm.provider_bridge import LLMProviderBridge
+    from magi.llm.scenario_pool import LLMScenario, ScenarioLLMPool
+
+    config = _build_test_config()
+    provider = _custom_provider(
+        config.llm.providers["openai"], display_name="Proxy", base_url="https://relay.test/v1",
+        api_key="test", models=[model],
+    )
+    config.llm.providers["custom_123"] = provider
+    config.llm.selections["core"].provider_id = "custom_123"
+    config.llm.selections["core"].model = model
+    if model == "private-alias":
+        provider.model_metadata_overrides[model] = LLMModelMetadataOverrideSettings(vendor=ModelVendor.DEEPSEEK)
+    monkeypatch.setattr("magi.llm.provider_bridge.options.get_config", lambda: config)
+    requests = []
+
+    async def respond(_transport, request):
+        assert request.url.path == "/v1/chat/completions"
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "chatcmpl-test", "object": "chat.completion", "created": 1, "model": model,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+        })
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    runtime = ScenarioLLMPool(config=config, adapter_factory=create_llm_adapter).get(LLMScenario.CORE)
+    draft = config.llm.model_copy(deep=True)
+    draft.providers["custom_123"].model_metadata_overrides.clear()
+    preview = resolve_adapter_for_scenario(LLMScenario.CORE, llm_settings=draft)
+    for adapter in (runtime, preview):
+        try:
+            assert adapter.provider_instance_id == "custom_123"
+            response = await LLMProviderBridge(adapter).chat_response(
+                "System", [{"role": "user", "content": "hello"}], cache_system=True
+            )
+            assert response.content == "ok"
+        finally:
+            await adapter._client.close()
+    for index, payload in enumerate(requests):
+        assert payload["model"] == model
+        assert "output_config" not in payload
+        assert "cache_control" not in str(payload)
+        if model == "private-alias" and index == 0:
+            assert payload["thinking"] == {"type": "enabled"}
+        else:
+            assert "thinking" not in payload

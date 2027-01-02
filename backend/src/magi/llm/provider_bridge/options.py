@@ -127,17 +127,17 @@ class ProviderBridgeOptionsMixin:
         provider_name = self._provider_name()
         model_name = str(getattr(self.llm, "model_name", "unknown"))
 
-        # 1+2: user override merged into resolved catalog
-        config = get_config()
-        provider_settings = (
-            config.llm.providers.get(provider_name)
-            if hasattr(config, "llm") and hasattr(config.llm, "providers")
-            else None
-        )
-        if provider_settings is not None:
-            override = (provider_settings.model_metadata_overrides or {}).get(model_name)
-            if override is not None and override.vendor is not None:
-                return override.vendor
+        if hasattr(self.llm, "_model_vendor_override"):
+            vendor = self.llm._model_vendor_override
+            if isinstance(vendor, ModelVendor):
+                return vendor
+        else:
+            instance_id = getattr(self.llm, "provider_instance_id", None) or provider_name
+            settings = getattr(getattr(get_config(), "llm", None), "providers", {}).get(instance_id)
+            if settings is not None:
+                override = settings.model_metadata_overrides.get(model_name)
+                if override is not None and override.vendor is not None:
+                    return override.vendor
 
         # 2: packaged registry
         model_meta = find_chat_model_meta(
@@ -156,16 +156,13 @@ class ProviderBridgeOptionsMixin:
         )
 
     def _resolve_reasoning_dialect(self) -> ReasoningDialect:
-        """Resolve which reasoning dialect this model uses.
-
-        Anthropic transport short-circuits to ``ANTHROPIC_BUDGET`` because
-        the AnthropicAdapter never exposes a vendor-tagged model meta on
-        its own; everything else looks up vendor via
-        :meth:`_resolve_model_vendor` and then maps to a dialect.
-        """
+        """Only the Messages transport can accept native thinking parameters."""
         if self.is_anthropic():
             return ReasoningDialect.ANTHROPIC_BUDGET
-        return resolve_dialect(self._resolve_model_vendor())
+        vendor = self._resolve_model_vendor()
+        if vendor == ModelVendor.ANTHROPIC:
+            return ReasoningDialect.NONE
+        return resolve_dialect(vendor)
 
     def resolve_effective_reasoning_depth(
         self,
@@ -425,7 +422,10 @@ class ProviderBridgeOptionsMixin:
     def _marker_vendor(self) -> ModelVendor:
         """Vendor used for cache-marker capability decisions (Anthropic if the
         native path is active, else the resolved OpenAI-compatible vendor)."""
-        return ModelVendor.ANTHROPIC if self.is_anthropic() else self._resolve_model_vendor()
+        if self.is_anthropic():
+            return ModelVendor.ANTHROPIC
+        vendor = self._resolve_model_vendor()
+        return ModelVendor.GENERIC if vendor == ModelVendor.ANTHROPIC else vendor
 
     def _apply_cache_routing(
         self, kwargs: Dict[str, Any], event_context: Dict[str, Any] | None

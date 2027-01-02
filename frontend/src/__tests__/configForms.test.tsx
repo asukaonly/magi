@@ -2692,3 +2692,11 @@ describe('config forms', () => {
   });
 
 });
+
+
+it('preserves a vendor-only model override', async () => {
+  const { cloneModelOverride, isModelOverrideEmpty } = await import('../components/config-forms/llm-provider-workbench-models');
+  expect(isModelOverrideEmpty(cloneModelOverride({ vendor: 'deepseek' }))).toBe(false);
+  expect(isModelOverrideEmpty(cloneModelOverride({ vendor: 'generic' }))).toBe(false);
+  expect(isModelOverrideEmpty(cloneModelOverride({ vendor: null }))).toBe(true);
+});

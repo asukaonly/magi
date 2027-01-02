@@ -629,7 +629,8 @@ async def test_real_adapters_isolate_limiter_buckets_by_endpoint(provider, model
             system_prompt="sys", messages=[{"role": "user", "content": "hi"}]
         )
         assert result.content == "ok"
-        assert constructor.call_args.kwargs["base_url"] == f"https://{host}/v1"
+        api_root = f"https://{host}/v1" if provider == "openai" else f"https://{host}"
+        assert constructor.call_args.kwargs["base_url"] == api_root
     assert limiter.calls == [
         {
             "key": f"{provider}::{provider}::api::{host}::{model}::chat",

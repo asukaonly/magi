@@ -300,6 +300,7 @@ export const isModelOverrideEmpty = (value: LLMModelMetadataOverride): boolean =
   const limits = Object.values(value.limits || {}).every((item) => item === null || item === undefined);
 
   return !value.label &&
+    !value.vendor &&
     capabilities &&
     limits &&
     (value.input_modalities === undefined || value.input_modalities === null) &&

@@ -6,7 +6,7 @@ from typing import Callable
 
 from ..config import get_config
 from ..config.models import LLMProvider, LLMProviderSettings, LLMScenario, LLMSettings
-from .connection import resolve_base_url, transport_for
+from .connection import bind_model_settings, resolve_base_url, transport_for
 from .factory import create_llm_adapter
 
 AdapterFactory = Callable[..., object]
@@ -16,6 +16,7 @@ def build_adapter_from_provider(
     provider: LLMProviderSettings,
     *,
     model: str,
+    provider_id: str | None = None,
     timeout: int = 60,
     scenario: LLMScenario = LLMScenario.CORE,
     adapter_factory: AdapterFactory = create_llm_adapter,
@@ -49,7 +50,9 @@ def build_adapter_from_provider(
     }
     if provider.provider_plan:
         adapter_kwargs["provider_plan"] = provider.provider_plan
-    return adapter_factory(**adapter_kwargs)
+    adapter = adapter_factory(**adapter_kwargs)
+    bind_model_settings(adapter, provider, provider_id, model.strip())
+    return adapter
 
 
 def resolve_adapter_for_scenario(
@@ -75,6 +78,7 @@ def resolve_adapter_for_scenario(
     return build_adapter_from_provider(
         provider,
         model=selection.model,
+        provider_id=selection.provider_id,
         timeout=effective_settings.timeout,
         scenario=scenario,
         adapter_factory=adapter_factory,

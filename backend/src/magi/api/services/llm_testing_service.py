@@ -213,6 +213,7 @@ async def test_llm_provider_connection(
     runtime_provider = LLMProviderSettings.model_validate(provider.model_dump())
     adapter = build_adapter_from_provider(
         runtime_provider,
+        provider_id=provider_id,
         model=model,
         adapter_factory=create_llm_adapter,
     )

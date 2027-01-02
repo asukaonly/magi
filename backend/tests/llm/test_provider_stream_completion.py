@@ -190,6 +190,7 @@ async def test_anthropic_refusal_terminates_without_executing_partial_tools(tool
     ("https://api.anthropic.com", "/v1/messages"),
     ("https://api.anthropic.com/v1/", "/v1/messages"),
     ("https://gateway.test/apps/anthropic", "/apps/anthropic/v1/messages"),
+    ("https://gateway.test/apps/anthropic/v1/", "/apps/anthropic/v1/messages"),
 ])
 async def test_anthropic_adapter_sends_single_versioned_messages_path(monkeypatch, base, path):
     paths = []

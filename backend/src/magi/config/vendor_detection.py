@@ -38,8 +38,7 @@ _VENDOR_HINTS: tuple[tuple[ModelVendor, tuple[str, ...], tuple[str, ...]], ...] 
     # Anthropic Claude family. Anthropic-native traffic does not flow
     # through this code path (it uses the Anthropic adapter), but
     # OneAPI gateways often expose claude-* models on an OpenAI-shape
-    # endpoint, in which case vendor=anthropic still drives the right
-    # reasoning dialect.
+    # endpoint. The transport determines whether native parameters are valid.
     (
         ModelVendor.ANTHROPIC,
         ("claude-",),

@@ -52,8 +52,8 @@ class AnthropicAdapter(LLMAdapter):
 
         # The Messages SDK adds /v1 to the API root itself.
         api_endpoint = base_url.rstrip("/") if base_url else None
-        if api_endpoint == "https://api.anthropic.com/v1":
-            api_endpoint = "https://api.anthropic.com"
+        if api_endpoint:
+            api_endpoint = api_endpoint.removesuffix("/v1")
         self._base_url = api_endpoint
 
         # Always ignore system proxy; use explicit proxy_url when configured.
