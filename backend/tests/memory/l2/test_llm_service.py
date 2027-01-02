@@ -508,15 +508,18 @@ def test_provider_failure_raises_instead_of_becoming_empty_result(monkeypatch):
     assert "provider failed" not in str(l2_logger.mock_calls)
 
 
-@pytest.mark.parametrize("invalid", ["not-json", "{}", '{"resolution": []}'])
+@pytest.mark.parametrize("invalid", [
+    "not-json", "{}", '{"resolution": []}', '{"resolution": {}}',
+    '{"resolution":{"decision":"match","confidence":0.95}}',
+    '{"resolution":{"decision":"match","matched_entity_id":"id"}}',
+    '{"resolution":{"decision":"match","matched_entity_id":"id","confidence":5}}',
+    '{"resolution":{"decision":"unresolved","should_merge":1}}',
+    '{"resolution":{"decision":"create_new_candidate"}}',
+])
 def test_invalid_resolution_response_is_retried_once_with_original_context(invalid):
     from magi.memory.l2.llm_service import L2LLMService
 
-    corrected = {"resolution": {
-        "decision": "unresolved", "matched_entity_id": None, "matched_entity_name": None,
-        "confidence": 0.0, "reason_tags": [], "should_merge": False, "canonical_name_suggestion": None,
-    }}
-    adapter = _FakeAdapter([invalid, json.dumps(corrected)])
+    adapter = _FakeAdapter([invalid, '{"resolution": {"decision": "unresolved"}}'])
     service = L2LLMService(_FakeScenarioPool(adapter))
 
     resolution = asyncio.run(service.resolve_entities_batch(items=[_cafe()]))["cafe"]

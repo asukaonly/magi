@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...llm.structured_output import object_schema
+from ...llm.structured_output import JsonContract, object_schema
 from .llm_json_client import L2LLMJsonClientMixin
 from .model_egress import bind_recipient
 from .models import (
@@ -29,10 +29,32 @@ _RESOLUTION_FIELDS: dict[str, dict[str, Any]] = {
     "should_merge": {"type": "boolean"},
     "canonical_name_suggestion": {"type": ["string", "null"]},
 }
-_SINGLE_RESOLUTION_SCHEMA = object_schema(resolution=object_schema(**_RESOLUTION_FIELDS))
-_BATCH_RESOLUTION_SCHEMA = object_schema(resolutions={
-    "type": "array", "items": object_schema(mention_key={"type": "string"}, **_RESOLUTION_FIELDS),
-})
+
+
+def _resolution_contract(*, batch: bool) -> JsonContract:
+    def envelope(item: dict[str, Any]) -> dict[str, Any]:
+        if batch:
+            return object_schema(resolutions={"type": "array", "items": item})
+        return object_schema(resolution=item)
+
+    keys = {"mention_key": {"type": "string"}} if batch else {}
+    row = object_schema(**keys, **_RESOLUTION_FIELDS)
+    # Optional display and merge hints may be absent. Never infer a match or a confidence.
+    accepted = {
+        **row,
+        "required": [*keys, "decision"],
+        "properties": {**row["properties"], "confidence": {"type": "number", "minimum": 0, "maximum": 1}},
+        "if": {"properties": {"decision": {"const": "match"}}},
+        "then": {"required": ["matched_entity_id", "confidence"],
+                 "properties": {"matched_entity_id": {"type": "string", "minLength": 1}}},
+        "else": {"if": {"properties": {"decision": {"const": "create_new_candidate"}}},
+                 "then": {"required": ["confidence"]}},
+    }
+    return JsonContract(requested=envelope(row), accepted=envelope(accepted))
+
+
+_SINGLE_RESOLUTION_SCHEMA = _resolution_contract(batch=False)
+_BATCH_RESOLUTION_SCHEMA = _resolution_contract(batch=True)
 
 
 def _decision(

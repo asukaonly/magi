@@ -113,7 +113,7 @@ Ambiguous existing referents must not be arbitrarily assigned or silently
 reclassified. Extractor contract 8 combines the revised entity instructions with
 the source-name extraction contract.
 
-Single and batch disambiguation request closed JSON objects. The provider bridge checks the decision fields and types, including a mention key on each batch row. Matching still requires sufficient confidence and an identifier from the candidates disclosed for that mention. A format retry does not relax either check.
+Single and batch disambiguation request closed JSON objects. The provider bridge checks the decision fields and types, including a mention key on each batch row. Display and merge hints may be omitted. Confidence must be between zero and one and is required for a match or a new candidate. Matching still requires sufficient confidence and an identifier from the candidates disclosed for that mention. A format retry does not relax either check.
 
 The system prefix contains stable instructions only. JSON format-retry feedback
 is appended to the dynamic request, leaving the cacheable system unchanged.

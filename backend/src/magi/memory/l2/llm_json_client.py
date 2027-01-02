@@ -23,7 +23,7 @@ from ...llm import (
 from ...llm.background_budget import BackgroundBudgetExceededError, get_background_llm_budget_guard
 from ...llm.error_classifier import ClassifiedError, classify_exception, is_rate_limit_exception
 from ...llm.provider_bridge import ModelDispatchRejected
-from ...llm.structured_output import InvalidStructuredOutput
+from ...llm.structured_output import InvalidStructuredOutput, JsonContract
 from .model_egress import RecipientSnapshot, bound_recipient
 from .pipeline.model_window import ProjectionDispatchContended, check_projection_dispatch
 
@@ -96,7 +96,7 @@ class _L2JsonCall:
     thinking_depth: ThinkingDepth | None
     priority: LLMRequestPriority
     output_limit: int | None = None
-    json_schema: dict[str, Any] | None = None
+    json_schema: dict[str, Any] | JsonContract | None = None
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     before_dispatch: Callable[[], Awaitable[None]] | None = None
 
@@ -133,7 +133,7 @@ class L2LLMJsonClientMixin:
         scenario: LLMScenario = LLMScenario.AUXILIARY,
         thinking_depth: ThinkingDepth | None = ThinkingDepth.NONE,
         priority: LLMRequestPriority | str | int | None = None,
-        json_schema: dict[str, Any] | None = None,
+        json_schema: dict[str, Any] | JsonContract | None = None,
         required_fields: dict[str, type] | None = None,
         contract_normalizer: Callable[[dict[str, Any]], list[str]] | None = None,
         contract_validator: Callable[[dict[str, Any]], list[str]] | None = None,
