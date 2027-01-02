@@ -83,7 +83,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
 
     return resolveProviderModels(registry, activeProviderId, activeProvider).chat_models
       .filter((model) => !model.hidden)
-      .map((model) => ({ label: model.id, value: model.id }));
+      .map((model) => ({ label: model.label || model.id, value: model.id }));
   }, [activeProvider, activeProviderId, registry]);
   useEffect(() => () => {
     catalogResolutionRequestIdRef.current += 1;

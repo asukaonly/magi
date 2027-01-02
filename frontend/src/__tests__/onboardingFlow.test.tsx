@@ -121,7 +121,7 @@ const stubCatalog = () => ({
       resolved_chat_models: [
         stubChatModel("gpt-4o"),
         stubChatModel("gpt-4o-mini"),
-        stubChatModel("gpt-4.1"),
+        { ...stubChatModel("gpt-4.1"), label: "GPT-4.1" },
       ],
       resolved_embedding_models: [
         { id: "text-embedding-3-small", dimensions: [1536] },
@@ -2182,8 +2182,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
       name: "llmSetup.coreModelLabel",
     });
     await user.click(modelTrigger);
-    await user.click(screen.getByRole("button", { name: "gpt-4.1" }));
-    expect(modelTrigger).toHaveTextContent("gpt-4.1");
+    await user.click(screen.getByRole("button", { name: "GPT-4.1" }));
+    expect(modelTrigger).toHaveTextContent("GPT-4.1");
     await waitFor(() =>
       expect(
         screen.queryByText("llm.providerConfiguration.testSuccess"),
@@ -2217,8 +2217,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
       name: "llmSetup.fastModelLabel",
     });
     await user.click(fastModelTrigger);
-    await user.click(screen.getByRole("button", { name: "gpt-4.1" }));
-    expect(fastModelTrigger).toHaveTextContent("gpt-4.1");
+    await user.click(screen.getByRole("button", { name: "GPT-4.1" }));
+    expect(fastModelTrigger).toHaveTextContent("GPT-4.1");
     expect(
       screen.getByText("llm.providerConfiguration.testSuccess"),
     ).toBeInTheDocument();

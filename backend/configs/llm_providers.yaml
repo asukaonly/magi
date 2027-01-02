@@ -3837,7 +3837,7 @@ providers:
               max_output_tokens: 131072
             cost:
               currency: CNY
-              source: https://mimo.mi.com/docs/zh-CN/tokenplan/Token%20Plan/subscription
+              source: https://mimo.mi.com/docs/zh-CN/price/token-plan
               source_note: Subscription quota; pay-as-you-go token rates do not represent per-request monetary cost.
           - id: mimo-v2.6-flash
             label: MiMo V2.6 Flash
@@ -3851,8 +3851,22 @@ providers:
               max_output_tokens: 131072
             cost:
               currency: CNY
-              source: https://mimo.mi.com/docs/zh-CN/tokenplan/Token%20Plan/subscription
+              source: https://mimo.mi.com/docs/zh-CN/price/token-plan
               source_note: Subscription quota; pay-as-you-go token rates do not represent per-request monetary cost.
+          - id: mimo-v2.6-pro-ultraspeed
+            label: MiMo V2.6 Pro Ultraspeed (Pro / Max)
+            capabilities:
+              vision: true
+              image_output: false
+              tool_calling: true
+              reasoning: true
+            limits:
+              context_window: 1000000
+              max_output_tokens: 131072
+            cost:
+              currency: CNY
+              source: https://mimo.mi.com/docs/zh-CN/price/token-plan
+              source_note: Pro and Max subscription quota only; pay-as-you-go token rates do not represent per-request monetary cost.
         fields:
           api_key:
             visible: true

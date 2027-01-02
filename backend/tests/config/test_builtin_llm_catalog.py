@@ -207,6 +207,12 @@ def test_current_catalog_has_live_defaults_and_provider_plan_boundaries():
     assert {m.id for m in providers["minimax"].plans[0].chat_models} == {
         "MiniMax-M3.1-Flash", "MiniMax-M4", "DeepSeek-Flash",
     }
+    plan = providers["xiaomimimo"].plans[0]
+    assert (plan.default_model, plan.default_classify_model) == ("mimo-v2.6-pro", "mimo-v2.6-flash")
+    speed = next(model for model in plan.chat_models if model.id == "mimo-v2.6-pro-ultraspeed")
+    assert "Pro / Max" in speed.label
+    assert speed.cost.input_per_million_tokens is None
+    assert "Pro / Max" not in next(m.label for m in providers["xiaomimimo"].chat_models if m.id == speed.id)
     retired = {"mimo-v2.5", "mimo-v2.5-pro", "moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"}
     for provider in providers.values():
         assert retired.isdisjoint(m.id for m in provider.chat_models)
