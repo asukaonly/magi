@@ -39,14 +39,18 @@ def _read(call_id: str) -> list[dict]:
 
 @pytest.mark.parametrize("stream", [True, False])
 @pytest.mark.parametrize("preference", list(ReasoningPreference))
-async def test_host_read_followup_uses_provider_tool_protocol(preference, stream):
+@pytest.mark.parametrize("provider,model_id", [
+    ("deepseek", "deepseek-v4-pro"), ("xiaomimimo", "mimo-v2.6-pro"),
+    ("xiaomimimo", "mimo-v2.6-flash"), ("xiaomimimo", "mimo-v2.6-pro-ultraspeed"),
+])
+async def test_host_read_followup_uses_provider_tool_protocol(preference, stream, provider, model_id):
     sent = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
         answer = {"role": "assistant", "content": "OK"}
         choice = {"index": 0, "finish_reason": "stop", "delta" if stream else "message": answer}
-        body = {"id": "test", "model": "deepseek-v4-pro", "created": 1, "choices": [choice]}
+        body = {"id": "test", "model": model_id, "created": 1, "choices": [choice]}
         if stream:
             return httpx.Response(
                 200, text=f"data: {json.dumps(body)}\n\ndata: [DONE]\n\n",
@@ -60,7 +64,7 @@ async def test_host_read_followup_uses_provider_tool_protocol(preference, stream
     async with AsyncOpenAI(
         api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     ) as client:
-        bridge = _bridge(client, "deepseek", "deepseek-v4-pro")
+        bridge = _bridge(client, provider, model_id)
         call = bridge.chat_with_tools_stream if stream else bridge.chat_with_tools
         await call("sys", messages, tools=tool_catalog("memory_query"), thinking_depth=depth)
         effective = bridge.resolve_effective_reasoning_depth(depth)
@@ -75,10 +79,14 @@ async def test_host_read_followup_uses_provider_tool_protocol(preference, stream
         assert request["thinking"] == {"type": "disabled"}
         assert "reasoning_content" not in host
     else:
-        expected = ThinkingDepth.LOW if preference is ReasoningPreference.AUTO else ThinkingDepth.HIGH
-        assert effective is expected
         assert request["thinking"] == {"type": "enabled"}
-        assert request["reasoning_effort"] == expected.value
+        if provider == "deepseek":
+            expected = ThinkingDepth.LOW if preference is ReasoningPreference.AUTO else ThinkingDepth.HIGH
+            assert effective is expected
+            assert request["reasoning_effort"] == expected.value
+        else:
+            assert effective is ThinkingDepth.HIGH
+            assert "reasoning_effort" not in request
         assert host["reasoning_content"] == ""
 
 

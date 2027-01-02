@@ -302,13 +302,16 @@ class ProviderBridgeOptionsMixin:
                 kwargs["max_tokens"] = min(kwargs["max_tokens"], 131_072)
             return kwargs
 
+        mimo = dialect is ReasoningDialect.GLM_TOGGLE and model_id.startswith("mimo-v2.6")
+        if mimo and thinking_depth is not ThinkingDepth.NONE:
+            merge_payload(kwargs, {"_extra_body": {"thinking": {"type": "enabled"}}})
         if (
-            dialect is ReasoningDialect.DEEPSEEK_THINKING
+            (dialect is ReasoningDialect.DEEPSEEK_THINKING or mimo)
             and thinking_depth is not ThinkingDepth.NONE
             and kwargs.get("messages")
         ):
-            # A host-initiated read has no model reasoning. DeepSeek requires
-            # the field on tool turns even then. Keep this on the wire only.
+            # Host-initiated reads have no reasoning. These providers require
+            # the field on thinking tool turns. Keep it on the wire only.
             kwargs["messages"] = [
                 {**message, "reasoning_content": ""}
                 if message.get("role") == "assistant"

@@ -357,7 +357,7 @@ class ProviderBridgeResponseMixin:
                     "content": content,
                     "tool_calls": raw_tool_calls,
                     **({"reasoning_content": message.reasoning_content}
-                       if getattr(message, "reasoning_content", None) else {}),
+                       if isinstance(getattr(message, "reasoning_content", None), str) else {}),
                     **({"encrypted_content": message.encrypted_content}
                        if getattr(message, "encrypted_content", None) else {}),
                     **({"responses_replay": message.responses_replay}

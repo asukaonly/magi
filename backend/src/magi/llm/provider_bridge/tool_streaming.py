@@ -612,11 +612,14 @@ class ProviderBridgeToolStreamingMixin:
 
     @staticmethod
     async def _emit_openai_reasoning_delta(delta: Any, state: _OpenAIToolStreamState) -> None:
-        reasoning_text = getattr(delta, "reasoning_content", None) or getattr(
-            delta, "reasoning", None
-        )
+        reasoning_text = getattr(delta, "reasoning_content", None)
+        if not isinstance(reasoning_text, str):
+            reasoning_text = getattr(delta, "reasoning", None)
+        if not isinstance(reasoning_text, str):
+            return
+        # An explicitly empty field is part of a tool replay, not a visible delta.
+        state.reasoning_parts.append(reasoning_text)
         if reasoning_text:
-            state.reasoning_parts.append(reasoning_text)
             await emit_stream_event(
                 LLMStreamEvent(kind="reasoning_delta", text=reasoning_text)
             )
