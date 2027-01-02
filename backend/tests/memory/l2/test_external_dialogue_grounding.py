@@ -93,16 +93,19 @@ def test_host_owns_user_identity_in_model_and_structured_paths(subject, kind, al
     )
     observation.metadata_json = {"structured_graph_hints": [{
         "subject_ref": subject, "subject_type": kind, "predicate": "INTERESTED_IN",
-        "object_ref": "rock climbing", "object_type": "activity", "origin_mode": "source_explicit",
+        "object_ref": "activity:climbing", "object_type": "activity", "origin_mode": "source_explicit",
     }]}
     pipeline = L2Pipeline(None)
     edges, _ = pipeline.graph_hints.build_structured_graph_candidates(
         event=observation, evidence_event_ids=["source"],
-        catalog_name_index={"rock climbing": "activity:climbing", "person:alex": "person:alex"},
+        catalog_name_index={"activity:climbing": "activity:climbing", "person:alex": "person:alex"},
         policy=resolve_l2_policy(classify_event_evidence(observation)),
         profile=pipeline.extraction._resolve_batch_extraction_profile(observation),
     )
-    assert [edge["subject_id"] for edge in edges] == (["person:alex" if kind == "person" else "user:u1"] if allowed else [])
+    expected_subject = "person:alex" if kind == "person" else "user:u1"
+    assert [(edge["subject_id"], edge["object_id"]) for edge in edges] == (
+        [(expected_subject, "activity:climbing")] if allowed else []
+    )
 
 
 @pytest.mark.parametrize(("owner", "expected"), [
