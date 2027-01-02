@@ -122,17 +122,25 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
     assert day_result.used_fallback is False
     assert day_llm_calls == 2
 
-    # 3. 20 routine chat turns: 17 benign activity facts (skip review) + 3 high-risk preference/identity claims (trigger AUXILIARY review)
+    # 3. Each self-report batch needs one review, including ordinary activities.
     async def fake_review(**kwargs):
         nonlocal review_llm_calls
         review_llm_calls += 1
         assert kwargs["scenario"] is LLMScenario.AUXILIARY
         assert kwargs["thinking_depth"] is ThinkingDepth.NONE
-        return {"reviews": [{"claim_index": 0, "verdict": "direct_self_report"}]}
+        candidate, = json.loads(kwargs["prompt"])["candidates"]
+        review = {"claim_index": candidate["claim_index"], "verdict": "supported"}
+        if candidate["predicate"] == "LIKES":
+            review["preference_scope"] = "general"
+        response = {"reviews": [review]}
+        assert kwargs["contract_validator"](response) == []
+        return response
 
     l2_extract_calls = 20
-    for idx in range(20):
+    for idx in range(l2_extract_calls):
         predicate = "LIKES" if idx < 3 else "READ"
+        content = f"I like item {idx}" if predicate == "LIKES" else f"I read item {idx}"
+        event = L2BatchEvent(event_id=f"chat-{idx}", content=content, source="chat")
         phase1 = L2Phase1Result.from_dict(
             {
                 "fact_claims": [
@@ -142,8 +150,9 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
                         "object_ref": f"topic:item-{idx}",
                         "object_type": "topic",
                         "confidence": 0.9,
-                        "evidence_text": f"I read item {idx}",
-                        "supporting_event_ids": ["#E1"],
+                        "evidence_text": content,
+                        "supporting_event_ids": [event.event_id],
+                        "assertion_mode": "asserted",
                         "evidence_mode": "direct",
                     }
                 ]
@@ -152,12 +161,11 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
         await review_self_report_claims(
             generate_json=fake_review,
             result=phase1,
-            event_window=L2EventWindow(
-                events=[L2BatchEvent(event_id="evt", content=f"I read item {idx}", source="chat")]
-            ),
+            event_window=L2EventWindow(events=[event]),
             context_messages=[],
         )
-    assert review_llm_calls == 3
+        assert phase1.diagnostics["self_report_review"]["accepted"] == 1
+    assert review_llm_calls == l2_extract_calls
 
     # 4. 50 passive source events across 5 recurring keys within 24h (6h cooldown + 3x threshold)
     counter = L2PromotionCounter(str(tmp_path / "promo.db"))
@@ -170,7 +178,8 @@ async def test_24h_simulation_reduces_background_llm_calls_by_over_65_percent(mo
         )
         if admitted:
             passive_llm_calls += 1
-    assert passive_llm_calls <= 10
+    # Each key has only 5h50m of remaining visits after its third hit.
+    assert passive_llm_calls == 5
 
     total_new_calls = hour_llm_calls + day_llm_calls + l2_extract_calls + review_llm_calls + passive_llm_calls
     reduction_ratio = 1.0 - (total_new_calls / baseline_background_calls)
