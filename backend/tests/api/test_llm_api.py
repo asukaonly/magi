@@ -225,6 +225,20 @@ def test_all_recommended_connections_use_the_expected_wire_protocol(monkeypatch)
                         cap = ("max_completion_tokens" if provider_id in {"kimi", "minimax", "xiaomimimo", "grok"}
                                or model_id in {"qwen4-max", "qwen4-35b-a3b"} else "max_tokens")
                     assert set(payload) & {"max_output_tokens", "max_completion_tokens", "max_tokens"} == {cap}, model_id
+                    if model_id in {"glm-5.4", "kimi-k3.2-flash", "MiniMax-M4", "MiniMax-M4-Highspeed",
+                                    "gemini-4-neon", "gemini-4-carbon", "gemini-helium"}:
+                        assert payload[cap] == 16_384
+                        assert payload["reasoning_effort"] == ("minimal" if model_id == "gemini-helium" else "low")
+                        if provider_id in {"minimax", "kimi"}:
+                            assert not {"temperature", "thinking", "top_p"} & payload.keys()
+                        if provider_id == "dashscope":
+                            assert not {"thinking", "enable_thinking"} & payload.keys()
+                    if model_id in {"deepseek-v4.1-flash", "qwen4-35b-a3b"}:
+                        assert payload["enable_thinking"] is False and "thinking" not in payload
+                    if model_id == "DeepSeek-Flash":
+                        assert payload["thinking"]["type"] == "disabled"
+                    if model_id in {"claude-sonnet-5-6", "claude-opus-5-6"}:
+                        assert payload["thinking"]["type"] == "adaptive" and payload["output_config"]["effort"] == "low"
 
 
 def test_preview_separates_same_id_plans_custom_instances_and_standard_templates():

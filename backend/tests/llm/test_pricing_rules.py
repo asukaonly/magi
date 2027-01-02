@@ -156,3 +156,23 @@ def test_refreshed_model_rates_use_published_tiers_and_dates():
     assert price("dashscope", "qwen4-max", cache_read_tokens=150) == (None, None)
     assert price("dashscope", "qwen4-max", endpoint_host="work.ap-southeast-1.maas.aliyuncs.com")[0] == pytest.approx(.0142193)
     assert price("dashscope", "qwen4-max", provider_plan="tokenplan") == (None, None)
+
+
+@pytest.mark.parametrize("provider,model,host,standard,cached,output,currency", [
+    ("openai", "gpt-6.3-astra", "api.openai.com", 8, .4, 40, "USD"),
+    ("anthropic", "claude-sonnet-5-6", "api.anthropic.com", 2, .1, 10, "USD"),
+    ("anthropic", "claude-opus-5-6", "api.anthropic.com", 4, .2, 20, "USD"),
+    ("gemini", "gemini-4-carbon", "generativelanguage.googleapis.com", 4, .2, 20, "USD"),
+    ("gemini", "gemini-helium", "generativelanguage.googleapis.com", 1.5, .075, 7.5, "USD"),
+    ("glm", "glm-5.4", "open.bigmodel.cn", 8, 2, 28, "CNY"),
+    ("dashscope", "qwen4-35b-a3b", "dashscope.aliyuncs.com", .4, .02, 2.4, "CNY"),
+    ("dashscope", "qwen4-35b-a3b", "work.ap-southeast-1.maas.aliyuncs.com", .438, .022, 2.625, "CNY"),
+    ("kimi", "kimi-k3.2-flash", "api.moonshot.cn", 2, .04, 8, "CNY"),
+    ("minimax", "MiniMax-M4", "api.minimaxi.com", 5, .3, 20, "CNY"),
+    ("minimax", "MiniMax-M4-Highspeed", "api.minimax.io", 1.6, .1, 6.2, "USD"),
+])
+def test_catalog_prices_on_known_endpoints(provider, model, host, standard, cached, output, currency):
+    amount, unit = price(provider, model, 2000, 1000, endpoint_host=host, cache_read_tokens=1000)
+    assert unit == currency
+    assert amount == pytest.approx((standard + cached + output) / 1000)
+    assert price(provider, model, endpoint_host="relay.example") == (None, None)

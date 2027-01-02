@@ -49,7 +49,7 @@ def test_shipped_defaults_resolve_into_model_limits_and_usable_budget(provider_i
         metadata = models[model_id]
         assert metadata.limits.context_window > 0
         if metadata.limits.max_output_tokens is not None:
-            assert 0 < metadata.limits.max_output_tokens < metadata.limits.context_window
+            assert 0 < metadata.limits.max_output_tokens <= metadata.limits.context_window
         selection = LLMSelectionSettings(provider_id=provider_id, model=model_id)
         profile = resolve_llm_profile(selection, registry, settings)
         selection.capabilities = profile.capabilities
@@ -193,7 +193,7 @@ def test_same_provider_accounts_resolve_distinct_credentials_and_cached_adapters
 def test_current_catalog_has_live_defaults_and_provider_plan_boundaries():
     providers = {p.id: p for p in _load_registry().providers}
     expected = {
-        "openai": "gpt-6.2-sol", "anthropic": "claude-sonnet-5-5", "glm": "glm-5.3",
+        "openai": "gpt-6.2-sol", "anthropic": "claude-sonnet-5-6", "glm": "glm-5.4",
         "gemini": "gemini-4-hydrogen", "grok": "grok-4.7", "deepseek": "deepseek-flash",
         "dashscope": "qwen3.7-plus", "kimi": "kimi-k3.1-pro", "minimax": "MiniMax-M3.1-Flash",
         "xiaomimimo": "mimo-v2.6-pro",
@@ -202,8 +202,10 @@ def test_current_catalog_has_live_defaults_and_provider_plan_boundaries():
     assert {m.id for m in providers["dashscope"].plans[0].chat_models} == {
         "qwen3.7-plus", "qwen3.6-plus", "kimi-k2.5", "glm-5", "MiniMax-M2.5", "qwen3.5-plus",
     }
-    assert {m.id for m in providers["glm"].plans[0].chat_models} == {"glm-5.3", "glm-5.3-flash"}
-    assert {m.id for m in providers["minimax"].plans[0].chat_models} == {"MiniMax-M3.1-Flash"}
+    assert {m.id for m in providers["glm"].plans[0].chat_models} == {"glm-5.4", "glm-5.3", "glm-5.3-flash"}
+    assert {m.id for m in providers["minimax"].plans[0].chat_models} == {
+        "MiniMax-M3.1-Flash", "MiniMax-M4", "DeepSeek-Flash",
+    }
     retired = {"mimo-v2.5", "mimo-v2.5-pro", "moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"}
     for provider in providers.values():
         assert retired.isdisjoint(m.id for m in provider.chat_models)
@@ -220,13 +222,14 @@ def test_minimal_registry_keeps_all_default_references_resolvable():
     models = {model.id for model in provider.chat_models}
     assert {provider.default_model, provider.default_classify_model} <= models
     assert provider.default_model == "gpt-6.2-sol"
+    assert "gpt-6.3-astra" in models
     assert provider.image_generation_models[0].id == "gpt-image-2.6-sunburst"
 
 def test_recommendations_preserve_metadata_and_scope_saved_selections():
     from magi.config.llm_registry import build_provider_catalog
     registry = _load_registry()
     entries = {e.id: e for e in build_provider_catalog(registry)}
-    assert sum(len(e.resolved_chat_models) for e in entries.values()) == 26
+    assert sum(len(e.resolved_chat_models) for e in entries.values()) == 33
     assert sum(len(e.resolved_embedding_models) for e in entries.values()) == 7
     assert sum(len(e.resolved_image_generation_models) for e in entries.values()) == 7
     for entry in entries.values():
@@ -237,7 +240,9 @@ def test_recommendations_preserve_metadata_and_scope_saved_selections():
     assert entries["dashscope"].plans[0].default_classify_model == "qwen3.7-plus"
     tokenplan = next(plan for plan in entries["dashscope"].plans if plan.id == "tokenplan")
     assert tokenplan.default_base_url == "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
-    assert {m.id for m in tokenplan.chat_models} == {"qwen3.7-plus", "qwen3.8-flash", "qwen4-max"}
+    assert {m.id for m in tokenplan.chat_models} == {
+        "qwen3.7-plus", "qwen3.8-flash", "qwen4-max", "qwen4-35b-a3b", "glm-5.4", "deepseek-v4.1-flash",
+    }
     assert all(m.cost.input_per_million_tokens is None for m in tokenplan.chat_models)
     assert all(e.default_model in {m.id for m in e.resolved_chat_models} for e in entries.values())
     for provider in registry.providers:

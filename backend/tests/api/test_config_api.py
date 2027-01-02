@@ -776,7 +776,7 @@ def test_build_update_paths_applies_builtin_provider_defaults_before_save():
     assert updates["llm.providers"]["glm"]["display_name"] == "Z.ai"
     assert updates["llm.providers"]["glm"]["base_url"] == "https://open.bigmodel.cn/api/paas/v4"
     assert updates["llm.selections"]["auxiliary"]["model"] == "glm-5.3-flash"
-    assert updates["llm.selections"]["core"]["model"] == "glm-5.3"
+    assert updates["llm.selections"]["core"]["model"] == "glm-5.4"
     assert updates["llm.selections"]["embedding"]["model"] == "embedding-3"
     assert updates["llm.selections"]["embedding"]["embedding_dimension"] == 1024
 
@@ -928,6 +928,7 @@ def test_resolve_provider_model_catalog_applies_builtin_and_manual_overrides():
     [
         ("glm", "codeplan"),
         ("dashscope", "codeplan"),
+        ("dashscope", "tokenplan"),
         ("minimax", "tokenplan"),
         ("xiaomimimo", "tokenplan"),
     ],
@@ -959,6 +960,9 @@ def test_selected_plan_drives_resolver_catalog_defaults_and_pricing(provider_id,
             "kimi-k2.5": "kimi",
             "glm-5": "glm",
             "glm-4.7": "glm",
+            "glm-5.4": "glm",
+            "deepseek-v4.1-flash": "deepseek",
+            "DeepSeek-Flash": "deepseek",
             "MiniMax-M2.5": "minimax",
         }.get(result.id, provider_id)
         assert result.vendor.value == expected_vendor
@@ -1003,7 +1007,7 @@ def test_update_paths_apply_provider_plan_defaults():
     assert persisted_provider["provider_plan"] == "codeplan"
     assert persisted_provider["base_url"] == "https://open.bigmodel.cn/api/coding/paas/v4"
     assert updates["llm.selections"]["auxiliary"]["model"] == "glm-5.3-flash"
-    assert updates["llm.selections"]["core"]["model"] == "glm-5.3"
+    assert updates["llm.selections"]["core"]["model"] == "glm-5.4"
 
 
 def test_provider_plan_pricing_does_not_inherit_pay_as_you_go_rates():
