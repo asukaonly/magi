@@ -101,12 +101,12 @@ export const L3Tab: React.FC<L3TabProps> = ({ stats, summaries }) => {
                   value={summaryType}
                   aria-label={t(`memory.pages.reflection.types.${summaryType}`)}
                   onClick={() => setActiveType(summaryType)}
-                  className="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-[hsl(var(--memory-muted))] transition-all duration-200 hover:text-[hsl(var(--memory-title))] data-[state=active]:border-[hsl(var(--memory-accent)/0.42)] data-[state=active]:bg-[hsl(var(--memory-accent))] data-[state=active]:text-white data-[state=active]:shadow-[0_10px_24px_-18px_hsl(var(--memory-shadow)/0.45)]"
+                  className="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-[hsl(var(--memory-muted))] transition-all duration-200 hover:text-[hsl(var(--memory-title))] data-[state=active]:border-[hsl(var(--memory-accent)/0.42)] data-[state=active]:bg-[hsl(var(--memory-accent))] data-[state=active]:text-[hsl(var(--memory-accent-foreground))] data-[state=active]:shadow-[0_10px_24px_-18px_hsl(var(--memory-shadow)/0.45)]"
                 >
                   <span>{t(`memory.pages.reflection.types.${summaryType}`)}</span>
                   <span
                     aria-hidden="true"
-                    className="ml-2 rounded-full bg-black/8 px-1.5 py-0.5 text-[11px] leading-none text-current data-[state=active]:bg-white/18"
+                    className="ml-2 rounded-full bg-foreground/10 px-1.5 py-0.5 text-[11px] leading-none text-current"
                   >
                     {summariesByType[summaryType].length}
                   </span>

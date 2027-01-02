@@ -48,7 +48,7 @@ const DialogContent = React.forwardRef<
         {...({ disableOutsidePointerEvents } as Record<string, unknown>)}
         className={cn(
           'fixed left-[50%] top-[50%] z-(--z-dialog) w-[calc(100vw-2rem)] max-w-2xl translate-x-[-50%] translate-y-[-50%]',
-          'rounded-2xl border border-border/70 bg-card shadow-xl',
+          'rounded-2xl border border-border/70 bg-card shadow-xl dark:shadow-[0_24px_64px_-12px_hsl(var(--shadow-color)/0.58)]',
           'data-[state=open]:opacity-100 data-[state=closed]:opacity-0 transition-all',
           theme,
           className

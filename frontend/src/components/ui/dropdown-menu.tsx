@@ -32,7 +32,7 @@ const DropdownMenuContent = React.forwardRef<
         sideOffset={sideOffset}
         className={cn(
           theme,
-          'magi-floating z-(--z-floating) min-w-40 overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-md',
+          'magi-floating z-(--z-floating) min-w-40 overflow-hidden rounded-md border border-border bg-card p-1 text-card-foreground shadow-md dark:shadow-[0_14px_38px_hsl(var(--shadow-color)/0.48)]',
           className
         )}
         {...props}

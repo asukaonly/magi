@@ -34,7 +34,7 @@ export const StateBand: React.FC<StateBandProps> = ({
 }) => {
   const duration = periodEnd - periodStart;
   if (duration <= 0 || bands.length === 0) {
-    return <div className={cn("h-1.5 bg-[#e8e3d8]", className)} aria-hidden="true" />;
+    return <div className={cn("h-1.5 bg-muted", className)} aria-hidden="true" />;
   }
 
   // Build a linear gradient where each band occupies a slice proportional to its duration.

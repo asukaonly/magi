@@ -14,31 +14,65 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { requestDesktopNotificationPermission } from '@/runtime/desktop-notifications';
-import { THEME_MODE_OPTIONS, THEME_STYLE_OPTIONS, type ThemeMode, type ThemeStyle } from '@/stores/theme';
+import {
+  THEME_MODE_OPTIONS,
+  THEME_STYLE_OPTIONS,
+  useThemeStore,
+  type ResolvedTheme,
+  type ThemeMode,
+  type ThemeStyle,
+} from '@/stores/theme';
 
-const STYLE_SWATCHES: Record<ThemeStyle, {
+type StyleSwatchPalette = {
   sidebar: string;
+  sidebarActive: string;
   canvas: string;
   composer: string;
   border: string;
   accent: string;
   ink: string;
-}> = {
+};
+
+const STYLE_SWATCHES: Record<ThemeStyle, Record<ResolvedTheme, StyleSwatchPalette>> = {
   warm: {
-    sidebar: '#f3efe9',
-    canvas: '#fcfaf7',
-    composer: '#ffffff',
-    border: '#e2dcd3',
-    accent: '#c25520',
-    ink: '#221d1a',
+    light: {
+      sidebar: '#f3efe9',
+      sidebarActive: '#ffffff',
+      canvas: '#fcfaf7',
+      composer: '#ffffff',
+      border: '#e2dcd3',
+      accent: '#c25520',
+      ink: '#221d1a',
+    },
+    dark: {
+      sidebar: '#1d1c1b',
+      sidebarActive: '#3b3835',
+      canvas: '#252422',
+      composer: '#312e2c',
+      border: '#403d3a',
+      accent: '#e48258',
+      ink: '#ece9e4',
+    },
   },
   native: {
-    sidebar: '#f3f5f8',
-    canvas: '#ffffff',
-    composer: '#ffffff',
-    border: '#dfe3ea',
-    accent: '#1d6ce0',
-    ink: '#171b21',
+    light: {
+      sidebar: '#f3f5f8',
+      sidebarActive: '#ffffff',
+      canvas: '#ffffff',
+      composer: '#ffffff',
+      border: '#dfe3ea',
+      accent: '#1d6ce0',
+      ink: '#171b21',
+    },
+    dark: {
+      sidebar: '#15171b',
+      sidebarActive: '#30333b',
+      canvas: '#1c1e23',
+      composer: '#26282e',
+      border: '#34373f',
+      accent: '#5298f4',
+      ink: '#ebecf0',
+    },
   },
 };
 
@@ -103,6 +137,8 @@ export function SettingsPreferencesSection({
   onLanguageDraftChange,
 }: SettingsPreferencesSectionProps) {
   const { t } = useTranslation('app');
+  const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
+  const previewMode: ResolvedTheme = draftThemeMode === 'system' ? resolvedTheme : draftThemeMode;
 
   const handleDesktopNotificationsChange = (checked: boolean) => {
     patchDraftConfig((draft) => {
@@ -165,7 +201,7 @@ export function SettingsPreferencesSection({
               >
                 {THEME_STYLE_OPTIONS.map((style) => {
                   const selected = draftThemeStyle === style;
-                  const swatch = STYLE_SWATCHES[style];
+                  const swatch = STYLE_SWATCHES[style][previewMode];
                   return (
                     <button
                       key={style}
@@ -173,11 +209,12 @@ export function SettingsPreferencesSection({
                       role="radio"
                       aria-checked={selected}
                       data-testid={`theme-style-option-${style}`}
+                      data-preview-mode={previewMode}
                       onClick={() => onThemeStylePreviewChange(style)}
                       className={cn(
                         'group flex flex-col gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                         selected
-                          ? 'border-primary bg-[hsl(var(--settings-card))] shadow-[0_1px_4px_hsl(var(--shadow-color)/0.06)]'
+                          ? 'border-primary bg-[hsl(var(--settings-card))] shadow-[0_1px_4px_hsl(var(--shadow-color)/0.06)] dark:shadow-[0_4px_14px_hsl(var(--shadow-color)/0.28)]'
                           : 'border-[hsl(var(--settings-subnav-border)/0.75)] bg-[hsl(var(--settings-card)/0.72)] hover:border-[hsl(var(--settings-subnav-border))] hover:bg-[hsl(var(--settings-card))]',
                       )}
                     >
@@ -188,7 +225,7 @@ export function SettingsPreferencesSection({
                       >
                         <div className="flex w-14 flex-col gap-1.5 p-2">
                           <span className="h-1.5 w-7 rounded-full opacity-25" style={{ backgroundColor: swatch.ink }} />
-                          <span className="h-3.5 w-full rounded-sm shadow-xs" style={{ backgroundColor: swatch.composer }} />
+                          <span className="h-3.5 w-full rounded-sm shadow-xs" style={{ backgroundColor: swatch.sidebarActive }} />
                           <span className="h-1.5 w-8 rounded-full opacity-20" style={{ backgroundColor: swatch.ink }} />
                         </div>
                         <div

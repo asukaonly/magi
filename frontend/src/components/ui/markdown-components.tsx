@@ -137,7 +137,7 @@ const structuralComponents: Components = {
     </blockquote>
   ),
   table: ({ children }) => (
-    <div className="mb-3 overflow-x-auto rounded-2xl border border-border/60 bg-background/80 shadow-xs">
+    <div className="mb-3 overflow-x-auto rounded-2xl border border-border/60 bg-card/85 shadow-xs">
       <table className="min-w-full border-collapse text-sm leading-6 text-foreground">{children}</table>
     </div>
   ),
@@ -209,7 +209,7 @@ const comfortableTextComponents: Components = {
   ul: ({ children }) => <ul className="mb-3 list-disc space-y-2 pl-5 text-sm leading-7 text-foreground marker:text-muted-foreground">{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className="mb-3 list-decimal space-y-2 pl-5 text-sm leading-7 text-foreground marker:text-muted-foreground">{children}</ol>,
   code: ({ children }) => (
-    <code className="rounded-md border border-border/60 bg-background/90 px-1.5 py-0.5 font-mono text-[0.84em] text-foreground shadow-xs">
+    <code className="rounded-md border border-border/60 bg-muted/75 px-1.5 py-0.5 font-mono text-[0.84em] text-foreground shadow-xs">
       {children}
     </code>
   ),

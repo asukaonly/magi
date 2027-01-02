@@ -26,7 +26,7 @@ const PopoverContent = React.forwardRef<
         collisionPadding={collisionPadding ?? (constrainHeight ? 8 : undefined)}
         className={cn(
           theme,
-          "magi-floating z-(--z-floating) w-auto rounded-md border border-border bg-background p-3 text-foreground shadow-md outline-hidden",
+          "magi-floating z-(--z-floating) w-auto rounded-md border border-border bg-card p-3 text-card-foreground shadow-md outline-hidden dark:shadow-[0_14px_38px_hsl(var(--shadow-color)/0.48)]",
           className,
           constrainHeight && "max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain"
         )}

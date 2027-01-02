@@ -48,7 +48,7 @@ export const ComposerReasoningControl = ({
         side="top"
         sideOffset={8}
         data-testid="composer-reasoning-menu"
-        className="w-64 rounded-xl border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_18px_48px_hsl(var(--shadow-color)/0.16)]"
+        className="w-64 rounded-xl border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_18px_48px_hsl(var(--shadow-color)/0.16)] dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.5)]"
       >
         {OPTIONS.map((option) => (
           <DropdownMenuItem
@@ -59,7 +59,7 @@ export const ComposerReasoningControl = ({
             <Check className={`mt-0.5 h-4 w-4 ${value === option ? 'opacity-100' : 'opacity-0'}`} />
             <span className="flex flex-col gap-0.5">
               <span>{t(`chat.reasoning.${option}.label`)}</span>
-              <span className={`text-xs leading-5 ${value === option ? 'text-accent-foreground/70 dark:text-accent-foreground' : 'text-muted-foreground'}`}>
+              <span className={`text-xs leading-5 ${value === option ? 'text-accent-foreground/75' : 'text-muted-foreground'}`}>
                 {t(`chat.reasoning.${option}.description`)}
               </span>
             </span>

@@ -141,7 +141,7 @@ export function VectorMaintenancePanel({ refreshRevision = 0 }: { refreshRevisio
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-[hsl(var(--settings-nav-active))] transition-all"
+              className="h-full rounded-full bg-primary transition-all"
               style={{ width: `${progressPercent}%` }}
             />
           </div>

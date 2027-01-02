@@ -182,7 +182,7 @@ export function SessionSafetyControl({
           id="chat-session-settings-popover"
           ref={panelRef}
           data-testid="chat-session-settings-popover"
-          className="absolute bottom-full left-0 z-20 mb-2 w-[300px] rounded-xl border border-border/75 bg-card p-2 text-card-foreground shadow-[0_14px_36px_hsl(var(--shadow-color)/0.14)]"
+          className="absolute bottom-full left-0 z-20 mb-2 w-[300px] rounded-xl border border-border/75 bg-card p-2 text-card-foreground shadow-[0_14px_36px_hsl(var(--shadow-color)/0.14)] dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.5)]"
         >
           <div className="px-2 pb-2 pt-1">
             <div className="text-sm font-semibold text-foreground">

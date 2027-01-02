@@ -7,7 +7,7 @@ export const pickerTrigger = [
   'disabled:cursor-not-allowed disabled:opacity-50 [&>span]:min-w-0 [&>span]:truncate',
 ].join(' ');
 
-export const pickerMenu = 'rounded-xl border border-border/80 bg-background text-foreground shadow-lg';
+export const pickerMenu = 'rounded-xl border border-border/80 bg-card text-card-foreground shadow-lg dark:shadow-[0_14px_38px_hsl(var(--shadow-color)/0.48)]';
 export const pickerOption = [
   'flex w-full items-center rounded-md px-3 py-2 text-left text-sm outline-hidden',
   'hover:bg-muted/60 focus:bg-muted/60 dark:hover:bg-muted dark:focus:bg-accent dark:focus:text-accent-foreground',

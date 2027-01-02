@@ -52,7 +52,7 @@ export function MemoryOperationProgress({
     <div
       className={`rounded-xl border px-4 py-4 ${
         active
-          ? 'border-[hsl(var(--settings-nav-active)/0.24)] bg-[hsl(var(--settings-nav-active)/0.05)]'
+          ? 'border-primary/25 bg-primary/6'
           : succeeded
             ? 'border-emerald-500/20 bg-emerald-500/5'
             : 'border-destructive/20 bg-destructive/5'
@@ -62,7 +62,7 @@ export function MemoryOperationProgress({
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           {active ? (
-            <LoaderCircle className="mt-0.5 h-5 w-5 flex-none animate-spin text-[hsl(var(--settings-nav-active))]" />
+            <LoaderCircle className="mt-0.5 h-5 w-5 flex-none animate-spin text-primary" />
           ) : succeeded ? (
             <CheckCircle2 className="mt-0.5 h-5 w-5 flex-none text-emerald-600 dark:text-emerald-400" />
           ) : (
@@ -106,7 +106,7 @@ export function MemoryOperationProgress({
             aria-valuenow={Math.round(progress)}
           >
             <div
-              className="h-full rounded-full bg-[hsl(var(--settings-nav-active))] transition-[width] duration-300"
+              className="h-full rounded-full bg-primary transition-[width] duration-300"
               style={{ width: `${progress}%` }}
             />
           </div>

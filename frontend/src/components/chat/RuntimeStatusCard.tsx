@@ -33,7 +33,7 @@ export const RuntimeStatusCard = ({
     >
       <div className="flex max-w-full gap-3.5">
         {avatar}
-        <div className={active ? 'min-w-0 py-1' : 'rounded-xl border border-border/45 bg-[hsl(var(--app-chrome-surface)/0.52)] px-3.5 py-2.5'}>
+        <div className={active ? 'min-w-0 py-1' : 'rounded-xl border border-border/45 bg-[hsl(var(--app-chrome-surface)/0.52)] px-3.5 py-2.5 dark:border-border/60 dark:bg-card/80'}>
           {executionPanel}
           {receipt && <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{receipt}</p>}
         </div>
