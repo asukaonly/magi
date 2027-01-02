@@ -22,6 +22,21 @@ def test_user_message_exposes_collapsible_trace_entry(preference):
     assert decision.ux_plan.trace_display_mode is TraceDisplayMode.COLLAPSIBLE
 
 
+def test_fixed_reasoning_survives_fact_reconstruction_and_is_local_to_one_turn():
+    raw = {"model_key": "a" * 64, "effort": "xhigh"}
+    payload = UserMessagePayload.from_dict(
+        {"user_id": "owner", "session_id": "session", "content": "hello", "metadata": {"fixed_reasoning": raw}},
+        fallback_user_id="owner",
+    )
+    assert payload.to_dict()["fixed_reasoning"] == raw
+    service = ChatTurnAdmissionService()
+    first = service.resolve(chat_context(payload))
+    assert first.fixed_reasoning.model_dump(mode="json") == raw
+    next_turn = service.resolve(chat_context(UserMessagePayload("owner", "session", "next")))
+    assert next_turn.fixed_reasoning is None
+    assert next_turn.reasoning_preference is ReasoningPreference.AUTO
+
+
 def test_non_user_fact_keeps_trace_entry_hidden() -> None:
     context = chat_context(UserMessagePayload("owner", "session", "hello"))
     context.incoming_fact_kind = IncomingFactKind.OTHER_FACT

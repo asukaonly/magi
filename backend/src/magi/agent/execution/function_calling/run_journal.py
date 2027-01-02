@@ -56,7 +56,8 @@ class FunctionCallingRunJournal:
             "capability_rejections": list(
                 run_input.capability_resolution.get("rejected_tools", [])
             ),
-            "reasoning_preference": run_input.reasoning_policy.preference.value,
+            "reasoning_preference": "fixed" if run_input.reasoning_policy.fixed else run_input.reasoning_policy.preference.value,
+            "fixed_reasoning_effort": run_input.reasoning_policy.fixed.effort.value if run_input.reasoning_policy.fixed else None,
             "reasoning_requested": reasoning_state.requested_depth.value,
             "reasoning_effective": reasoning_state.effective_depth.value,
             "reasoning_maximum": run_input.reasoning_policy.maximum_depth.value,

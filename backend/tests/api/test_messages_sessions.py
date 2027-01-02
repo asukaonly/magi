@@ -985,7 +985,8 @@ def test_get_display_history_restores_controlled_first_context_payload(tmp_path)
     }
 
 
-def test_get_display_history_restores_reasoning_preference(tmp_path):
+@pytest.mark.parametrize("display", [{"reasoning_preference": "fast"}, {"reasoning_effort": "xhigh"}])
+def test_get_display_history_restores_reasoning_preference(tmp_path, display):
     service = _build_service(tmp_path)
     _init_chat_session_store(service.repository.database.path)
     _insert_session(
@@ -1016,7 +1017,8 @@ def test_get_display_history_restores_reasoning_preference(tmp_path):
         content_text="Plan a day trip",
         payload_json=json.dumps(
             {
-                "reasoning_preference": "fast",
+                **display,
+                "fixed_reasoning": {"model_key": "private", "effort": "xhigh"},
                 "internal_note": "must not reach the client",
             }
         ),
@@ -1026,7 +1028,7 @@ def test_get_display_history_restores_reasoning_preference(tmp_path):
     history = service.get_display_history("u1", "s1", limit=10)
 
     assert history[0].content == "Plan a day trip"
-    assert history[0].payload == {"reasoning_preference": "fast"}
+    assert history[0].payload == display
 
 
 def test_get_display_history_includes_turn_run_state(tmp_path):

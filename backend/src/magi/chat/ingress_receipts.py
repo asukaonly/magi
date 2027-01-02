@@ -24,6 +24,7 @@ from ..events.user_message_dispatch import (
     NewTurnValidator,
 )
 from ..i18n import t
+from ..core.reasoning import FixedReasoning
 from .contracts import CreateUserTurnResult
 from .errors import ChatTurnConflictError
 from .ports import ChatRepository
@@ -172,6 +173,9 @@ async def _persist_user_message_turn(
         ).strip().lower()
         if reasoning_preference in _REASONING_PREFERENCES:
             message_payload["reasoning_preference"] = reasoning_preference
+        if submission.metadata.get("fixed_reasoning") is not None:
+            fixed = FixedReasoning.model_validate(submission.metadata["fixed_reasoning"])
+            message_payload["reasoning_effort"] = fixed.effort.value
         runtime_envelope = _build_runtime_envelope(submission)
         result = await chat_store.create_user_turn_once(
             session_id=submission.session_id,

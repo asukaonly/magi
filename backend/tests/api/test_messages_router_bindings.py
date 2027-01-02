@@ -697,6 +697,40 @@ async def test_reasoning_preference_is_canonical_typed_metadata(
     assert metadata["reasoning_preference"] == "fast"
 
 
+@pytest.mark.asyncio
+async def test_fixed_reasoning_is_typed_and_bound_to_the_active_account(monkeypatch):
+    from magi.config.models import AppConfig, LLMProviderSettings, LLMSelectionSettings
+
+    config = AppConfig()
+    config.llm.providers["google"] = LLMProviderSettings(provider_type="gemini")
+    core = LLMSelectionSettings(provider_id="google", model="gemini-4-neon")
+    config.llm.selections["core"] = core
+    monkeypatch.setattr(messages_dispatch, "get_config", lambda: config)
+    options = messages_dispatch.core_reasoning_options(config, messages_dispatch.provider_registry())
+    fixed = {"effort": "xhigh", "model_key": options.model_key}
+    forged = {"fixed_reasoning": fixed, "reasoning_preference": "deep", "reasoning_effort": "high"}
+    request = messages_router.UserMessageRequest(message="Plan a trip", metadata=forged)
+    assert (await messages_dispatch._prepare_api_dispatch_metadata(request))[0] == {}
+    request = messages_router.UserMessageRequest(message="Plan a trip", metadata=forged, fixed_reasoning=fixed)
+    assert (await messages_dispatch._prepare_api_dispatch_metadata(request))[0] == {"fixed_reasoning": fixed}
+    messages_dispatch._check_turn_context(request, None)
+    with pytest.raises(ValidationError):
+        messages_router.UserMessageRequest(message="test", fixed_reasoning=fixed, reasoning_preference="auto")
+    for field, value in [("effort", "invalid"), ("model_key", ""), ("extra", True)]:
+        with pytest.raises(ValidationError):
+            messages_router.UserMessageRequest(message="test", fixed_reasoning={**fixed, field: value})
+    for model in ("gemini-4-hydrogen", "gemini-4-carbon", "unknown"):
+        core.model = model
+        with pytest.raises(HTTPException) as error:
+            messages_dispatch._check_turn_context(request, None)
+        assert error.value.status_code == 409
+    core.model = "gemini-4-neon"
+    unsupported = messages_router.UserMessageRequest(message="test", fixed_reasoning={**fixed, "effort": "off"})
+    with pytest.raises(HTTPException) as error:
+        messages_dispatch._check_turn_context(unsupported, None)
+    assert error.value.status_code == 409
+
+
 @pytest.mark.parametrize("updated", [True, False])
 def test_public_label_route_maps_exact_scope_and_persisted_outcome(monkeypatch, updated):
     from types import SimpleNamespace

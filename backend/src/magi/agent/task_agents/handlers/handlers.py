@@ -270,7 +270,7 @@ class AgentRunHandler:
             runtime_world_state=prompt_package.runtime_world_state,
             working_context=working_context,
             reasoning_policy=ReasoningPolicy.from_preference(
-                request.admission.reasoning_preference
+                request.admission.reasoning_preference, fixed=request.admission.fixed_reasoning,
             ),
             context_sources=_build_context_sources(context, prompt_package, selected_tools),
         )

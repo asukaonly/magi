@@ -14,6 +14,7 @@ from ...events.first_context import normalize_first_context
 from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
 from magi.core.chat_assets.paths import SAFE_CHAT_ASSET_COMPONENT_PATTERN
 from ...core.client_environment import ClientEnvironment
+from ...core.reasoning import FixedReasoning
 from ...core.chat_read_models import ChatDisplayMessage, ChatSessionSummary
 from ...llm.task_usage import TaskUsage
 
@@ -218,6 +219,7 @@ class UserMessageRequest(BaseModel):
         None,
         description="Optional structured reasoning preference for this turn",
     )
+    fixed_reasoning: FixedReasoning | None = None
     run_disposition: Literal["message", "replace"] = Field(
         default="message",
         description="How this turn should interact with an already active run",
@@ -231,6 +233,11 @@ class UserMessageRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_first_context_interaction(self) -> "UserMessageRequest":
+        if self.fixed_reasoning is not None and (
+            self.reasoning_preference is not None or self.reply_feedback_scope is not None
+            or self.recall_feedback is not None
+        ):
+            raise ValueError("Fixed reasoning cannot be combined with a strategy or feedback")
         if self.record_selection is not None and (
             not self.message.strip() or self.delivery_targets or self.skill_invocation
             or self.recall_feedback or self.reply_feedback_scope or self.first_context

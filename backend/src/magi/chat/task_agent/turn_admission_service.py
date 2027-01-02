@@ -72,6 +72,7 @@ class ChatTurnAdmissionService:
             execution_mode=None,
             reasoning="Ordinary user turns enter the unified agent loop without classification.",
             reasoning_preference=_reasoning_preference(payload.reasoning_preference),
+            fixed_reasoning=payload.fixed_reasoning,
             skill_preapproval_rules=tuple(parse_allowed_tools(skill.get("allowed_tools"))) if skill else (),
             initial_read=initial_read,
             allow_memory_lookup=allow_memory_lookup,

@@ -19,6 +19,7 @@ from ..common import (
 from .run_contracts import AgentRun
 from ...execution.capability_resolver import CapabilityResolution
 from ...execution.reasoning import ReasoningPolicy, ReasoningPreference
+from ....core.reasoning import FixedReasoning
 from magi.skills.allowed_tools_rules import ToolRule
 
 
@@ -132,6 +133,7 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     ux_plan: TurnUXPlan = field(default_factory=TurnUXPlan)
     skill_preapproval_rules: tuple[ToolRule, ...] = ()
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO
+    fixed_reasoning: FixedReasoning | None = None
     capability_resolution: CapabilityResolution | None = None
     initial_read: InitialRead | None = None
     reported_incident: bool = False

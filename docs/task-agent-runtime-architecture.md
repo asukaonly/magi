@@ -532,7 +532,7 @@ recreating deleted user content.
 The client sends structured fields for controls that must not be guessed from
 natural language:
 
-- reasoning preference (`auto`, `fast`, `deep`);
+- reasoning preference (`auto`, `fast`, `deep`) or an exclusive `fixed_reasoning` choice;
 - active-run disposition (`message` or explicit `replace`);
 - inline skill identity and expanded content hash;
 - reply target and managed attachments;
@@ -1557,7 +1557,8 @@ evidence make them necessary.
 Reasoning depth has four layers of ownership:
 
 1. **Explicit preference.** `auto`, `fast`, or `deep` enters through the typed
-   message envelope or the corresponding slash control.
+   message envelope or the corresponding slash control. A fixed choice enters
+   only through the structured message field.
 2. **Preset baseline.** Chat/background/child presets select an initial depth,
    maximum depth, and escalation budget.
 3. **Model/provider clamp.** `ModelCapabilityProfile` maps the requested depth to
@@ -1574,6 +1575,22 @@ preference so the user bubble can render the modifier without adding it back to
 model or memory content. It is not global or session configuration. A retry
 preserves the original turn's explicit preference because it reuses the
 already-built envelope.
+
+For a fixed request, `fixed_reasoning` carries the `model_key` from the
+[active chat configuration](product-configuration/language-models.md) and one
+offered `effort`. The message API rejects conflicting strategies and feedback.
+New turns check the connection and choice before admission and again before
+persistence. A mismatch returns HTTP 409. An accepted turn keeps its envelope
+on retry. Only the effort label enters the display payload as `reasoning_effort`.
+The connection key and the label stay outside the semantic message body.
+
+The root run binds its initial and maximum depth to the choice, with no
+escalations. Neither model requests nor completion repair can change it. Tools
+and follow-up requests use the same policy. The checkpoint carries the choice
+and the loop verifies the executing adapter before model or tool work, including
+on resume. A stale connection blocks the run with `reasoning_changed`. A fixed
+turn cannot join another run as an interjection or absorb later inputs. Child
+presets keep their own bounds and do not inherit the connection key.
 
 The contextual `request_reasoning_depth` control lets the model request one
 policy-defined increase for a small stable set of reasons such as conflicting

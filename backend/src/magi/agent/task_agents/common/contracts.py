@@ -10,6 +10,7 @@ from typing import Any, Optional, TypeAlias
 
 from ....agent.runtime.contracts import FactRecord
 from ....core.record_selection import RecordSelection
+from ....core.reasoning import FixedReasoning
 from ....events.first_context import (
     FIRST_CONTEXT_STORY_INTERACTION_KIND,
     first_context_from_metadata,
@@ -70,6 +71,7 @@ class UserMessagePayload:
     interaction_kind: str | None = None
     first_context: dict[str, str] | None = None
     reasoning_preference: str | None = None
+    fixed_reasoning: FixedReasoning | None = None
     skill_invocation: dict[str, Any] | None = None
     run_disposition: str = "message"
     source: str = "api"
@@ -102,6 +104,8 @@ class UserMessagePayload:
             payload["first_context"] = dict(self.first_context)
         if self.reasoning_preference is not None:
             payload["reasoning_preference"] = self.reasoning_preference
+        if self.fixed_reasoning is not None:
+            payload["fixed_reasoning"] = self.fixed_reasoning.model_dump(mode="json")
         if self.skill_invocation is not None:
             payload["skill_invocation"] = dict(self.skill_invocation)
         if self.run_disposition != "message":
@@ -137,6 +141,7 @@ class UserMessagePayload:
         if scope is not None and scope not in REPLY_FEEDBACK_SCOPES:
             raise ValueError("Invalid reply feedback scope")
         raw_ingress = payload.get("ingress", metadata.get("ingress"))
+        fixed = payload.get("fixed_reasoning", metadata.get("fixed_reasoning"))
         raw_targets = payload.get("delivery_targets", metadata.get("delivery_targets"))
         targets = None
         if raw_targets is not None:
@@ -169,6 +174,7 @@ class UserMessagePayload:
                 else None
             ),
             first_context=normalized_first_context,
+            fixed_reasoning=FixedReasoning.model_validate(fixed) if fixed is not None else None,
             reasoning_preference=_optional_string(
                 payload.get("reasoning_preference") or metadata.get("reasoning_preference")
             ),

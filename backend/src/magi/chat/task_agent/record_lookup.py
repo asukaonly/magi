@@ -53,7 +53,8 @@ def accepts_plain_input(payload: UserMessagePayload, *, scoped_run: bool) -> boo
     """Only unscoped plain text may join an unscoped run."""
     if any((
         payload.attachments, payload.reply_to_message_id, payload.reply_feedback_scope, payload.recall_feedback,
-        payload.first_context, payload.skill_invocation, payload.reasoning_preference, has_turn_record_scope(payload),
+        payload.first_context, payload.skill_invocation, payload.reasoning_preference,
+        payload.fixed_reasoning, has_turn_record_scope(payload),
     )):
         return False
     return not scoped_run and not refuses_read(payload)

@@ -453,6 +453,29 @@ async def test_dispatch_user_message_persists_explicit_reasoning_preference(
 
 
 @pytest.mark.asyncio
+async def test_fixed_reasoning_retry_retains_the_envelope_and_projects_only_the_label(monkeypatch):
+    queue = _FakeRuntimeCommandQueue()
+    chat_store = _FakeChatStore()
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: chat_store)
+    fixed = {"effort": "minimal", "model_key": "a" * 64}
+    args = dict(
+        source="api", user_id="u1", message="Plan a day trip", session_id="session-for-u1",
+        client_turn_id="turn-fixed", metadata={"fixed_reasoning": fixed},
+    )
+    assert (await service.dispatch_user_message(**args)).success
+    assert chat_store.created_turns[0]["message_text"] == "Plan a day trip"
+    assert chat_store.created_turns[0]["message_payload"] == {"reasoning_effort": "minimal"}
+    assert queue.commands[0].metadata["fixed_reasoning"] == fixed
+    assert (await service.dispatch_user_message(
+        **args, validate_new_turn=lambda _: pytest.fail("An accepted retry must reuse its original envelope"),
+    )).success
+    assert len(chat_store.created_turns) == 1
+    args["metadata"] = {"fixed_reasoning": {**fixed, "effort": "high"}}
+    assert not (await service.dispatch_user_message(**args)).success
+
+
+@pytest.mark.asyncio
 async def test_dispatch_accepts_agent_admission_before_queue_stage_is_recorded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

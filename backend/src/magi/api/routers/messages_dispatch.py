@@ -10,6 +10,9 @@ from magi_plugin_sdk.endpoints import EndpointRef
 
 from ...events.reply_feedback import REPLY_FEEDBACK_FIELDS
 from ...core.logger import get_logger
+from ...config import get_config
+from ...llm.connection import provider_registry
+from ...llm.reasoning_choices import core_reasoning_options
 from ... import i18n as core_i18n
 from ...mcp.attachment_resolver import resolve_attachment_resources
 from ...skills.template import SkillTemplateError
@@ -21,7 +24,7 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..services import dispatch_user_message, get_runtime_system_status
 from ..runtime_dependencies import get_api_runtime_dependencies
 from ..services.config_onboarding import require_open_onboarding_revision
-from .messages_models import MessageResponse, OnboardingPrecondition, UserMessageRequest
+from .messages_models import MessageResponse, UserMessageRequest
 
 logger = get_logger(__name__)
 agent_logger = get_agent_logger("api")
@@ -112,10 +115,17 @@ def _log_runtime_not_ready(
     )
 
 
-def _check_onboarding_context(expected: OnboardingPrecondition, active_persona_id: str | None) -> None:
-    if expected.persona_id != active_persona_id:
-        raise HTTPException(status_code=409, detail="The active persona has changed")
-    require_open_onboarding_revision(expected.revision)
+def _check_turn_context(request: UserMessageRequest, active_persona_id: str | None) -> None:
+    """Check new turns at admission and persistence, after deduplicating accepted retries."""
+    expected = request.onboarding_precondition
+    if expected is not None:
+        if expected.persona_id != active_persona_id:
+            raise HTTPException(status_code=409, detail="The active persona has changed")
+        require_open_onboarding_revision(expected.revision)
+    if request.fixed_reasoning is not None:
+        options = core_reasoning_options(get_config(), provider_registry())
+        if options is None or not options.accepts(request.fixed_reasoning):
+            raise HTTPException(status_code=409, detail=core_i18n.t("chat.delivery.reasoning_changed"))
 
 
 async def _dispatch_api_user_message(request: UserMessageRequest, *, device_id: str | None = None):
@@ -134,8 +144,8 @@ async def _dispatch_api_user_message(request: UserMessageRequest, *, device_id: 
         delivery_targets=targets,
         validate_delivery_targets=_validate_delivery_targets,
         validate_new_turn=(
-            partial(_check_onboarding_context, request.onboarding_precondition)
-            if request.onboarding_precondition is not None else None
+            partial(_check_turn_context, request)
+            if request.onboarding_precondition is not None or request.fixed_reasoning is not None else None
         ),
         ingress_origin=(EndpointRef(None, "chat_sse", request.session_id, device_id=device_id)
                         if request.session_id else None),
@@ -205,6 +215,8 @@ async def _prepare_api_dispatch_metadata(
         if key.startswith("l2_batch_"):
             del metadata[key]
     metadata.pop("reasoning_preference", None)
+    metadata.pop("fixed_reasoning", None)
+    metadata.pop("reasoning_effort", None)
     metadata.pop("run_disposition", None)
     metadata.pop("skill_invocation", None)
     metadata.pop("client_environment", None)
@@ -212,6 +224,8 @@ async def _prepare_api_dispatch_metadata(
         metadata["recall_feedback"] = request.recall_feedback.model_dump(mode="json")
     if request.reasoning_preference is not None:
         metadata["reasoning_preference"] = request.reasoning_preference
+    if request.fixed_reasoning is not None:
+        metadata["fixed_reasoning"] = request.fixed_reasoning.model_dump(mode="json")
     if request.run_disposition != "message":
         metadata["run_disposition"] = request.run_disposition
     if request.skill_invocation is not None:

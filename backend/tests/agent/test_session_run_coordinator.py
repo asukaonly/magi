@@ -68,6 +68,28 @@ def test_first_turn_creates_root_run_without_auxiliary_router() -> None:
     assert routed.root_user_message == "Help me inspect the login flow."
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fixed_root", [False, True])
+async def test_fixed_reasoning_is_never_shared_with_an_interjection(fixed_root):
+    from magi.chat.task_agent.session_control import ChatSessionControlMixin
+    from magi.core.reasoning import FixedReasoning
+
+    fixed = FixedReasoning.model_validate({"model_key": "a" * 64, "effort": "xhigh"})
+    control = ChatSessionControlMixin()
+    coordinator = control._session_run_coordinator = SessionRunCoordinator()
+    fact = _user_fact("Inspect the login flow.", turn_id="turn-1")
+    if fixed_root:
+        fact.payload["fixed_reasoning"] = fixed.model_dump(mode="json")
+    active = coordinator.route(classify_chat_batch(agent_id="u-chat", batch_facts=[fact]))
+    assert bool(active.trigger.payload.get("isolated_reasoning")) is fixed_root
+    payload = UserMessagePayload(
+        session_id="s-chat", user_id="u-chat", turn_id="turn-2", content="Review the second screen.",
+        fixed_reasoning=None if fixed_root else fixed,
+    )
+    assert not await control._admit_run_input(payload, active, ChatInputAttempt("turn-2", 0, 108))
+    assert not active.pending_turns
+
+
 def test_active_run_message_is_queued_with_one_uniform_disposition() -> None:
     coordinator = SessionRunCoordinator()
     _route_user(coordinator, "Inspect the login flow.", turn_id="turn-1")

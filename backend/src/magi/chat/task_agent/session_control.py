@@ -365,7 +365,9 @@ class ChatSessionControlMixin:
             return False
         reason = replacement_reason(payload, active)
         if reason is None and not is_strict_cancel_text(payload.content):
-            scoped = bool(active.trigger.payload.get("isolated_record_scope"))
+            scoped = bool(
+                active.trigger.payload.get("isolated_record_scope") or active.trigger.payload.get("isolated_reasoning")
+            )
             if not accepts_plain_input(payload, scoped_run=scoped):
                 return False
             coordinator.queue_admitted_message(payload, attempt)

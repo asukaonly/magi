@@ -262,6 +262,7 @@ class SessionRunCoordinator:
                 ingress=payload.ingress,
                 delivery_targets=payload.delivery_targets,
                 isolated_record_scope=has_turn_record_scope(payload),
+                fixed_reasoning=payload.fixed_reasoning is not None,
             ),
         )
 

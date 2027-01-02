@@ -90,6 +90,7 @@
       "tool_protocol_error": "The model returned an invalid tool call. No operations in this batch were executed.",
       "tool_unavailable": "A required tool or verification step is unavailable. Check the tool settings and permissions.",
       "authorization_changed": "Authorization changed. I stopped the task. Check the current permissions.",
+      "reasoning_changed": "The chat model or its reasoning options changed. Check the selected depth before sending again.",
       "instruction_changed": "The instructions changed. The previous answer was withheld.",
       "handoff_failed": "I couldn't confirm the background handoff. Check the background task list.",
       "execution_receipt": "Successful reads: {reads}. Confirmed actions: {effects}. The remaining results are unverified.",

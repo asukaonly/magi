@@ -151,6 +151,50 @@ async def test_reasoning_control_requires_reachable_provider_change(runtime):
 
 
 @pytest.mark.asyncio
+async def test_fixed_effort_applies_to_tool_followup_and_blocks_changed_connections(runtime, monkeypatch):
+    from magi.core.reasoning import FixedReasoning, ReasoningEffort
+
+    host, _, _ = runtime
+    adapter = SimpleNamespace(
+        model_name="gemini-4-neon", provider_name="gemini", provider_instance_id="g1",
+        base_url="https://test.invalid/v1", provider_plan=None, _model_vendor_override=None,
+    )
+    orchestrator = FunctionCallingOrchestrator(
+        tool_registry=host.tool_registry, llm_adapter=adapter, permission_gateway=AllowAllPermissionGateway(),
+    )
+    options = orchestrator.provider_bridge.reasoning_options()
+    fixed = FixedReasoning(model_key=options.model_key, effort=ReasoningEffort.XHIGH)
+    policy = ReasoningPolicy.from_preference(ReasoningPreference.AUTO, fixed=fixed)
+    steps = []
+
+    async def model_call(**kwargs):
+        steps.append(kwargs)
+        if len(steps) > 1:
+            return {"content": "Ready."}
+        call = ToolCall(id="time", name="current_time", arguments={})
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "time", "type": "function", "function": {"name": "current_time", "arguments": "{}"}},
+            ]},
+            "tool_calls": [call],
+        }
+
+    monkeypatch.setattr(orchestrator, "_call_llm_with_tools", model_call)
+    args = dict(turn=UserTurnInput(text="What is the current time?"), system_prompt="Answer briefly.",
+                selected_tools=["current_time"], user_id="alice", session_id="session-a")
+    outcome = await run_agent(orchestrator, **args, reasoning_policy=policy)
+    assert outcome.succeeded
+    assert [s["thinking_depth"] for s in steps] == [ThinkingDepth.XHIGH, ThinkingDepth.XHIGH]
+    assert all("request_reasoning_depth" not in {t["function"]["name"] for t in s["tools"]} for s in steps)
+    adapter.provider_instance_id = "g2"
+    changed = await run_agent(orchestrator, **args, reasoning_policy=ReasoningPolicy.from_dict(policy.to_dict()))
+    assert changed.status == "blocked" and changed.failure_reason == "reasoning_changed"
+    assert len(steps) == 2
+    assert (await run_agent(orchestrator, **args)).succeeded
+    assert steps[-1]["thinking_depth"] is ThinkingDepth.LOW
+
+
+@pytest.mark.asyncio
 async def test_reasoning_decisions_reach_the_next_model_step(runtime, monkeypatch):
     from magi.llm.provider_bridge import LLMProviderBridge
 

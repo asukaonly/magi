@@ -80,7 +80,7 @@ class FunctionCallingLoopRunner:
                             iterations=state.iteration,
                         )
                         state.message_payload.clear()
-                if outcome.failure_reason != "authorization_changed":
+                if outcome.failure_reason not in {"authorization_changed", "reasoning_changed"}:
                     await self._sync_model_context(state)
             await pre_poll_run_control(control)
         except (CancellationRaised, RetractRaised, ModelContextRunClosedError) as exc:
@@ -106,6 +106,17 @@ class FunctionCallingLoopRunner:
         state.reasoning_state = run_input.reasoning_state or ReasoningState.start(
             run_input.reasoning_policy
         )
+        policy = run_input.reasoning_policy
+        if policy.fixed is not None:
+            # The adapter is bound for this run. A resumed or queued turn can
+            # discover a different connection than the one used by the composer.
+            options = self._host.provider_bridge.reasoning_options()
+            if (options is None or not options.accepts(policy.fixed)
+                    or state.reasoning_state.requested_depth is not policy.initial_depth):
+                state.message_payload.clear()
+                return ExecutionOutcome(
+                    status="blocked", content="", failure_reason="reasoning_changed", iterations=state.iteration,
+                )
         self._resolve_effective_reasoning_depth(state)
         self._model_capability_flow.admit_runtime_facts(
             state=state,

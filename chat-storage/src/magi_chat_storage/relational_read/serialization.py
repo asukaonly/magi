@@ -65,6 +65,7 @@ def row_to_display_message(row: ChatRow) -> ChatDisplayMessage | None:
                 "interaction_kind",
                 "first_context",
                 "reasoning_preference",
+                "reasoning_effort",
             ),
         )
     if context.message_kind in USER_PAYLOAD_KINDS:

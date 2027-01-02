@@ -8,6 +8,15 @@ from enum import Enum
 from typing import Any
 
 from ...config.models import ThinkingDepth
+from ...core.reasoning import FixedReasoning, ReasoningEffort
+
+
+def _fixed_depth(choice: FixedReasoning) -> ThinkingDepth:
+    if choice.effort is ReasoningEffort.OFF:
+        return ThinkingDepth.NONE
+    if choice.effort is ReasoningEffort.ON:
+        return ThinkingDepth.HIGH
+    return ThinkingDepth(choice.effort.value)
 
 
 class ReasoningPreference(str, Enum):
@@ -27,8 +36,16 @@ class ReasoningPolicy:
     maximum_depth: ThinkingDepth = ThinkingDepth.MAX
     max_escalations: int = 2
     escalation_step: int = 2
+    fixed: FixedReasoning | None = None
 
     def __post_init__(self) -> None:
+        if self.fixed is not None and (
+            self.preference is not ReasoningPreference.AUTO
+            or self.initial_depth is not _fixed_depth(self.fixed)
+            or self.maximum_depth is not self.initial_depth
+            or self.max_escalations != 0
+        ):
+            raise ValueError("A fixed reasoning choice must bind exactly one depth")
         if _rank(self.initial_depth) > _rank(self.maximum_depth):
             raise ValueError("initial reasoning depth must not exceed the maximum")
         if self.max_escalations < 0:
@@ -37,7 +54,15 @@ class ReasoningPolicy:
             raise ValueError("reasoning escalation step must be positive")
 
     @classmethod
-    def from_preference(cls, preference: ReasoningPreference) -> "ReasoningPolicy":
+    def from_preference(
+        cls, preference: ReasoningPreference, *, fixed: FixedReasoning | None = None,
+    ) -> "ReasoningPolicy":
+        if fixed is not None:
+            depth = _fixed_depth(fixed)
+            return cls(
+                preference=preference, fixed=fixed, initial_depth=depth, maximum_depth=depth,
+                max_escalations=0,
+            )
         if preference is ReasoningPreference.FAST:
             return cls(
                 preference=preference,
@@ -59,6 +84,7 @@ class ReasoningPolicy:
     def to_dict(self) -> dict[str, object]:
         return {
             "preference": self.preference.value,
+            **({"fixed": self.fixed.model_dump(mode="json")} if self.fixed else {}),
             "initial_depth": self.initial_depth.value,
             "maximum_depth": self.maximum_depth.value,
             "max_escalations": self.max_escalations,
@@ -69,6 +95,7 @@ class ReasoningPolicy:
     def from_dict(cls, value: dict[str, Any]) -> "ReasoningPolicy":
         return cls(
             preference=ReasoningPreference(str(value["preference"])),
+            fixed=FixedReasoning.model_validate(value["fixed"]) if "fixed" in value else None,
             initial_depth=ThinkingDepth(str(value["initial_depth"])),
             maximum_depth=ThinkingDepth(str(value["maximum_depth"])),
             max_escalations=int(value["max_escalations"]),
@@ -100,6 +127,8 @@ class ReasoningState:
         Adjacent targets may map to the same setting. Look ahead without
         granting later steps or consuming their independent approvals.
         """
+        if self.escalation_count >= policy.max_escalations:
+            return None
         current = resolve(self.requested_depth)
         candidate = self.requested_depth
         first = None

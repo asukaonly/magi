@@ -104,6 +104,9 @@ def resolve_child_reasoning_policy(
 
     preset_policy = child_preset_policy(preset)
     maximum = _shallower(parent_policy.maximum_depth, preset_policy.maximum_depth)
+    # A child may use a different model. Only the root owns the exact choice.
+    if maximum is ThinkingDepth.MINIMAL:
+        maximum = ThinkingDepth.NONE
     initial = _shallower(preset_policy.preferred_initial_depth, maximum)
     remaining_escalations = max(
         0,

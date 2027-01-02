@@ -23,6 +23,7 @@ _NOTICE_KEYS = {
     "tool_schema_token_limit_exceeded": "tool_unsupported",
     "required_tool_unavailable": "tool_unavailable",
     "authorization_changed": "authorization_changed",
+    "reasoning_changed": "reasoning_changed",
     "instruction_changed": "instruction_changed",
     "handoff_failed": "handoff_failed",
 }

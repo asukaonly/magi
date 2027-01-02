@@ -1,15 +1,36 @@
 from __future__ import annotations
 
+import pytest
+
 from magi.agent.execution.reasoning import (
     ReasoningPolicy,
     ReasoningPreference,
     ReasoningState,
 )
 from magi.config.models import ThinkingDepth
+from magi.core.reasoning import FixedReasoning, ReasoningEffort
 
 
 def _identity(depth: ThinkingDepth) -> ThinkingDepth:
     return depth
+
+
+@pytest.mark.parametrize("effort", list(ReasoningEffort))
+def test_fixed_depth_survives_checkpoint_without_escalation(effort):
+    fixed = FixedReasoning(model_key="a" * 64, effort=effort)
+    policy = ReasoningPolicy.from_preference(ReasoningPreference.AUTO, fixed=fixed)
+    restored = ReasoningPolicy.from_dict(policy.to_dict())
+    assert restored == policy
+    expected = {"off": "none", "on": "high"}.get(effort.value, effort.value)
+    assert restored.initial_depth.value == expected == restored.maximum_depth.value
+    state = ReasoningState.from_dict(ReasoningState.start(restored).to_dict())
+    assert state.next_target(restored, _identity) is None
+    assert not state.escalate(restored, reason="validation_failed", resolve=_identity)
+    assert state.requested_depth == state.effective_depth == restored.initial_depth
+    with pytest.raises(ValueError):
+        ReasoningPolicy.from_dict({**policy.to_dict(), "max_escalations": 1})
+    with pytest.raises(ValueError):
+        ReasoningPolicy.from_preference(ReasoningPreference.DEEP, fixed=fixed)
 
 
 def test_auto_moves_from_low_to_high_to_max() -> None:
