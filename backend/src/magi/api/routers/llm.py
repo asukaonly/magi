@@ -12,11 +12,12 @@ from ...config import get_config
 from ...config.llm_registry import (
     LLMCustomProviderMetaModel,
     LLMProviderCatalogEntryModel,
+    LLMProviderRegistryModel,
     build_provider_catalog,
     find_provider_meta,
     resolve_provider_plan_meta,
 )
-from ...config.models import LLMProviderSettings
+from ...config.models import LLMProviderSettings, LLMSelectionSettings
 from ...core.logger import get_logger
 from ..services.config_secrets import normalize_masked_llm_provider_secrets
 from ..services.llm_plugin_providers import (
@@ -46,6 +47,7 @@ logger = get_logger(__name__)
 
 class LLMProviderCatalogDataModel(BaseModel):
     providers: list[LLMProviderCatalogEntryModel] = Field(default_factory=list)
+    shadowed_templates: dict[str, LLMProviderCatalogEntryModel] = Field(default_factory=dict)
     plugin_providers: list[PluginModelProviderCatalogEntry] = Field(default_factory=list)
 
 
@@ -90,21 +92,30 @@ def _build_custom_provider_defaults(
     )
 
 
+def _catalog_data(
+    registry: LLMProviderRegistryModel,
+    providers: dict[str, LLMProviderSettings],
+    selections: dict[str, LLMSelectionSettings],
+) -> LLMProviderCatalogDataModel:
+    """Include pristine defaults only where an instance occupies a template ID."""
+    shadowed = [item for item in registry.providers if item.id in providers]
+    templates = build_provider_catalog(registry.model_copy(update={"providers": shadowed}))
+    return LLMProviderCatalogDataModel(
+        providers=build_provider_catalog(registry, providers, selections=selections),
+        shadowed_templates={template.id: template for template in templates},
+        plugin_providers=list_plugin_model_providers(),
+    )
+
+
 @llm_router.get("/providers/catalog", response_model=LLMProviderCatalogResponseModel)
 async def get_llm_provider_catalog():
     registry = _load_llm_provider_registry()
     runtime_config = get_config()
-    catalog = build_provider_catalog(
-        registry,
-        provider_settings_by_id=dict(getattr(runtime_config.llm, "providers", {}) or {}),
-        selections=runtime_config.llm.selections,
-    )
+    data = _catalog_data(registry, runtime_config.llm.providers, runtime_config.llm.selections)
     return LLMProviderCatalogResponseModel(
         success=True,
         message=core_i18n.t("llm.providers.catalog.loaded", fallback="LLM provider catalog loaded"),
-        data=LLMProviderCatalogDataModel(
-            providers=catalog, plugin_providers=list_plugin_model_providers()
-        ),
+        data=data,
     )
 
 
@@ -115,19 +126,13 @@ async def resolve_llm_provider_catalog(payload: LLMProviderCatalogResolveRequest
         provider_id: LLMProviderSettings.model_validate(provider.model_dump(mode="json"))
         for provider_id, provider in payload.providers.items()
     }
-    catalog = build_provider_catalog(
-        registry,
-        provider_settings_by_id=provider_settings_by_id,
-        selections=get_config().llm.selections,
-    )
+    data = _catalog_data(registry, provider_settings_by_id, get_config().llm.selections)
     return LLMProviderCatalogResponseModel(
         success=True,
         message=core_i18n.t(
             "llm.providers.catalog.resolved", fallback="LLM provider catalog resolved"
         ),
-        data=LLMProviderCatalogDataModel(
-            providers=catalog, plugin_providers=list_plugin_model_providers()
-        ),
+        data=data,
     )
 
 

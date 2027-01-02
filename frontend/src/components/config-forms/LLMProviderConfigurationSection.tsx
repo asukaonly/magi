@@ -87,13 +87,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   const draftPreviewRequestRef = useRef(0);
   const isSettingsSurface = surface === 'settings';
 
-  const providerTemplates = useMemo(
-    () =>
-      registry.providers.filter(
-        (provider) => provider.source !== 'custom' && provider.id === (provider.provider_type || provider.id)
-      ),
-    [registry.providers]
-  );
+  const providerTemplates = registry.templates;
 
   const providerItems = useMemo(
     () =>
@@ -120,7 +114,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
       || draftRegistry.providers.find((provider) => provider.id === draftProvider?.provider_type);
   const baseDraftProviderMeta = draftProvider?.provider_type === 'custom'
     ? undefined
-    : registry.providers.find((provider) => provider.id === draftProvider?.provider_type);
+    : providerTemplates.find((provider) => provider.id === draftProvider?.provider_type);
   const draftProviderPlans = baseDraftProviderMeta?.plans || activeProviderMeta?.plans || [];
   const draftProviderPlan = draftProviderPlans.find((plan) => plan.id === draftProvider?.provider_plan);
   const draftProviderPlanRestrictsBackground = Boolean(

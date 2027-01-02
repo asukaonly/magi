@@ -90,6 +90,7 @@ Current product expectations:
 - custom providers may define manual chat model IDs and a selectable default model
 - advanced users can override capability flags, context/output limits, model cost metadata, and provider-specific JSON options for the current model; local concurrency belongs to scenario runtime settings instead of model metadata
 - provider and model catalogs should be delivered by dedicated LLM catalog endpoints that already merge saved provider instances, manual chat/embedding model IDs, and metadata overrides on the backend
+- Catalog responses keep pristine templates in `shadowed_templates` for IDs occupied by an instance. Editors use those templates to restore standard endpoints, service availability and model defaults. Plan model choices come from the plan catalog independently of the standard recommendations.
 - provider catalog entries should expose available provider plans and resolve selected plan metadata before returning default models, default Base URL, service model lists, and pricing-bearing model metadata to the frontend
 - custom-provider creation fields and defaults should be delivered by a dedicated template endpoint rather than piggybacking on generic config responses
 - image generation model catalogs should expose provider-owned capability metadata such as supported sizes, supported quality values, maximum image count, and native generation protocol

@@ -225,3 +225,25 @@ def test_all_recommended_connections_use_the_expected_wire_protocol(monkeypatch)
                         cap = ("max_completion_tokens" if provider_id in {"kimi", "minimax", "xiaomimimo", "grok"}
                                or model_id == "qwen4-max" else "max_tokens")
                     assert set(payload) & {"max_output_tokens", "max_completion_tokens", "max_tokens"} == {cap}, model_id
+
+
+def test_preview_separates_same_id_plans_custom_instances_and_standard_templates():
+    providers = {
+        "dashscope": {"provider_type": "dashscope", "provider_plan": "codeplan"},
+        "custom": {
+            "provider_type": "custom",
+            "custom_models": ["chat-alias"],
+            "model_metadata_overrides": {"chat-alias": {"vendor": "deepseek"}},
+        },
+    }
+    response = _build_client().post("/api/llm/providers/catalog", json={"providers": providers})
+    assert response.status_code == 200
+    data = response.json()["data"]
+    entries = {p["id"]: p for p in data["providers"]}
+    assert entries["custom"]["resolved_chat_models"][0]["vendor"] == "deepseek"
+    assert len(entries["dashscope"]["resolved_chat_models"]) == 6
+    assert not entries["dashscope"]["resolved_embedding_models"]
+    standard = data["shadowed_templates"]["dashscope"]
+    assert standard["provider_plan"] is None
+    assert standard["default_base_url"] != entries["dashscope"]["default_base_url"]
+    assert standard["resolved_embedding_models"]

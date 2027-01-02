@@ -67,7 +67,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
   const [providerChooserOpen, setProviderChooserOpen] = useState(() => !activeProviderId);
   const activeProviderMeta = activeProvider?.provider_type === 'custom'
     ? undefined
-    : registry?.providers.find((provider) => provider.id === activeProvider?.provider_type);
+    : registry?.templates.find((provider) => provider.id === activeProvider?.provider_type);
   const activeProviderPlans = activeProviderMeta?.plans || [];
   const activeProviderPlan = activeProviderPlans.find((plan) => plan.id === activeProvider?.provider_plan);
   const activeProviderPlanEndpoints = activeProviderPlan?.endpoints || [];
@@ -133,9 +133,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
       return [];
     }
 
-    const builtInCards = registry.providers
-      .filter((provider) => provider.source !== 'custom')
-      .filter((provider) => provider.id === (provider.provider_type || provider.id))
+    const builtInCards = [...registry.templates]
       .sort((left, right) => {
         const leftIndex = QUICK_PROVIDER_PRIORITY.indexOf(left.id);
         const rightIndex = QUICK_PROVIDER_PRIORITY.indexOf(right.id);
@@ -286,8 +284,9 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
       }
     }
     void commitProviderWithResolvedRegistry(activeProviderId, nextProvider, {
-      core: selectedPlan?.default_model || undefined,
-      auxiliary: selectedPlan?.default_classify_model || selectedPlan?.default_model || undefined,
+      core: selectedPlan?.default_model || activeProviderMeta?.default_model,
+      auxiliary: selectedPlan?.default_classify_model || selectedPlan?.default_model
+        || activeProviderMeta?.default_classify_model || activeProviderMeta?.default_model,
       embedding: nextProvider.services.embedding.enabled ? undefined : '',
     });
   };

@@ -338,6 +338,7 @@ export interface LLMGenerationModelMeta {
 }
 
 export interface LLMProviderRegistry {
+  templates: LLMProviderMeta[];
   providers: LLMProviderMeta[];
   custom_provider: LLMCustomProviderMeta;
   plugin_providers?: PluginModelProviderCatalogEntry[];
@@ -352,6 +353,7 @@ export interface PluginModelProviderCatalogEntry {
 }
 
 export interface LLMProviderCatalog {
+  shadowed_templates: Record<string, LLMProviderMeta>;
   providers: LLMProviderMeta[];
   plugin_providers?: PluginModelProviderCatalogEntry[];
 }

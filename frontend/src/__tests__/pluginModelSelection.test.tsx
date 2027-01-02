@@ -28,7 +28,7 @@ function Harness({ initialValue = cloneLLMConfig(), onChange = () => {} }: {
 
 describe('plugin model selection', () => {
   beforeEach(() => {
-    vi.spyOn(configApi, 'resolveLLMProviderCatalog').mockResolvedValue({ providers: [], plugin_providers: [provider] });
+    vi.spyOn(configApi, 'resolveLLMProviderCatalog').mockResolvedValue({ providers: [], shadowed_templates: {}, plugin_providers: [provider] });
     vi.spyOn(configApi, 'getLLMCustomProviderTemplate').mockResolvedValue({
       template: DEFAULT_LLM_CUSTOM_PROVIDER_META, defaults: cloneProvider(),
     });
@@ -67,14 +67,14 @@ describe('plugin model selection', () => {
     render(<Harness initialValue={initialValue} />);
     const core = within(await screen.findByTestId('llm-scenario-core'));
     expect(core.getByText('llm.modelSelection.pluginManualModel')).toBeInTheDocument();
-    vi.mocked(configApi.resolveLLMProviderCatalog).mockResolvedValue({ providers: [], plugin_providers: [] });
+    vi.mocked(configApi.resolveLLMProviderCatalog).mockResolvedValue({ providers: [], shadowed_templates: {}, plugin_providers: [] });
     fireEvent.focus(window);
     await waitFor(() => expect(core.getByText('llm.modelSelection.pluginUnavailable')).toBeInTheDocument());
     expect(core.getByRole('textbox', { name: 'llm.fields.model' })).toHaveValue('saved-model');
   });
 
   it('keeps a saved selection visible when the provider is disabled or removed', async () => {
-    vi.mocked(configApi.resolveLLMProviderCatalog).mockResolvedValue({ providers: [], plugin_providers: [] });
+    vi.mocked(configApi.resolveLLMProviderCatalog).mockResolvedValue({ providers: [], shadowed_templates: {}, plugin_providers: [] });
     const initialValue = cloneLLMConfig();
     initialValue.selections.core.provider_id = provider.provider_id;
     initialValue.selections.core.model = 'saved-model';
@@ -90,7 +90,7 @@ describe('plugin model selection', () => {
     value.providers.native = cloneProvider({ enabled: true });
     value.selections.core.provider_id = provider.provider_id;
     value.selections.core.model = 'saved-model';
-    const normalized = normalizeLLMConfig(value, buildRegistryFromCatalog({ providers: [], plugin_providers: [] }, null));
+    const normalized = normalizeLLMConfig(value, buildRegistryFromCatalog({ providers: [], shadowed_templates: {}, plugin_providers: [] }, null));
     expect(normalized.selections.core).toEqual(value.selections.core);
     expect(normalized.providers[provider.provider_id]).toBeUndefined();
   });

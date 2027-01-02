@@ -946,19 +946,9 @@ def test_selected_plan_drives_resolver_catalog_defaults_and_pricing(provider_id,
     )
 
     assert [model.id for model in resolved.chat_models] == [model.id for model in plan.chat_models]
-    recommended = metadata.recommended_models
-    assert entry.resolved_chat_models == [
-        model for model in resolved.chat_models if recommended is None or model.id in recommended
-    ]
+    assert entry.resolved_chat_models == resolved.chat_models
     assert entry.provider_plan == plan_id
-    for visible, source_plan in zip(entry.plans, metadata.plans, strict=True):
-        assert visible.model_dump(exclude={"chat_models"}) == source_plan.model_dump(exclude={"chat_models"})
-        if source_plan.chat_models is None:
-            assert visible.chat_models is None
-        else:
-            assert visible.chat_models == [
-                model for model in source_plan.chat_models if recommended is None or model.id in recommended
-            ]
+    assert entry.plans == metadata.plans
     assert entry.default_base_url == plan.default_base_url
     assert entry.default_model == plan.default_model
     assert entry.default_classify_model == plan.default_classify_model

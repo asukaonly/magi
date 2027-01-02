@@ -322,6 +322,9 @@ export const buildRegistryFromCatalog = (
   catalog: Partial<LLMProviderCatalog> | null | undefined,
   customTemplate: Partial<LLMCustomProviderTemplateData> | null | undefined
 ): LLMProviderRegistry => ({
+  templates: (catalog?.providers ?? [])
+    .map((entry) => catalog?.shadowed_templates?.[entry.id] ?? entry)
+    .filter((entry) => entry.source !== 'custom' && entry.id === (entry.provider_type ?? entry.id)),
   providers: [...(catalog?.providers || [])],
   custom_provider: cloneCustomProviderMeta(customTemplate?.template),
   plugin_providers: [...(catalog?.plugin_providers || [])],
@@ -350,7 +353,7 @@ const getProviderMeta = (registry: LLMProviderRegistry, providerId?: string) =>
 
 const getProviderTemplateMeta = (registry: LLMProviderRegistry, provider?: LLMProviderConfig) => {
   if (!provider) return undefined;
-  return registry.providers.find((item) => item.id === provider.provider_type);
+  return registry.templates.find((item) => item.id === provider.provider_type);
 };
 
 const getResolvedProviderModels = (
@@ -480,7 +483,7 @@ export const resolveProviderDefaultModel = (
   if (!isProviderAllowedForScenario(registry, provider, scenario)) {
     return '';
   }
-  const providerMeta = getProviderTemplateMeta(registry, provider);
+  const providerMeta = getProviderMeta(registry, providerId) ?? getProviderTemplateMeta(registry, provider);
   const resolvedModels = getResolvedProviderModels(registry, providerId, provider);
 
   if (scenario === 'embedding') {

@@ -5,7 +5,7 @@ import { getMemoryModelStatus } from '@/components/onboarding/memoryModelStatus'
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { configApi, DEFAULT_SYSTEM_CONFIG, type LLMConfig } from '@/api/modules/config';
+import { configApi, DEFAULT_SYSTEM_CONFIG, type LLMConfig, type LLMProviderCatalog } from '@/api/modules/config';
 import {
   localEmbeddingApi,
   RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID,
@@ -52,12 +52,12 @@ function catalog() {
       {
         id: 'openai',
         provider_type: 'openai',
-        source: 'builtin',
+        source: 'builtin' as const,
         display_name: 'OpenAI',
         default_model: 'gpt-4o',
         default_classify_model: 'gpt-4o-mini',
         default_base_url: 'https://api.openai.com/v1',
-        api_format: 'openai',
+        api_format: 'openai' as const,
         resolved_chat_models: [
           {
             id: 'gpt-4o',
@@ -65,7 +65,7 @@ function catalog() {
             limits: {},
             hidden: false,
             preferred: true,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['text'],
           },
@@ -75,7 +75,7 @@ function catalog() {
             limits: {},
             hidden: false,
             preferred: false,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['text'],
           },
@@ -87,7 +87,7 @@ function catalog() {
             capabilities: embeddingCapabilities,
             hidden: false,
             preferred: true,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['embedding'],
           },
@@ -96,12 +96,12 @@ function catalog() {
       {
         id: 'anthropic',
         provider_type: 'anthropic',
-        source: 'builtin',
+        source: 'builtin' as const,
         display_name: 'Anthropic',
         default_model: 'claude-sonnet-4-5',
         default_classify_model: 'claude-haiku-4-5',
         default_base_url: 'https://api.anthropic.com/v1',
-        api_format: 'anthropic',
+        api_format: 'anthropic' as const,
         resolved_chat_models: [
           {
             id: 'claude-sonnet-4-5',
@@ -109,7 +109,7 @@ function catalog() {
             limits: {},
             hidden: false,
             preferred: true,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['text'],
           },
@@ -119,7 +119,7 @@ function catalog() {
             limits: {},
             hidden: false,
             preferred: false,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['text'],
           },
@@ -129,12 +129,12 @@ function catalog() {
       {
         id: 'glm',
         provider_type: 'glm',
-        source: 'builtin',
+        source: 'builtin' as const,
         display_name: 'Z.ai',
         default_model: 'glm-5',
         default_classify_model: 'glm-5',
         default_base_url: 'https://open.bigmodel.cn/api/paas/v4',
-        api_format: 'openai',
+        api_format: 'openai' as const,
         resolved_chat_models: [
           {
             id: 'glm-5',
@@ -142,7 +142,7 @@ function catalog() {
             limits: {},
             hidden: false,
             preferred: true,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['text'],
           },
@@ -154,7 +154,7 @@ function catalog() {
             capabilities: embeddingCapabilities,
             hidden: false,
             preferred: true,
-            source: 'builtin',
+            source: 'builtin' as const,
             input_modalities: ['text'],
             output_modalities: ['embedding'],
           },
@@ -172,13 +172,13 @@ function catalog() {
                 label: 'China',
                 country: 'China',
                 base_url: 'https://open.bigmodel.cn/api/coding/paas/v4',
-                api_format: 'openai',
+                api_format: 'openai' as const,
               },
               {
                 id: 'global',
                 label: 'Global',
                 base_url: 'https://api.z.ai/api/coding/paas/v4',
-                api_format: 'openai',
+                api_format: 'openai' as const,
               },
             ],
             embedding_models: [],
@@ -190,7 +190,7 @@ function catalog() {
                 limits: {},
                 hidden: false,
                 preferred: true,
-                source: 'builtin',
+                source: 'builtin' as const,
                 input_modalities: ['text'],
                 output_modalities: ['text'],
               },
@@ -200,7 +200,7 @@ function catalog() {
                 limits: {},
                 hidden: false,
                 preferred: false,
-                source: 'builtin',
+                source: 'builtin' as const,
                 input_modalities: ['text'],
                 output_modalities: ['text'],
               },
@@ -245,7 +245,7 @@ function customTemplate() {
         asr: { enabled: false, model: null, timeout: 90 },
         tts: { enabled: false, api_key: '', base_url: '', protocol: 'openai' as const },
       },
-      api_format: 'openai',
+      api_format: 'openai' as const,
       custom_models: [],
       custom_default_model: '',
       model_metadata_overrides: {},
@@ -531,7 +531,7 @@ describe('LLMSetupStep', () => {
           protocol: 'openai',
         },
       },
-      api_format: 'openai',
+      api_format: 'openai' as const,
       custom_models: [],
       custom_default_model: '',
       model_metadata_overrides: {},
@@ -806,6 +806,36 @@ describe('LLMSetupStep', () => {
 
     expect(await screen.findByText('llmSetup.memoryModelPlanMissingTitle')).toBeInTheDocument();
     expect(screen.getByText('llmSetup.memoryModelPlanMissingBody')).toBeInTheDocument();
+  });
+
+  it('restores standard API defaults and embeddings after resolving a same-ID plan', async () => {
+    const user = userEvent.setup();
+    const onChangeSpy = vi.fn();
+    vi.mocked(configApi.resolveLLMProviderCatalog).mockImplementation(async ({ providers }): Promise<LLMProviderCatalog> => {
+      const result = catalog();
+      if (!providers.glm?.provider_plan) return { ...result, shadowed_templates: {} };
+      const standard = result.providers.find((item) => item.id === 'glm')!;
+      const plan = standard.plans![0];
+      return {
+        providers: [{ ...standard, ...plan, id: 'glm', provider_plan: plan.id }],
+        shadowed_templates: { glm: standard },
+      };
+    });
+    render(<Harness onChangeSpy={onChangeSpy} />);
+    await user.click(await screen.findByTestId('llm-setup-provider-glm'));
+    await user.click(screen.getByText('llm.providerPlans.default'));
+    await user.click(await screen.findByText('Z.ai CodePlan'));
+    await screen.findByText('llmSetup.memoryModelPlanMissingTitle');
+    await user.click(screen.getByText('Z.ai CodePlan'));
+    await user.click(await screen.findByText('llm.providerPlans.default'));
+    await waitFor(() => {
+      const latest = onChangeSpy.mock.calls.at(-1)?.[0] as LLMConfig;
+      expect(latest.providers.glm.provider_plan).toBeNull();
+      expect(latest.providers.glm.base_url).toBe('https://open.bigmodel.cn/api/paas/v4');
+      expect(latest.providers.glm.services.embedding.enabled).toBe(true);
+      expect(latest.selections.embedding.model).toBe('embedding-3');
+      expect(latest.selections.auxiliary.model).toBe('glm-5');
+    });
   });
 
   it('fills and switches provider plan endpoint base URLs', async () => {

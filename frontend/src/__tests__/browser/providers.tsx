@@ -14,6 +14,7 @@ import { useThemeStore } from '@/stores/theme';
 
 const onboarding = location.search === '?onboarding';
 const catalog: LLMProviderCatalog = {
+  shadowed_templates: {},
   providers: [{
     id: 'openai', provider_type: 'openai', display_name: 'OpenAI', source: 'builtin',
     default_model: 'primary', default_classify_model: 'fast', default_base_url: 'https://fixture.invalid',

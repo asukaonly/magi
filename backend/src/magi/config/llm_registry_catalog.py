@@ -102,9 +102,12 @@ def build_provider_catalog(
         if recommended is None:
             continue
         allowed = set(recommended)
-        for plan in entry.plans:
-            if plan.chat_models is not None:
-                plan.chat_models = [model for model in plan.chat_models if model.id in allowed]
+        # Plans publish their own catalog, independent of API recommendations.
+        plan = next((item for item in entry.plans if item.id == entry.provider_plan), None)
+        if plan:
+            allowed.update(model.id for model in plan.chat_models or [])
+            allowed.update(model.id for model in plan.embedding_models or [])
+            allowed.update(model.id for model in plan.image_generation_models or [])
         allowed.update(selection.model for selection in (selections or {}).values()
                        if selection.provider_id == entry.id)
         settings = provider_settings_by_id.get(entry.id)
@@ -133,6 +136,8 @@ def _build_builtin_catalog_entries(
             provider_settings_by_id.get(provider_meta.id),
         )
         for provider_meta in registry.providers
+        if provider_meta.id not in provider_settings_by_id
+        or _provider_type_value(provider_settings_by_id[provider_meta.id]) == provider_meta.id
     ]
 
 
@@ -143,7 +148,7 @@ def _build_saved_provider_catalog_entries(
     entries: list[LLMProviderCatalogEntryModel] = []
     for provider_id, provider_settings in provider_settings_by_id.items():
         provider_type = _provider_type_value(provider_settings)
-        if provider_id != provider_type:
+        if provider_id != provider_type or _find_provider_meta(registry, provider_type) is None:
             entries.append(_build_saved_provider_entry(registry, provider_id, provider_settings))
     return entries
 
