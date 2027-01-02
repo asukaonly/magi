@@ -28,7 +28,7 @@ def test_summary_and_timeseries_keep_usage_and_currency(metrics_client):
     client, store = metrics_client
     async def seed():
         for index, currency in enumerate(("USD", "CNY")):
-            await store.record_call({"request_id": f"call-{index}", "provider": "provider", "model": "model", "request_kind": "chat", "success": True, "usage_available": True, "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost_usd": 1.5, "cost_currency": currency, "created_at": time.time()})
+            await store.record_call({"request_id": f"call-{index}", "provider": "provider", "model": "model", "request_kind": "chat", "success": True, "usage_available": True, "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cache_write_tokens": 3, "cache_write_12h_tokens": 2, "cost_usd": 1.5, "cost_currency": currency, "created_at": time.time()})
     asyncio.run(seed())
     response = client.get("/api/metrics/llm/usage/summary?days=500&model_limit=1")
     assert response.status_code == 200
@@ -36,10 +36,12 @@ def test_summary_and_timeseries_keep_usage_and_currency(metrics_client):
     assert summary["window_days"] == 365
     assert summary["totals"]["total_calls"] == 2
     assert summary["totals"]["total_tokens"] == 30
+    assert summary["totals"]["cache_write_12h_tokens"] == 4
     assert {item["currency"] for item in summary["totals"]["cost_by_currency"]} == {"USD", "CNY"}
     response = client.get("/api/metrics/llm/usage/timeseries?days=0")
     assert response.status_code == 200
     assert response.json()["data"]["window_days"] == 1
+    assert sum(item["cache_write_12h_tokens"] for item in response.json()["data"]["points"]) == 4
     assert sum(item["total_tokens"] for item in response.json()["data"]["points"]) == 30
 
 

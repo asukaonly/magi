@@ -40,6 +40,7 @@ SELECT
     COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
     COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
     COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens,
+    CASE WHEN COUNT(cache_write_12h_tokens) = COUNT(*) THEN SUM(cache_write_12h_tokens) END AS cache_write_12h_tokens,
     CASE
         WHEN COALESCE(SUM(prompt_tokens), 0) > 0
         THEN ROUND(COALESCE(SUM(cache_read_tokens), 0) * 100.0 / SUM(prompt_tokens), 2)
@@ -64,6 +65,7 @@ SELECT
     COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
     COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
     COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens,
+    CASE WHEN COUNT(cache_write_12h_tokens) = COUNT(*) THEN SUM(cache_write_12h_tokens) END AS cache_write_12h_tokens,
     CASE
         WHEN COALESCE(SUM(prompt_tokens), 0) > 0
         THEN ROUND(COALESCE(SUM(cache_read_tokens), 0) * 100.0 / SUM(prompt_tokens), 2)
@@ -92,6 +94,7 @@ SELECT
     COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
     COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
     COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens,
+    CASE WHEN COUNT(cache_write_12h_tokens) = COUNT(*) THEN SUM(cache_write_12h_tokens) END AS cache_write_12h_tokens,
     CASE
         WHEN COALESCE(SUM(prompt_tokens), 0) > 0
         THEN ROUND(COALESCE(SUM(cache_read_tokens), 0) * 100.0 / SUM(prompt_tokens), 2)
@@ -120,6 +123,7 @@ SELECT
     COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
     COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
     COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens,
+    CASE WHEN COUNT(cache_write_12h_tokens) = COUNT(*) THEN SUM(cache_write_12h_tokens) END AS cache_write_12h_tokens,
     CASE
         WHEN COALESCE(SUM(prompt_tokens), 0) > 0
         THEN ROUND(COALESCE(SUM(cache_read_tokens), 0) * 100.0 / SUM(prompt_tokens), 2)
@@ -168,8 +172,9 @@ INSERT INTO llm_cache_observations (
     cache_read_tokens,
     cache_write_tokens,
     cache_write_1h_tokens,
+    cache_write_12h_tokens,
     created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -272,11 +277,11 @@ class LLMUsageStore:
                     INSERT INTO llm_usage (
                         request_id, provider, model, request_kind,
                         prompt_tokens, completion_tokens, total_tokens,
-                        cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
+                        cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cache_write_12h_tokens,
                         usage_available, latency_ms, ttft_ms, cost_usd, cost_currency,
                         success, error, correlation_id, session_id, turn_id, agent_id, created_at,
                         root_kind, root_id, branch_id, dispatch_id, decision_id, attempt
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(dispatch_id) WHERE dispatch_id IS NOT NULL DO NOTHING
                     """,
                     (
@@ -290,6 +295,7 @@ class LLMUsageStore:
                         int(payload.get("cache_read_tokens") or 0),
                         int(payload.get("cache_write_tokens") or 0),
                         int(payload.get("cache_write_1h_tokens") or 0),
+                        payload.get("cache_write_12h_tokens"),
                         1 if payload.get("usage_available") else 0,
                         int(payload.get("latency_ms") or 0),
                         int(payload.get("ttft_ms") or 0),
@@ -454,6 +460,7 @@ class LLMUsageStore:
             int(payload.get("cache_read_tokens") or 0),
             int(payload.get("cache_write_tokens") or 0),
             int(payload.get("cache_write_1h_tokens") or 0),
+            payload.get("cache_write_12h_tokens"),
             context.created_at,
         )
 
@@ -592,6 +599,7 @@ class LLMUsageStore:
                 "cache_read_tokens": int(totals["cache_read_tokens"] or 0),
                 "cache_write_tokens": int(totals["cache_write_tokens"] or 0),
                 "cache_write_1h_tokens": int(totals["cache_write_1h_tokens"] or 0),
+                "cache_write_12h_tokens": totals["cache_write_12h_tokens"],
                 "cache_hit_rate": round(float(totals["cache_hit_rate"] or 0), 2),
                 "avg_latency_ms": round(float(totals["avg_latency_ms"] or 0), 2),
                 "avg_ttft_ms": round(avg_ttft_ms, 2) if avg_ttft_ms > 0 else None,
@@ -620,6 +628,7 @@ class LLMUsageStore:
                     COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
                     COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
                     COALESCE(SUM(cache_write_1h_tokens), 0) AS cache_write_1h_tokens,
+                    CASE WHEN COUNT(cache_write_12h_tokens) = COUNT(*) THEN SUM(cache_write_12h_tokens) END AS cache_write_12h_tokens,
                     CASE
                         WHEN COALESCE(SUM(prompt_tokens), 0) > 0
                         THEN ROUND(COALESCE(SUM(cache_read_tokens), 0) * 100.0 / SUM(prompt_tokens), 2)
@@ -646,6 +655,7 @@ class LLMUsageStore:
                 "cache_read_tokens": int(row["cache_read_tokens"] or 0),
                 "cache_write_tokens": int(row["cache_write_tokens"] or 0),
                 "cache_write_1h_tokens": int(row["cache_write_1h_tokens"] or 0),
+                "cache_write_12h_tokens": row["cache_write_12h_tokens"],
                 "cache_hit_rate": round(float(row["cache_hit_rate"] or 0), 2),
                 "cost_usd": round(float(row["cost_usd"]), 4) if row["cost_usd"] is not None else None,
                 "cost_by_currency": row["cost_by_currency"],

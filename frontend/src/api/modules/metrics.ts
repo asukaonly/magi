@@ -13,6 +13,7 @@ const breakdown = z.object({
   request_kind: z.string().optional(), display_costs: displayCosts, cost_by_currency: charges,
   cost_usd: amount.nullish(), cost_currency: z.string().nullish(),
   cache_read_tokens: count.nullish(), cache_write_tokens: count.nullish(), cache_write_1h_tokens: count.nullish(),
+  cache_write_12h_tokens: count.nullish(),
   successful_calls: count.nullish(), failed_calls: count.nullish(), cache_hit_rate: amount.nullish(),
   avg_latency_ms: amount.nullish(), avg_ttft_ms: amount.nullish(),
 });
@@ -21,6 +22,7 @@ const totals = z.object({
   unpriced_calls: count, unpriced_failed_without_usage: count, unpriced_success_without_usage: count,
   display_costs: displayCosts, cost_by_currency: charges, total_cost_usd: amount.nullish(),
   cache_read_tokens: count, cache_write_tokens: count, cache_write_1h_tokens: count.nullish(),
+  cache_write_12h_tokens: count.nullish(),
   cache_hit_rate: amount, avg_latency_ms: amount, avg_ttft_ms: amount.nullish(),
 }).refine((row) => row.unpriced_calls <= row.total_calls &&
   row.unpriced_failed_without_usage + row.unpriced_success_without_usage <= row.unpriced_calls);
@@ -53,6 +55,7 @@ export interface LLMUsageTimeseriesPoint {
   cache_read_tokens?: number | null;
   cache_write_tokens?: number | null;
   cache_write_1h_tokens?: number | null;
+  cache_write_12h_tokens?: number | null;
   cache_hit_rate?: number | null;
   cost_usd?: number | null;
   cost_by_currency?: Array<{ currency: string; amount: number }> | null;

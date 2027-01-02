@@ -215,13 +215,13 @@ async def test_llm_usage_gc_rolls_up_and_deletes_expired_raw_rows(tmp_path: Path
 				request_id, provider, model, request_kind, prompt_tokens,
 				completion_tokens, total_tokens, usage_available, latency_ms,
 				ttft_ms, cache_read_tokens, cache_write_tokens,
-				cache_write_1h_tokens, cost_usd, success, created_at
-			) VALUES (?, 'openai', 'gpt-test', 'chat', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 1, ?)
+				cache_write_1h_tokens, cache_write_12h_tokens, cost_usd, success, created_at
+			) VALUES (?, 'openai', 'gpt-test', 'chat', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 1, ?)
 			""",
 			(
-				("old-1", 10, 20, 30, 100, 40, 7, 3, 1, 0.01, old_ts),
-				("old-2", 5, 10, 15, 80, 30, 4, 2, 0, 0.02, old_ts + 10),
-				("new-1", 1, 2, 3, 20, 10, 1, 1, 0, 0.001, recent_ts),
+				("old-1", 10, 20, 30, 100, 40, 7, 3, 1, 1, 0.01, old_ts),
+				("old-2", 5, 10, 15, 80, 30, 4, 2, 0, 2, 0.02, old_ts + 10),
+				("new-1", 1, 2, 3, 20, 10, 1, 1, 0, 0, 0.001, recent_ts),
 			),
 		)
 		await db.commit()
@@ -235,7 +235,7 @@ async def test_llm_usage_gc_rolls_up_and_deletes_expired_raw_rows(tmp_path: Path
 		db.row_factory = aiosqlite.Row
 		cursor = await db.execute(
 			"SELECT calls, total_tokens, cache_read_tokens, cache_write_tokens, "
-			"cache_write_1h_tokens, cost_usd FROM llm_usage_rollups"
+			"cache_write_1h_tokens, cache_write_12h_tokens, cost_usd FROM llm_usage_rollups"
 		)
 		row = await cursor.fetchone()
 	assert row is not None
@@ -244,6 +244,7 @@ async def test_llm_usage_gc_rolls_up_and_deletes_expired_raw_rows(tmp_path: Path
 	assert int(row["cache_read_tokens"]) == 11
 	assert int(row["cache_write_tokens"]) == 5
 	assert int(row["cache_write_1h_tokens"]) == 1
+	assert int(row["cache_write_12h_tokens"]) == 3
 	assert float(row["cost_usd"]) == pytest.approx(0.03)
 
 

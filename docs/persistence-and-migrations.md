@@ -400,7 +400,7 @@ and commit of the staged databases and managed files. See the
 | `data/memory/l1_events.db` | memory L1 + L1-projected chat sessions | normalized event log, embeddings, FTS, entity links |
 | `data/memory/memory.db` | memory L0 / L2 / L3 / L4 | short-term attention checkpoints, grounded Claim/evidence/entity-reference ledgers, exact L2 projection attempts and outcomes, knowledge graph, ToM, correction history, stable context identities, summaries, procedural skills |
 | `runtime/runtime_trace.db` | runtime trace | canonical run manifests/events, versioned plans, normalized spans / llm calls / tools, plugin ingress events |
-| `runtime/llm_usage.db` | llm | per-request usage + cost telemetry, daily rollups, pinned daily FX reference rates and deduplicated dispatches by task and branch (v3) |
+| `runtime/llm_usage.db` | llm | per-request usage + cost telemetry, daily rollups, pinned daily FX reference rates, deduplicated dispatches by task and branch, and cache write durations (v4) |
 | `data/app/persona_registry.db` | personality | personas, active persona, source-linked reference dossiers for generated personas |
 | `data/memory/behavior_evolution.db` | personality | historical task interactions, category statistics, and behavior profiles; no runtime collection or inference |
 | `data/memory/emotional_state.db` | personality | emotional state KV + events |
@@ -1269,6 +1269,12 @@ DBs require both a migration revision and a matching baseline update.
 Reserved or experimental stores that are not in `MIGRATION_TARGETS`
 may still use store-owned DDL until they graduate into a migration
 environment.
+
+LLM usage v4 stores twelve-hour cache writes on individual calls, cache
+observations and daily rollups. They are a subset of cache writes. Rows from
+before v4 have no reliable duration breakdown and keep a null count. An
+aggregate containing those rows also returns null for that subset. The usage
+store relies on the Alembic chain for both new and existing databases.
 
 Scheduler v5 checkpoints each enabled interval's next deadline before contributors
 detach at shutdown. A cadence hash binds the deadline to its schedule, target

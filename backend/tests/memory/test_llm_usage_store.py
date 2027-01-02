@@ -28,6 +28,7 @@ async def test_llm_usage_store_summarizes_prompt_and_completion_tokens(tmp_path:
             "cache_read_tokens": 80,
             "cache_write_tokens": 10,
             "cache_write_1h_tokens": 4,
+            "cache_write_12h_tokens": 6,
             "usage_available": True,
             "latency_ms": 120,
             "success": True,
@@ -44,6 +45,7 @@ async def test_llm_usage_store_summarizes_prompt_and_completion_tokens(tmp_path:
             "total_tokens": 90,
             "cache_read_tokens": 20,
             "cache_write_tokens": 5,
+            "cache_write_12h_tokens": 0,
             "usage_available": True,
             "latency_ms": 180,
             "success": False,
@@ -63,6 +65,9 @@ async def test_llm_usage_store_summarizes_prompt_and_completion_tokens(tmp_path:
     assert summary["totals"]["cache_read_tokens"] == 100
     assert summary["totals"]["cache_write_tokens"] == 15
     assert summary["totals"]["cache_write_1h_tokens"] == 4
+    assert summary["totals"]["cache_write_12h_tokens"] == 6
+    for group in ("providers", "models", "request_kinds"):
+        assert sum(item["cache_write_12h_tokens"] for item in summary[group]) == 6
     assert summary["totals"]["cache_hit_rate"] == 62.5
     # No pricing data for these models -> no per-currency cost, breakdown carries NULL currency.
     assert summary["totals"]["cost_by_currency"] == []
@@ -76,6 +81,7 @@ async def test_llm_usage_store_summarizes_prompt_and_completion_tokens(tmp_path:
     assert timeseries[0]["completion_tokens"] == 70
     assert timeseries[0]["cache_read_tokens"] == 100
     assert timeseries[0]["cache_write_tokens"] == 15
+    assert timeseries[0]["cache_write_12h_tokens"] == 6
     assert timeseries[0]["cache_hit_rate"] == 62.5
 
 
@@ -106,6 +112,7 @@ async def test_llm_usage_store_records_cache_observation_diagnostics(tmp_path: P
             "cache_fields_seen": True,
             "cache_read_tokens": 0,
             "cache_write_tokens": 120,
+            "cache_write_12h_tokens": 99,
             "cache_write_1h_tokens": 0,
             "created_at": 1000.0,
         }
@@ -139,6 +146,7 @@ async def test_llm_usage_store_records_cache_observation_diagnostics(tmp_path: P
     rows = await store.list_cache_observations(days=36500)
 
     assert len(rows) == 2
+    assert rows[1]["cache_write_12h_tokens"] == 99
     latest = rows[0]
     assert latest["request_id"] == "req-2"
     assert latest["system_head_reused"] is True

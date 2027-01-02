@@ -170,6 +170,7 @@ class LLMUsageSubscriber:
             "cache_read_tokens": int(attrs.get("cache_read_tokens", 0)),
             "cache_write_tokens": int(attrs.get("cache_write_tokens", 0)),
             "cache_write_1h_tokens": int(attrs.get("cache_write_1h_tokens", 0)),
+            "cache_write_12h_tokens": int(attrs.get("cache_write_12h_tokens", 0)),
             "usage_available": bool(attrs.get("usage_available", False)),
             "latency_ms": int(payload.duration_ms),
             "ttft_ms": int(attrs.get("ttft_ms", 0)),
@@ -301,5 +302,6 @@ class LLMUsageSubscriber:
             "cache_read_tokens": usage_payload["cache_read_tokens"],
             "cache_write_tokens": usage_payload["cache_write_tokens"],
             "cache_write_1h_tokens": usage_payload["cache_write_1h_tokens"],
+            "cache_write_12h_tokens": usage_payload["cache_write_12h_tokens"],
             "created_at": usage_payload["created_at"],
         }

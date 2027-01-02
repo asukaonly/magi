@@ -482,6 +482,7 @@ async def test_billing_uses_request_time_and_exclusive_ttl_buckets(fake_bus, fak
         'cache_write_12h_tokens': 400, 'output_tokens': 100, 'usage_available': True})
     await sub._on_event(Event(type=EventTypes.SPAN_COMPLETED, data=payload))
     await sub.drain()
+    assert fake_store.record_call.await_args.args[0]['cache_write_12h_tokens'] == 400
     assert fake_store.record_call.await_args.args[0]['cost_usd'] == pytest.approx(.00397)
 
 
