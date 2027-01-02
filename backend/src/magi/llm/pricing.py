@@ -16,6 +16,7 @@ from ..config.llm_registry import (
     find_chat_model_meta,
     find_embedding_model_meta,
     find_image_generation_model_meta,
+    find_provider_meta,
     load_llm_provider_registry,
 )
 from ..config.pricing_models import LLMPricingRule, LLMTokenRates
@@ -108,10 +109,6 @@ def calculate_chat_cost(
     Storage of separately created explicit caches is not a per-read token charge.
     """
     effective_registry = registry or _load_provider_registry()
-    meta = find_chat_model_meta(effective_registry, provider, model, provider_plan)
-    cost = cost_override or (meta.cost if meta else None)
-    if cost is None:
-        return None, None
     counts = (prompt_tokens, completion_tokens, cache_read_tokens, cache_write_tokens,
               cache_write_1h_tokens, cache_write_12h_tokens)
     if (any(count < 0 for count in counts)
@@ -124,9 +121,22 @@ def calculate_chat_cost(
         at = datetime.fromtimestamp(requested_at, timezone.utc) if requested_at is not None else datetime.now(timezone.utc)
     except (OverflowError, OSError, ValueError):
         return None, None
+    provider_meta = find_provider_meta(effective_registry, provider)
     if endpoint_host is None:
-        provider_meta = next((item for item in effective_registry.providers if item.id == provider), None)
         endpoint_host = urlsplit(provider_meta.default_base_url or "").hostname if provider_meta else ""
+    # A migration suggestion alone says nothing about the billed rate.
+    billing_model = model
+    if provider_meta and cost_override is None:
+        for notice in provider_meta.chat_model_notices:
+            if (notice.replacement_pricing_since and at.date() >= notice.replacement_pricing_since
+                    and provider_plan == notice.provider_plan and endpoint_host in notice.hosts
+                    and any(model.casefold() == item.casefold() for item in notice.models)):
+                billing_model = notice.replacement
+                break
+    meta = find_chat_model_meta(effective_registry, provider, billing_model, provider_plan)
+    cost = cost_override or (meta.cost if meta else None)
+    if cost is None:
+        return None, None
     resolved = _resolved_rates(
         cost, prompt=prompt_tokens, output=completion_tokens, at=at,
         host=endpoint_host or "", service_tier=service_tier, thinking=thinking,

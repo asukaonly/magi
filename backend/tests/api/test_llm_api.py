@@ -281,6 +281,8 @@ def test_official_catalog_distinguishes_decommissioned_and_redirected_model_ids(
     rules = {model: item for item in catalog["gemini"]["chat_model_notices"] for model in item["models"]}
     assert rules["gemini-3.5-flash"]["replacement"] == "gemini-3.6-flash"
     assert rules["gemini-4-argon"]["kind"] == "existing_projects"
+    assert rules["gemini-3.7-flash"]["replacement"] == "gemini-3.8-flash"
+    assert all("replacement_pricing_since" not in item for item in catalog["deepseek"]["chat_model_notices"])
     assert "gemini-3.5-flash-lite" not in rules
     assert catalog["openai"]["chat_model_notices"][0]["shutdown_date"] == "2027-01-14"
     for provider in catalog.values():

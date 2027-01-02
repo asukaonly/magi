@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
@@ -167,9 +168,12 @@ class LLMChatModelNotice(BaseModel):
     kind: Literal["retirement", "redirect", "existing_projects", "retention"]
     replacement: str = Field(min_length=1)
     shutdown_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    replacement_pricing_since: date | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
-    def validate_shutdown_date(self) -> "LLMChatModelNotice":
+    def validate_notice(self) -> "LLMChatModelNotice":
+        if self.replacement_pricing_since is not None and self.kind != "redirect":
+            raise ValueError("Only automatic redirects can use replacement pricing")
         if (self.kind == "retirement") != (self.shutdown_date is not None):
             raise ValueError("Only retirements require a shutdown date")
         return self

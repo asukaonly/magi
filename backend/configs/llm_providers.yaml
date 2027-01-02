@@ -1647,7 +1647,7 @@ providers:
         hosts: [generativelanguage.googleapis.com]
         kind: existing_projects
         replacement: gemini-4-carbon
-      - models: [gemini-2.5-pro]
+      - models: [gemini-2.5-pro, gemini-3.7-flash]
         hosts: [generativelanguage.googleapis.com]
         kind: redirect
         replacement: gemini-3.8-flash
@@ -2182,6 +2182,8 @@ providers:
         hosts: [api.deepseek.com]
         kind: redirect
         replacement: deepseek-flash
+        # https://api-docs.deepseek.com/quick_start/pricing/
+        replacement_pricing_since: '2026-09-10'
     recommended_models:
       - deepseek-flash
       - deepseek-v4-pro

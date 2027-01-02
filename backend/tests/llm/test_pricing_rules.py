@@ -176,3 +176,22 @@ def test_catalog_prices_on_known_endpoints(provider, model, host, standard, cach
     assert unit == currency
     assert amount == pytest.approx((standard + cached + output) / 1000)
     assert price(provider, model, endpoint_host="relay.example") == (None, None)
+
+
+@pytest.mark.parametrize("alias", ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"])
+def test_confirmed_redirect_billing_is_time_host_and_plan_scoped(alias):
+    at = timestamp("2027-01-05T02:00:00Z")
+    params = dict(requested_at=at, cache_read_tokens=100, endpoint_host="api.deepseek.com")
+    standard = price("deepseek", "deepseek-flash", **params)
+    assert standard[0] == pytest.approx((900 * .15 + 100 * .003 + 100 * .6) * 2 / 1e6)
+    assert price("deepseek", alias, **params) == standard
+    assert price("deepseek", alias, requested_at=timestamp("2026-09-09T23:59:59Z")) == (None, None)
+    assert price("deepseek", alias, endpoint_host="relay.invalid", requested_at=at) == (None, None)
+    assert price("deepseek", alias, provider_plan="other", **params) == (None, None)
+    override = LLMModelCostModel(input_per_million_tokens=1, output_per_million_tokens=2)
+    assert price("deepseek", alias, requested_at=at, cost_override=override) == (0.0012, "USD")
+
+
+def test_migration_target_does_not_imply_replacement_billing():
+    assert price("deepseek", "deepseek-chat") == (None, None)
+    assert price("gemini", "gemini-4-argon") == (None, None)
