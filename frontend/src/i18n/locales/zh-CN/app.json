@@ -7369,6 +7369,7 @@
       "dashscope": "阿里云百炼 · Qwen-TTS",
       "openai_compatible": "自托管 / OpenAI Speech"
     },
+    "retirement": "OpenAI 公布的 {{model}} 停用日期为 {{date}}。请改选 {{replacement}}，确认 WebSocket 可用并试听音色后再保存。",
     "selectionUnavailable": "已选模型或服务不可用，请重新选择。",
     "customModel": "自定义模型",
     "modelId": "模型标识",

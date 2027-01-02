@@ -377,3 +377,28 @@ it('verifies an external directory before preview and never exposes managed dele
   fireEvent.change(screen.getByLabelText('tts.modelDirectory'), { target: { value: '/models/another' } });
   expect(preview).toBeDisabled();
 });
+
+
+it('warns for saved speech retirements until the user selects a replacement', async () => {
+  const user = userEvent.setup();
+  const config = ttsConfiguration();
+  const remote = {
+    ...config.models[0], engine: 'remote' as const, runtime: 'remote' as const, status: null,
+    provider_name: 'Cloud', provider_id: 'speech', voices: [{ id: 'alloy', language: 'en', name: 'Alloy' }],
+  };
+  config.settings = { ...config.settings, engine: 'remote', provider_id: 'speech', remote_model: 'tts-1', remote_voice: 'alloy' };
+  config.models.push(
+    { ...remote, model_id: 'tts-1', name: 'Old Voice', retirement: { shutdown_date: '2027-01-06', replacement: 'gpt-realtime-2.1-mini' } },
+    { ...remote, model_id: 'gpt-realtime-2.1-mini', name: 'Realtime Voice', retirement: null },
+  );
+  mock.settings.mockResolvedValue(config);
+  render(<TTSSettings onConfigureProviders={vi.fn()} />);
+  expect(await screen.findByText('tts.retirement')).toHaveAttribute('role', 'alert');
+  expect(mock.speak).not.toHaveBeenCalled();
+  expect(mock.save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'tts.model' }));
+  await user.click(screen.getByRole('button', { name: /Realtime Voice/ }));
+  expect(screen.queryByText('tts.retirement')).not.toBeInTheDocument();
+  expect(config.settings.remote_model).toBe('tts-1');
+  expect(mock.save).not.toHaveBeenCalled();
+});

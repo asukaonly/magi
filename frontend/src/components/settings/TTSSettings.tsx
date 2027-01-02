@@ -172,6 +172,11 @@ export function TTSSettings({ onConfigureProviders }: { onConfigureProviders: ()
       <LabeledSelectField label={t('tts.model')} value={selected ? keyOf(selected) : ''} disabled={pending} searchable
         options={config.models.map((model) => ({ value: keyOf(model), label: labelOf(model), group: model.engine === 'local' ? t(model.recommended ? 'tts.recommendedModels' : 'tts.moreModels') : model.provider_name }))} onChange={choose} />
       {!selected && <p role="alert" className="text-sm text-destructive">{t('tts.selectionUnavailable')}</p>}
+      {selected?.retirement && (
+        <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">
+          {t('tts.retirement', { model: selected.model_id, date: selected.retirement.shutdown_date, replacement: selected.retirement.replacement })}
+        </p>
+      )}
       {selected?.custom_model && <label className="flex flex-col gap-2 text-sm font-semibold">{t('tts.modelId')}
         <Input value={draft.remote_model} maxLength={200} onChange={(event) => change({ remote_model: event.target.value, remote_voice: '', remote_speed: 1 })} />
       </label>}

@@ -242,3 +242,21 @@ async def test_remote_speech_publishes_provider_billing_counters(tmp_path, monke
         assert event['billing']['characters'] == 123
     assert 'Private speech' not in str(event)
     assert 'fixture-key' not in str(event)
+
+
+@pytest.mark.parametrize("model_id", ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"])
+def test_saved_speech_model_has_an_endpoint_specific_migration_notice(tmp_path, model_id):
+    config = remote_config("openai", model_id, "alloy")
+    provider = config.llm.providers["speech"]
+    store = TTSModelStore(tmp_path)
+    provider.services.tts.base_url = "https://api.openai.com/v1"
+    models = {m.model_id: m for m in choices(config, store) if m.engine == "remote"}
+    assert set(models) == {model_id, "gpt-realtime-2.1-mini"}
+    assert models[model_id].retirement.model_dump() == {
+        "shutdown_date": "2027-01-06", "replacement": "gpt-realtime-2.1-mini",
+    }
+    assert models["gpt-realtime-2.1-mini"].retirement is None
+    assert config.speech.tts.remote_model == model_id
+    provider.services.tts.base_url = "https://api.openai.com.gateway.invalid/v1"
+    custom, = [m for m in choices(config, store) if m.engine == "remote"]
+    assert custom.custom_model and custom.retirement is None

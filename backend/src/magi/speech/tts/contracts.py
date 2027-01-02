@@ -70,12 +70,18 @@ class TTSModelStatus(BaseModel):
     recommended: bool = False
 
 
+class TTSModelRetirement(BaseModel):
+    shutdown_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    replacement: str = Field(min_length=1)
+
+
 class TTSModelChoice(BaseModel):
     engine: Literal["local", "remote"]
     model_id: str
     name: str
     provider_id: str | None = None
     provider_name: str = ""
+    retirement: TTSModelRetirement | None = None
     voices: list[VoiceInfo]
     custom_voice: bool = False
     custom_model: bool = False

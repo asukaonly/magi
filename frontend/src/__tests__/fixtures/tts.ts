@@ -5,7 +5,7 @@ export function ttsConfiguration(state: TTSModelStatus['state'] = 'ready', runti
   return {
     settings: { ...structuredClone(DEFAULT_SYSTEM_CONFIG.speech.tts), local_model: 'kokoro-multi-lang-v1_0', local_voice: 'zf_xiaobei' }, revision: 'rev', reference_audio: [],
     models: ['kokoro-multi-lang-v1_0', 'vits-melo-tts-zh_en'].map((model_id, index) => ({
-      engine: 'local', model_id, name: index ? 'MeloTTS' : 'Kokoro', provider_id: null, provider_name: '',
+      engine: 'local', model_id, name: index ? 'MeloTTS' : 'Kokoro', provider_id: null, provider_name: '', retirement: null,
       recommended: false, experimental: false, runtime: 'onnx', reference_audio: 'none', voice_description: false, seed: false, companion_model: false,
       voices: index ? [{ id: 'zh_en', language: 'zh', name: 'MeloTTS' }] : [
         { id: 'zf_xiaobei', language: 'zh', name: '' }, { id: 'af_heart', language: 'en', name: '' },

@@ -9476,6 +9476,16 @@
             "title": "Reference Audio",
             "type": "string"
           },
+          "retirement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TTSModelRetirement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "runtime": {
             "default": "onnx",
             "enum": [
@@ -9543,6 +9553,26 @@
           "voices"
         ],
         "title": "TTSModelChoice",
+        "type": "object"
+      },
+      "TTSModelRetirement": {
+        "properties": {
+          "replacement": {
+            "minLength": 1,
+            "title": "Replacement",
+            "type": "string"
+          },
+          "shutdown_date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Shutdown Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shutdown_date",
+          "replacement"
+        ],
+        "title": "TTSModelRetirement",
         "type": "object"
       },
       "TTSModelStatus": {

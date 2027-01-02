@@ -6,7 +6,7 @@ from magi.config.loader import get_llm_provider_registry_file
 from magi.config.llm_registry import build_default_llm_provider_registry, load_llm_provider_registry
 from magi.config.models import AppConfig, LLMProviderSettings
 
-from .contracts import TTSModelChoice, VoiceInfo
+from .contracts import TTSModelChoice, TTSModelRetirement, VoiceInfo
 from .models import MODEL_NAMES, REMOTE_VOICES, TTSModelStore, local_voices, MLX_MODELS, VOX_ID, NANO_ID, QWEN_ID, MOSS_ID
 
 
@@ -51,9 +51,11 @@ def provider_models(provider_id: str, provider: LLMProviderSettings) -> list[TTS
                               custom_voice=True, instructions=model == "qwen3-tts-instruct-flash")
                 for model in ("qwen3-tts-flash", "qwen3-tts-instruct-flash")]
     if protocol == "openai" and urlsplit(endpoint(provider)).hostname == "api.openai.com":
+        retirement = TTSModelRetirement(shutdown_date="2027-01-06", replacement="gpt-realtime-2.1-mini")
         return [TTSModelChoice(**common, model_id=model, name=model,
                               voices=[VoiceInfo(id=voice, language="multilingual", name=voice.title())
                                       for voice in remote_voices(endpoint(provider), model)],
+                              retirement=None if model == retirement.replacement else retirement,
                               speed_min=0.25, speed_max=1.5 if model == "gpt-realtime-2.1-mini" else 4,
                               instructions=model in {"gpt-4o-mini-tts", "gpt-realtime-2.1-mini"})
                 for model in ("gpt-realtime-2.1-mini", "gpt-4o-mini-tts", "tts-1", "tts-1-hd")]

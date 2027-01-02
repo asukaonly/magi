@@ -14,3 +14,17 @@ it('rejects unknown capabilities and malformed reference assets', async () => {
   expect(validateTTSConfiguration({ ...config, models: [{ ...config.models[0], reference_audio: 'maybe' }] })).toBe(false);
   expect(validateTTSConfiguration({ ...config, reference_audio: [{ id: '../../voice', name: 'voice', seconds: 5 }] })).toBe(false);
 });
+
+
+it('rejects incomplete retirement notices before showing migration advice', async () => {
+  const { ttsConfiguration } = await import('./fixtures/tts');
+  const config = ttsConfiguration();
+  const valid = { shutdown_date: '2027-01-06', replacement: 'gpt-realtime-2.1-mini' };
+  const validates = (retirement: unknown) => validateTTSConfiguration({
+    ...config, models: [{ ...config.models[0], engine: 'remote', runtime: 'remote', retirement }],
+  });
+  expect(validates(valid)).toBe(true);
+  expect(validates({ ...valid, replacement: '' })).toBe(false);
+  expect(validates({ ...valid, shutdown_date: 'next week' })).toBe(false);
+  expect(validates({ shutdown_date: valid.shutdown_date })).toBe(false);
+});

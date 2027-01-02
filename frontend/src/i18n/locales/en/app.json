@@ -7370,6 +7370,7 @@
       "dashscope": "Alibaba Cloud · Qwen-TTS",
       "openai_compatible": "Self-hosted / OpenAI Speech"
     },
+    "retirement": "OpenAI lists {{date}} as the shutdown date for {{model}}. Select {{replacement}}, check WebSocket connectivity, and preview the voice before saving.",
     "selectionUnavailable": "The selected model or connection is unavailable. Choose another model.",
     "customModel": "Custom model",
     "modelId": "Model ID",

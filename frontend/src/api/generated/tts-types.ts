@@ -204,6 +204,8 @@ export interface components {
              * @enum {string}
              */
             reference_audio: "none" | "optional" | "required";
+            /** @default null */
+            retirement: components["schemas"]["TTSModelRetirement"] | null;
             /**
              * Runtime
              * @default onnx
@@ -234,6 +236,13 @@ export interface components {
             voice_description: boolean;
             /** Voices */
             voices: components["schemas"]["VoiceInfo"][];
+        };
+        /** TTSModelRetirement */
+        TTSModelRetirement: {
+            /** Replacement */
+            replacement: string;
+            /** Shutdown Date */
+            shutdown_date: string;
         };
         /** TTSModelStatus */
         TTSModelStatus: {
