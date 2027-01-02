@@ -128,7 +128,10 @@ def model_reasoning_effort(
     if dialect is ReasoningDialect.OPENAI_EFFORT:
         if model.startswith(("gemini-3.", "gemini-4-")) or model == "gemini-helium":
             if depth is ThinkingDepth.NONE:
-                if model == "gemini-helium" or (model.startswith("gemini-3.") and "flash" in model):
+                if model in {
+                    "gemini-helium", "gemini-3.6-flash", "gemini-3.5-flash",
+                    "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                }:
                     return "minimal"
                 return "low"
             if depth is ThinkingDepth.MAX:
