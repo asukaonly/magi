@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => {
@@ -60,4 +62,29 @@ it('follows device appearance changes only while system mode is selected', async
   expect(useThemeStore.getState()).toMatchObject({ mode: 'dark', resolvedTheme: 'dark' });
   expect(document.documentElement.className).toBe('dark');
   expect(localStorage.getItem('magi-theme-mode')).toBe('dark');
+});
+
+it('never matches light theme token rules while dark native mode is active', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
+  const lightChatSurfaceBlocks = [...css.matchAll(/([^{}]+)\{[^{}]*--chat-surface:\s*(?:0 0% 100%|40 33% 98\.2%)[^{}]*\}/g)];
+  expect(lightChatSurfaceBlocks.length).toBeGreaterThanOrEqual(2);
+
+  document.documentElement.className = 'dark';
+  document.documentElement.dataset.themeStyle = 'native';
+
+  for (const [, rawSelector] of lightChatSurfaceBlocks) {
+    const selectors = rawSelector.split(',').map((s) => s.trim()).filter(Boolean);
+    for (const selector of selectors) {
+      expect(document.documentElement.matches(selector), `Light rule "${selector}" leaked into dark native mode`).toBe(false);
+    }
+  }
+
+  document.documentElement.className = 'light';
+  document.documentElement.dataset.themeStyle = 'native';
+  const matchesLightNative = lightChatSurfaceBlocks.some(([, rawSelector]) =>
+    rawSelector.split(',').map((s) => s.trim()).filter(Boolean).some((selector) =>
+      selector.includes('native') && document.documentElement.matches(selector),
+    ),
+  );
+  expect(matchesLightNative).toBe(true);
 });
