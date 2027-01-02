@@ -1650,4 +1650,23 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     expect(openExternalUrlMock).toHaveBeenCalledWith('https://example.com/aapl');
   });
+
+  it('opens reference scope from the plus menu, shows an active removable chip, and hides delivery when no endpoints exist', async () => {
+    const user = userEvent.setup();
+    render(<ChatPage />);
+
+    await waitFor(() => expect(configApi.get).toHaveBeenCalled());
+    expect(screen.queryByTestId('composer-record-chip')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'chat.delivery.controlLabel' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'chat.attachments.add' }));
+    await user.click(screen.getByRole('menuitem', { name: 'chat.records.title' }));
+
+    expect(await screen.findByRole('button', { name: 'chat.records.apply' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'chat.records.apply' }));
+
+    expect(screen.getByTestId('composer-record-chip')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'chat.records.clear' }));
+    expect(screen.queryByTestId('composer-record-chip')).not.toBeInTheDocument();
+  });
 });

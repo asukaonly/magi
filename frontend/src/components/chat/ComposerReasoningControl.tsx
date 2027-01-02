@@ -57,7 +57,7 @@ export const ComposerReasoningControl = ({
           key={effort}
           value={effort}
           onSelect={() => onChange(effort)}
-          className={cn('rounded-lg pr-4', compact ? 'py-1' : 'py-2')}
+          className={cn('rounded-lg pr-4', compact ? 'py-1' : 'py-1.5')}
         >
           {t(`chat.reasoning.effort.${effort}`)}
         </DropdownMenuRadioItem>
@@ -91,7 +91,7 @@ export const ComposerReasoningControl = ({
         sideOffset={8}
         collisionPadding={8}
         data-testid="composer-reasoning-menu"
-        className="max-h-(--radix-dropdown-menu-content-available-height) w-64 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto rounded-xl border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_18px_48px_hsl(var(--shadow-color)/0.16)] dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.5)]"
+        className="max-h-(--radix-dropdown-menu-content-available-height) w-48 max-w-(--radix-dropdown-menu-content-available-width) overflow-y-auto rounded-xl border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_14px_36px_hsl(var(--shadow-color)/0.14)] dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.5)]"
       >
         {OPTIONS.map((option) => {
           const active = !selected && value === option;
@@ -100,18 +100,12 @@ export const ComposerReasoningControl = ({
               key={option}
               onSelect={() => onChange(option)}
               className={cn(
-                'items-start gap-2.5 rounded-lg px-2.5',
-                compact ? 'py-1.5' : 'py-2.5',
+                'items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm',
                 active && 'bg-accent/70 text-accent-foreground',
               )}
             >
-              <Check className={cn('mt-0.5 h-4 w-4 shrink-0', !active && 'opacity-0')} aria-hidden />
-              <span className="flex flex-col gap-0.5">
-                <span>{t(`chat.reasoning.${option}.label`)}</span>
-                <span className={cn('text-xs', !compact && 'leading-5', active ? 'text-accent-foreground/75' : 'text-muted-foreground')}>
-                  {t(`chat.reasoning.${option}.description`)}
-                </span>
-              </span>
+              <Check className={cn('h-4 w-4 shrink-0 text-primary', !active && 'opacity-0')} aria-hidden />
+              <span>{t(`chat.reasoning.${option}.label`)}</span>
             </DropdownMenuItem>
           );
         })}
@@ -120,9 +114,8 @@ export const ComposerReasoningControl = ({
             <DropdownMenuSeparator />
             {compact ? (
               <>
-                <div className="px-2.5 py-1 text-xs text-muted-foreground">
-                  <div className="font-medium text-foreground">{t('chat.reasoning.fixed')}</div>
-                  {t('chat.reasoning.fixedDescription')}
+                <div className="px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                  {t('chat.reasoning.fixed')}
                 </div>
                 {levels}
               </>
@@ -131,18 +124,15 @@ export const ComposerReasoningControl = ({
                 <DropdownMenuSubTrigger
                   aria-label={t('chat.reasoning.fixed')}
                   className={cn(
-                    'flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm outline-hidden focus:bg-accent data-[state=open]:bg-accent',
+                    'flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-hidden focus:bg-accent data-[state=open]:bg-accent',
                     selected && 'bg-accent/70 text-accent-foreground',
                   )}
                 >
-                  <Check className={cn('h-4 w-4 shrink-0 self-start mt-0.5', !selected && 'opacity-0')} aria-hidden />
-                  <span className="flex flex-1 flex-col gap-0.5">
-                    <span>{t('chat.reasoning.fixed')}</span>
-                    <span className="text-xs leading-5 text-muted-foreground">{t('chat.reasoning.fixedDescription')}</span>
-                  </span>
+                  <Check className={cn('h-4 w-4 shrink-0 text-primary', !selected && 'opacity-0')} aria-hidden />
+                  <span className="flex-1">{t('chat.reasoning.fixed')}</span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent sideOffset={10} className="min-w-32" aria-label={t('chat.reasoning.fixed')}>
+                <DropdownMenuSubContent sideOffset={10} className="min-w-32 rounded-xl border-border/75 p-1.5" aria-label={t('chat.reasoning.fixed')}>
                   {levels}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>

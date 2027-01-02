@@ -125,6 +125,10 @@ export const ChatPage: React.FC = () => {
   const resetConversation = useConversationStore((state) => state.reset);
 
   const [historyImagePreview, setHistoryImagePreview] = useState<HistoryImagePreview | null>(null);
+  const [recordPopoverOpen, setRecordPopoverOpen] = useState(false);
+  useEffect(() => {
+    setRecordPopoverOpen(false);
+  }, [currentSessionId]);
   const wasAtTimelineBottomRef = useRef(true);
   const historyScrollAnchorRef = useRef<{ sessionId: string | null; row: HTMLElement; offset: number } | null>(null);
   const appendPendingTurn = React.useCallback<typeof appendPendingTurnToStore>((payload) => {
@@ -539,20 +543,27 @@ export const ChatPage: React.FC = () => {
       <SuggestedChatDraft disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
         onInsert={(text) => setInputValue(inputValue ? `${inputValue}\n${text}` : text)} />
       <ChatComposerPane
-        deliverySlot={<>
-          <ComposerRecordControl
-            key={currentSessionId}
-            value={recordSelection}
-            onChange={setRecordSelection}
-            hasExtraRecipients={Boolean(deliveryTargets?.length)}
-            disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
-          />
-          {!recordSelection && <ComposerDeliveryControl
-            value={deliveryTargets}
-            onChange={setDeliveryTargets}
-            disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
-          />}
-        </>}
+        recordAction={{
+          label: t('chat.records.title'),
+          disabled: !currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion || deliveryTargets?.length),
+          title: deliveryTargets?.length ? t('chat.records.privateOnly') : undefined,
+          onSelect: () => setRecordPopoverOpen(true),
+        }}
+        recordSlot={<ComposerRecordControl
+          key={currentSessionId}
+          value={recordSelection}
+          onChange={setRecordSelection}
+          open={recordPopoverOpen}
+          onOpenChange={setRecordPopoverOpen}
+          triggerMode="chip"
+          hasExtraRecipients={Boolean(deliveryTargets?.length)}
+          disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
+        />}
+        deliverySlot={!recordSelection ? <ComposerDeliveryControl
+          value={deliveryTargets}
+          onChange={setDeliveryTargets}
+          disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
+        /> : null}
         voiceSlot={activePendingAsk && !activePendingAsk.allowFreeText ? null : <ComposerVoiceRecorder
           ref={voiceRecorderRef}
           scopeKey={`${currentSessionId ?? 'new'}:${activePendingAsk?.requestId ?? ''}:${feedbackDraft?.kind ?? 'message'}:${feedbackDraft?.targetMessageId ?? ''}:${activeFirstContextQuestion?.questionId ?? ''}`}

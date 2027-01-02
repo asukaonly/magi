@@ -25,10 +25,16 @@ describe('ComposerDeliveryControl', () => {
       { endpoint, label: 'Kitchen', available: false, capabilities: ['message'] },
     ]);
   });
+  it('hides the toolbar trigger when no deliverable endpoints exist and nothing is selected', async () => {
+    vi.mocked(channelEndpointsApi.list).mockResolvedValue([]);
+    render(<Harness />);
+    await waitFor(() => expect(channelEndpointsApi.list).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: 'chat.delivery.controlLabel' })).not.toBeInTheDocument();
+  });
   it('distinguishes defaults, explicit targets and no additional targets', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    const open = () => user.click(screen.getByRole('button', { name: 'chat.delivery.controlLabel' }));
+    const open = async () => user.click(await screen.findByRole('button', { name: 'chat.delivery.controlLabel' }));
     await open();
     await user.click(await screen.findByRole('menuitemcheckbox', { name: /Kitchen/ }));
     expect(screen.getByTestId('selection')).toHaveTextContent(JSON.stringify([endpoint]));
@@ -49,11 +55,9 @@ describe('ComposerDeliveryControl', () => {
   });
   it('aborts discovery when the composer becomes unavailable', async () => {
     vi.mocked(channelEndpointsApi.list).mockReturnValue(new Promise(() => undefined));
-    const user = userEvent.setup();
-    const { rerender } = render(<ComposerDeliveryControl value={null} onChange={vi.fn()} />);
-    await user.click(screen.getByRole('button'));
+    const { rerender } = render(<ComposerDeliveryControl value={[endpoint]} onChange={vi.fn()} />);
     const signal = vi.mocked(channelEndpointsApi.list).mock.calls[0]?.[0];
-    rerender(<ComposerDeliveryControl value={null} onChange={vi.fn()} disabled />);
+    rerender(<ComposerDeliveryControl value={[endpoint]} onChange={vi.fn()} disabled />);
     expect(signal?.aborted).toBe(true);
     expect(screen.getByRole('button')).toBeDisabled();
   });
@@ -63,7 +67,7 @@ describe('ComposerDeliveryControl', () => {
     ]);
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getByRole('button'));
+    await user.click(await screen.findByRole('button', { name: 'chat.delivery.controlLabel' }));
     await user.click(await screen.findByRole('menuitemcheckbox', { name: /Speaker/ }));
     expect(screen.getByTestId('selection')).toHaveTextContent(JSON.stringify([endpoint]));
   });

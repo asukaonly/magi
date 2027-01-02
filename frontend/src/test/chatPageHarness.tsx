@@ -23,6 +23,8 @@ import {
   updateSessionSettings,
 } from '@/api/modules/control';
 import { configApi, DEFAULT_SYSTEM_CONFIG } from '@/api/modules/config';
+import { channelEndpointsApi } from '@/api/modules/channelEndpoints';
+import { sourcesApi as moduleSourcesApi } from '@/api/modules/sources';
 import { personasApi } from '@/api/modules/personas';
 
 vi.mock('@/api/modules/memory/chatChanges', () => ({
@@ -212,6 +214,30 @@ vi.mock('@/runtime/desktop', () => ({
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: hoistedMocks.convertFileSrcMock,
 }));
+
+vi.mock('@/api/modules/channelEndpoints', async () => {
+  const actual = await vi.importActual<typeof import('@/api/modules/channelEndpoints')>('@/api/modules/channelEndpoints');
+  return {
+    ...actual,
+    channelEndpointsApi: {
+      ...actual.channelEndpointsApi,
+      list: vi.fn().mockResolvedValue([]),
+      preferences: vi.fn().mockResolvedValue([]),
+      save: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
+
+vi.mock('@/api/modules/sources', async () => {
+  const actual = await vi.importActual<typeof import('@/api/modules/sources')>('@/api/modules/sources');
+  return {
+    ...actual,
+    sourcesApi: {
+      ...actual.sourcesApi,
+      getStatus: vi.fn().mockResolvedValue({ sources: [] }),
+    },
+  };
+});
 
 vi.mock('@/api/modules/config', async () => {
   const actual = await vi.importActual<typeof import('@/api/modules/config')>('@/api/modules/config');
@@ -562,6 +588,8 @@ export function defineChatPageSuite(
       vi.mocked(commandsApi.list).mockReset().mockResolvedValue([]);
       vi.mocked(commandsApi.run).mockReset();
       vi.mocked(commandsApi.runSkillAsBackground).mockReset();
+      vi.mocked(channelEndpointsApi.list).mockReset().mockResolvedValue([]);
+      vi.mocked(moduleSourcesApi.getStatus).mockReset().mockResolvedValue({ sources: [] } as any);
       vi.mocked(configApi.get).mockResolvedValue(
         buildConfigWithVision(true) as any,
       );

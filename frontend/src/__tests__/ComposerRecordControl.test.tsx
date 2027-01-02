@@ -108,4 +108,40 @@ describe('saved records for one private turn', () => {
     }
     expect(dayBoundary('2025-02-29')).toBeNaN();
   });
+
+  it('stays hidden at rest in chip mode and shows a removable chip once applied', async () => {
+    function ChipHarness() {
+      const [value, setValue] = useState<RecordSelection | null>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>open-menu-entry</button>
+          <ComposerRecordControl
+            value={value}
+            onChange={setValue}
+            open={open}
+            onOpenChange={setOpen}
+            triggerMode="chip"
+          />
+          <output data-testid="selection">{JSON.stringify(value)}</output>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(<ChipHarness />);
+    expect(screen.queryByTestId('composer-record-chip')).not.toBeInTheDocument();
+    expect(getStatus).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'open-menu-entry' }));
+    expect(await screen.findByLabelText(/Work account/)).toBeInTheDocument();
+    await user.click(apply());
+
+    expect(screen.getByTestId('composer-record-chip')).toBeInTheDocument();
+    expect(selection()).toBe(JSON.stringify({ include_chat: true, sources: [] }));
+
+    await user.click(screen.getByRole('button', { name: 'chat.records.clear' }));
+    expect(screen.queryByTestId('composer-record-chip')).not.toBeInTheDocument();
+    expect(selection()).toBe('null');
+  });
 });

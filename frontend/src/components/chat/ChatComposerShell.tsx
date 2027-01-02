@@ -8,7 +8,10 @@ import { useContextUsageStore } from '@/stores/context-usage';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { ChatFeedbackDraft, ReplyFeedbackScope } from '@/domain/chat/reply-feedback';
 import { ComposerReplyFeedback } from './ComposerReplyFeedback';
-import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
+import {
+  ComposerAttachmentMenu,
+  type ComposerAttachmentRecordAction,
+} from './ComposerAttachmentMenu';
 import { ComposerDraftAttachments } from './ComposerDraftAttachments';
 import { ComposerReplyPreview } from './ComposerReplyPreview';
 import { ContextUsageRing } from './ContextUsageRing';
@@ -62,6 +65,8 @@ export type ChatComposerShellProps = {
   onAttachmentMenuOpenChange: (open: boolean) => void;
   onPickImage: () => void;
   onPickFile: () => void;
+  recordAction?: ComposerAttachmentRecordAction;
+  recordSlot?: ReactNode;
   sessionId: string | null;
   sendingMessage: boolean;
   stoppingReply?: boolean;
@@ -108,6 +113,8 @@ export const ChatComposerShell = ({
   onAttachmentMenuOpenChange,
   onPickImage,
   onPickFile,
+  recordAction,
+  recordSlot,
   sessionId,
   sendingMessage,
   stoppingReply = false,
@@ -223,14 +230,18 @@ export const ChatComposerShell = ({
         className="flex items-end justify-between px-2.5 pb-2.5 pt-1"
       >
         <div data-testid="chat-composer-options" className="flex items-center gap-0.5">
-          <ComposerAttachmentMenu
-            isOpen={attachmentMenuOpen}
-            coreModelSupportsVision={coreModelSupportsVision}
-            onOpenChange={onAttachmentMenuOpenChange}
-            onPickImage={onPickImage}
-            onPickFile={onPickFile}
-            disabled={!sessionId || feedbackMode || answeringAsk || attachmentsDisabled}
-          />
+          <div className="relative flex items-center gap-1">
+            <ComposerAttachmentMenu
+              isOpen={attachmentMenuOpen}
+              coreModelSupportsVision={coreModelSupportsVision}
+              onOpenChange={onAttachmentMenuOpenChange}
+              onPickImage={onPickImage}
+              onPickFile={onPickFile}
+              recordAction={recordAction}
+              disabled={!sessionId || feedbackMode || answeringAsk || attachmentsDisabled}
+            />
+            {recordSlot}
+          </div>
           {voiceSlot}
           <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/65" />
           {deliverySlot}

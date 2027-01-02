@@ -53,6 +53,9 @@ describe('ComposerReasoningControl', () => {
       screen.getByRole('button', { name: 'Choose how to handle this message' }),
     );
     expect(screen.queryByText('Set depth')).not.toBeInTheDocument();
+    expect(screen.queryByText('chat.reasoning.auto.description')).not.toBeInTheDocument();
+    expect(screen.queryByText('chat.reasoning.fast.description')).not.toBeInTheDocument();
+    expect(screen.queryByText('chat.reasoning.deep.description')).not.toBeInTheDocument();
     await user.click(screen.getByText('Fast'));
     expect(onChange).toHaveBeenCalledWith('fast');
   });

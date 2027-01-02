@@ -1748,7 +1748,7 @@
       }
     },
     "attachments": {
-      "add": "Add Attachment",
+      "add": "Add",
       "addImage": "Add Image",
       "addFile": "Add File",
       "remove": "Remove Attachment",
@@ -2070,29 +2070,30 @@
       "failed": "Worker {{workerId}} failed ({{subagentType}}): {{error}}"
     },
     "records": {
-      "title": "Records for this message",
-      "description": "Search saved records only. Dates are optional. The reply stays in this chat.",
-      "sources": "Record sources",
+      "title": "Limit reference scope",
+      "description": "This turn only, dates optional",
+      "sources": "Reference sources",
       "chat": "Chat history",
       "loading": "Loading sources…",
-      "retry": "Could not load sources. Retry",
-      "unavailable": "Connection changed or unavailable. Uncheck to continue.",
+      "retry": "Failed to load. Retry",
+      "unavailable": "Connection changed; uncheck to continue",
       "from": "From",
       "through": "Through",
       "noSource": "Choose at least one source",
       "invalidRange": "Check the start and end dates",
-      "reset": "Use defaults",
-      "apply": "Use once",
-      "selected": "{{count}} selected · This chat",
-      "privateOnly": "Remove extra reply destinations to select records"
+      "reset": "Reset",
+      "apply": "Apply",
+      "selected": "{{count}} sources",
+      "clear": "Clear reference scope",
+      "privateOnly": "Remove extra reply destinations to limit references"
     },
     "delivery": {
-      "controlLabel": "Choose reply destinations",
-      "default": "Default destinations",
-      "current": "This conversation only",
+      "controlLabel": "Extra reply destinations",
+      "default": "Follow default",
+      "current": "This chat only",
       "selected": "{{count}} destinations",
-      "description": "Choose additional destinations for this message’s reply. Your conversation still receives the reply.",
-      "retry": "Could not load destinations. Try again"
+      "description": "Also send reply to",
+      "retry": "Failed to load. Retry"
     }
   },
   "settings": {

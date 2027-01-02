@@ -76,7 +76,11 @@ defineChatPageSuite('ChatPage control cards', () => {
 
     await user.click(trigger);
 
-    expect(await screen.findByTestId('chat-session-settings-popover')).toBeInTheDocument();
+    const popover = await screen.findByTestId('chat-session-settings-popover');
+    expect(popover).toBeInTheDocument();
+    expect(popover.querySelectorAll('.lucide-check')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /settings\.follow_global/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'settings.mode.high_only' })).toHaveAttribute('aria-pressed', 'false');
 
     await user.click(screen.getByRole('button', { name: 'settings.mode.off' }));
 
@@ -91,6 +95,12 @@ defineChatPageSuite('ChatPage control cards', () => {
     await waitFor(() => {
       expect(trigger).toHaveTextContent('settings.mode.off');
     });
+
+    await user.click(trigger);
+    const updatedPopover = await screen.findByTestId('chat-session-settings-popover');
+    expect(updatedPopover.querySelectorAll('.lucide-check')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /settings\.follow_global/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'settings.mode.off' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('reads current safety policy after a conflict without replaying the rejected change', async () => {

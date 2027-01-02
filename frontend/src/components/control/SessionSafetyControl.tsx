@@ -182,64 +182,62 @@ export function SessionSafetyControl({
           id="chat-session-settings-popover"
           ref={panelRef}
           data-testid="chat-session-settings-popover"
-          className="absolute bottom-full left-0 z-20 mb-2 w-[300px] rounded-xl border border-border/75 bg-card p-2 text-card-foreground shadow-[0_14px_36px_hsl(var(--shadow-color)/0.14)] dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.5)]"
+          className="absolute bottom-full left-0 z-20 mb-2 w-60 rounded-xl border border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_14px_36px_hsl(var(--shadow-color)/0.14)] dark:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.5)]"
         >
-          <div className="px-2 pb-2 pt-1">
-            <div className="text-sm font-semibold text-foreground">
-              {t('settings.session_trigger')}
-            </div>
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">
-              {t('settings.session_override_description')}
-            </div>
+          <div className="px-2.5 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">
+            {t('settings.session_trigger')}
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <button
               type="button"
               onClick={() => void handleModeSelect(null)}
               disabled={saving}
-              className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/55 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-pressed={isUsingGlobalMode}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted/55 disabled:cursor-not-allowed disabled:opacity-60',
+                isUsingGlobalMode && 'bg-accent/70 text-accent-foreground',
+              )}
             >
-              <div>
+              <div className="min-w-0">
                 <div className="font-medium text-foreground">
                   {t('settings.follow_global')}
                 </div>
-                <div className="text-xs text-muted-foreground">
+                <div className="text-[11px] leading-4 text-muted-foreground">
                   {getPermissionModeLabel(t, bundle?.base.permission_mode ?? 'high_only')}
                 </div>
               </div>
-              {isUsingGlobalMode ? <Check className="h-4 w-4 text-primary" /> : null}
+              {isUsingGlobalMode ? <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /> : null}
             </button>
 
             {CONTROL_PERMISSION_MODES.map((mode) => {
-              const selected = bundle?.effective.permission_mode === mode;
+              const selected = !isUsingGlobalMode && bundle?.override?.permission_mode === mode;
               return (
                 <button
                   type="button"
                   key={mode}
                   onClick={() => void handleModeSelect(mode)}
                   disabled={saving}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/55 disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-pressed={selected}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted/55 disabled:cursor-not-allowed disabled:opacity-60',
+                    selected && 'bg-accent/70 text-accent-foreground',
+                  )}
                 >
                   <span className="font-medium text-foreground">
                     {getPermissionModeLabel(t, mode)}
                   </span>
-                  {selected ? <Check className="h-4 w-4 text-primary" /> : null}
+                  {selected ? <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /> : null}
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-2 border-t border-border/60 px-3 py-3">
+          <div className="mt-1.5 border-t border-border/60 px-2.5 pb-1 pt-2">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-medium text-foreground">
-                  {t('settings.plan_approval_required')}
-                </div>
-                <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {t('settings.plan_approval_description')}
-                </div>
-              </div>
+              <span className="text-sm font-medium text-foreground">
+                {t('settings.plan_approval_required')}
+              </span>
               <Switch
                 checked={bundle?.effective.plan_approval_required ?? false}
                 onCheckedChange={(checked) => void handlePlanApprovalChange(checked)}
@@ -250,14 +248,14 @@ export function SessionSafetyControl({
           </div>
 
           {saving ? (
-            <div className="flex items-center gap-2 px-3 pb-2 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 px-2.5 pb-1 pt-1 text-xs text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {t('settings.applying')}
             </div>
           ) : null}
 
           {error ? (
-            <div className="px-3 pb-2 text-xs text-destructive">{error}</div>
+            <div className="px-2.5 pb-1 pt-1 text-xs text-destructive">{error}</div>
           ) : null}
         </div>
       ) : null}

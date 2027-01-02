@@ -1748,7 +1748,7 @@
       }
     },
     "attachments": {
-      "add": "添加附件",
+      "add": "添加",
       "addImage": "添加图片",
       "addFile": "添加文件",
       "remove": "移除附件",
@@ -2070,29 +2070,30 @@
       "failed": "Worker {{workerId}} 执行失败（{{subagentType}}）：{{error}}"
     },
     "records": {
-      "title": "本次查阅的记录",
-      "description": "只查已存记录，日期可选。仅在本会话回复。",
-      "sources": "记录来源",
+      "title": "限定参考范围",
+      "description": "仅本轮生效，日期可选",
+      "sources": "参考来源",
       "chat": "聊天记录",
-      "loading": "正在加载来源…",
-      "retry": "来源加载失败，重试",
-      "unavailable": "连接已变更或不可用，请取消勾选",
+      "loading": "加载来源中…",
+      "retry": "加载失败，点击重试",
+      "unavailable": "连接已变更，请取消勾选",
       "from": "开始日期",
       "through": "结束日期（含）",
       "noSource": "至少选择一个来源",
       "invalidRange": "请检查起止日期",
       "reset": "恢复默认",
-      "apply": "仅本次使用",
-      "selected": "已选 {{count}} 项 · 仅本会话",
-      "privateOnly": "请先移除额外的回复接收位置"
+      "apply": "应用",
+      "selected": "参考 {{count}} 项",
+      "clear": "清除参考范围",
+      "privateOnly": "已选额外接收位置时不可限定参考范围"
     },
     "delivery": {
-      "controlLabel": "选择回复接收位置",
-      "default": "默认接收设置",
+      "controlLabel": "额外接收位置",
+      "default": "跟随默认",
       "current": "仅当前会话",
       "selected": "{{count}} 个接收位置",
-      "description": "选择本条消息回复的额外接收位置，当前会话仍会显示回复。",
-      "retry": "接收位置加载失败，点击重试"
+      "description": "同步回复到",
+      "retry": "加载失败，点击重试"
     }
   },
   "settings": {
