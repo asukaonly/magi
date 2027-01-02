@@ -299,6 +299,11 @@ class LLMProviderSettings(BaseModel):
         return self
 
 
+def effective_service_api_key(provider: LLMProviderSettings, service: LLMProviderConnectionSettings) -> str:
+    """Prefer nonblank service credentials to the shared account key."""
+    return (service.api_key or "").strip() or (provider.api_key or "").strip()
+
+
 def effective_service_base_url(provider: LLMProviderSettings, service: LLMProviderConnectionSettings) -> str:
     """Resolve the endpoint used by a model service on this provider."""
     return (service.base_url or "").strip() or (provider.base_url or "").strip()

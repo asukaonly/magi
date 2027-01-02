@@ -1812,3 +1812,35 @@ def test_normalize_clamps_chattiness() -> None:
     assert out["idiolect"]["chattiness"] == 1.0
     out2 = normalize_generated_personality_payload({"idiolect": {"chattiness": -3}})
     assert out2["idiolect"]["chattiness"] == 0.0
+
+
+def test_persona_intent_rejects_masked_key_after_changing_hosts(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.api.routers import personality_config, personality_config_routes
+
+    stored = LLMSettings(
+        providers={"personal": LLMProviderSettings(provider_type="openai", api_key="fixture-saved")},
+        selections={
+            "core": LLMSelectionSettings(provider_id="personal", model="gpt-6.2-sol"),
+            "auxiliary": LLMSelectionSettings(provider_id="personal", model="gpt-6-luna"),
+        },
+    )
+    draft = stored.model_copy(deep=True)
+    draft.providers["personal"].api_key = "***"
+    draft.providers["personal"].base_url = "https://changed.invalid/v1"
+    monkeypatch.setattr(personality_config_routes, "get_config", lambda: SimpleNamespace(llm=stored))
+    monkeypatch.setattr(
+        personality_config, "ai_resolve_persona_generation_intent",
+        lambda *_args, **_kwargs: pytest.fail("Invalid credentials reached preview"),
+    )
+    app = FastAPI()
+    app.include_router(_build_public_router(
+        personality_config.personality_config_router, _PUBLIC_ROUTE_METHODS["personality_config"],
+    ), prefix="/api/personality")
+    response = TestClient(app).post("/api/personality/generation-intents/resolve", json={
+        "description": "A calm companion", "llm_override": draft.model_dump(mode="json"),
+    })
+    assert response.status_code == 400
+    assert "fixture-saved" not in response.text

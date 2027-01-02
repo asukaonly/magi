@@ -629,3 +629,29 @@ def test_public_preview_streams_the_requested_example_as_text(pref, ask, example
     })
     assert response.status_code == 200
     assert response.json()["segments"][0]["content"] == example
+
+
+@pytest.mark.parametrize("key_source", ["account", "service"])
+def test_preview_rejects_reusing_a_masked_key_at_a_changed_destination(monkeypatch, key_source):
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    stored = _llm_settings("fixture-saved")
+    draft = _llm_settings("***")
+    if key_source == "account":
+        stored.providers["openai"].services.chat.api_key = None
+        draft.providers["openai"].services.chat.api_key = "  "
+    draft.providers["openai"].services.chat.base_url = "https://new.invalid/v1"
+    monkeypatch.setattr(chat_preview_routes, "get_config", lambda: SimpleNamespace(llm=stored))
+    router = build_default_chat_preview_router(
+        persona_loader_dep=lambda: (lambda slug, locale: _persona_config(slug)),
+        llm_call_dep=lambda _: pytest.fail("Refuse a changed destination before dispatch"),
+        core_model_dep=lambda _: "gpt-6-luna",
+    )
+    app = FastAPI()
+    app.include_router(_build_public_router(router, _PUBLIC_ROUTE_METHODS["chat_preview"]), prefix="/api")
+    response = TestClient(app).post("/api/chat/preview", json={
+        "seed_slug": "nova", "history": [], "message": {"role": "user", "content": "hi"},
+        "llm_override": draft.model_dump(mode="json"),
+    })
+    assert response.status_code == 400
+    assert "fixture-saved" not in response.text

@@ -77,7 +77,9 @@ def _adapter(model: str = "gpt-image-1") -> OpenAIImagesAdapter:
         ("minimax", LLMProvider.MINIMAX, "image-01", "minimax_image", MiniMaxImageAdapter),
     ],
 )
+@pytest.mark.parametrize("inherit", [True, False])
 async def test_image_factory_selects_protocol_and_image_specific_settings(
+    inherit,
     provider_id,
     provider_type,
     model,
@@ -102,8 +104,10 @@ async def test_image_factory_selects_protocol_and_image_specific_settings(
         provider_type=provider_type, api_key="chat-key", base_url="https://chat.example.com/v1"
     )
     provider.services.image_generation.enabled = True
-    provider.services.image_generation.api_key = "image-key"
-    provider.services.image_generation.base_url = "https://images.example.com/v1"
+    provider.services.image_generation.api_key = "  " if inherit else "image-key"
+    provider.services.image_generation.base_url = "  " if inherit else "https://images.example.com/v1"
+    key = "chat-key" if inherit else "image-key"
+    endpoint = "https://chat.example.com/v1" if inherit else "https://images.example.com/v1"
     provider.services.image_generation.timeout = 222
     adapter = create_image_generation_adapter(
         provider_id=provider_id,
@@ -118,11 +122,11 @@ async def test_image_factory_selects_protocol_and_image_specific_settings(
         assert adapter._timeout == 222
         assert adapter.capability.supported_sizes == ["1024x1024"]
         if isinstance(adapter, OpenAIImagesAdapter):
-            assert str(adapter._client.base_url).rstrip("/") == "https://images.example.com/v1"
-            assert adapter._client.api_key == "image-key"
+            assert str(adapter._client.base_url).rstrip("/") == endpoint
+            assert adapter._client.api_key == key
         else:
-            assert adapter._base_url == "https://images.example.com/v1"
-            assert adapter._api_key == "image-key"
+            assert adapter._base_url == endpoint
+            assert adapter._api_key == key
     finally:
         await adapter.aclose()
 

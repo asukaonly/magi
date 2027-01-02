@@ -2400,3 +2400,24 @@ def test_public_embedding_preflight_resolves_the_same_instance_as_persistence(mo
     saved = _build_update_paths(config)["llm.selections"]["embedding"]
     for key, expected in (("model", "workspace-vector"), ("embedding_dimension", 768)):
         assert response.json()["data"][key] == saved[key] == expected
+
+
+def test_masked_drafts_validate_the_effective_service_without_blocking_fresh_keys():
+    stored = _provider_settings("custom", base_url="https://account.invalid/v1", api_key="stored")
+    stored.api_format = "openai"
+    draft = _provider_settings("custom", base_url="https://account.invalid/v1", api_key="***")
+    draft.api_format = "anthropic"
+    runtime = SimpleNamespace(llm=LLMSettings(providers={"a": stored}))
+    settings = LLMSettings(providers={"a": draft}, selections={
+        "core": LLMSelectionSettings(provider_id="a", model="chat"),
+    })
+    with pytest.raises(ValueError):
+        normalize_masked_llm_settings_secrets(settings, runtime)
+    draft.services.chat.api_key = "new"
+    normalized = normalize_masked_llm_settings_secrets(settings, runtime)
+    assert normalized.providers["a"].services.chat.api_key == "new"
+    draft.api_format = "openai"
+    draft.services.embedding.base_url = "https://vector.invalid/v1"
+    settings.selections["embedding"] = LLMSelectionSettings(provider_id="a", model="vector")
+    with pytest.raises(ValueError):
+        normalize_masked_llm_settings_secrets(settings, runtime)

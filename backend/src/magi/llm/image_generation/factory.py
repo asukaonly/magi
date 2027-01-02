@@ -13,7 +13,7 @@ from ...config.llm_registry_models import (
     LLMResolvedImageGenerationModelMetaModel,
     LLMProviderRegistryModel,
 )
-from ...config.models import LLMProviderSettings, LLMScenario
+from ...config.models import LLMProviderSettings, LLMScenario, effective_service_api_key, effective_service_base_url
 from .base import ImageGenerationAdapter
 from .registry import (
     get_image_generation_factory,
@@ -111,7 +111,7 @@ def create_image_generation_adapter(
             field="image_generation.enabled",
             provider_id=provider_id,
         )
-    api_key = image_generation.api_key or provider_settings.api_key
+    api_key = effective_service_api_key(provider_settings, image_generation)
     if not api_key:
         raise ImageGenInvalidParameterError(
             f"Provider '{provider_id}' is missing an API key.",
@@ -142,7 +142,7 @@ def create_image_generation_adapter(
             provider_id=provider_id,
         )
 
-    base_url = image_generation.base_url or provider_settings.base_url
+    base_url = effective_service_base_url(provider_settings, image_generation) or None
     effective_timeout = int(image_generation.timeout or timeout)
     adapter = factory(
         provider_id=provider_id,

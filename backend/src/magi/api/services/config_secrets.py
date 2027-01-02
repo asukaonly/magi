@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, TypeVar
 
-from ...config.models import LLMSettings
-from ..routers.config_schemas import LLMProviderConfigModel, SystemConfigModel
+from ... import i18n as core_i18n
+from ...config.llm_registry import LLMProviderRegistryModel
+from ...config.models import LLMProviderSettings, LLMScenario, LLMSettings, effective_service_api_key
+from ...llm.connection import resolve_base_url, transport_for
+
+if TYPE_CHECKING:
+    from ..routers.config_schemas import LLMProviderConfigModel, SystemConfigModel
+
+_Provider = TypeVar("_Provider", LLMProviderSettings, "LLMProviderConfigModel")
 
 MASKED_SECRET = "***"
 
@@ -19,7 +26,7 @@ def is_masked_api_key(api_key: Optional[str]) -> bool:
     """Return True only for explicit masked placeholders from UI payloads."""
     if not api_key:
         return False
-    return api_key == MASKED_SECRET
+    return api_key.strip() == MASKED_SECRET
 
 
 def mask_system_config_secrets(config: SystemConfigModel) -> SystemConfigModel:
@@ -37,9 +44,9 @@ def mask_system_config_secrets(config: SystemConfigModel) -> SystemConfigModel:
 
 def normalize_masked_llm_provider_secrets(
     provider_id: str,
-    provider: LLMProviderConfigModel,
+    provider: _Provider,
     runtime_config: Any,
-) -> LLMProviderConfigModel:
+) -> _Provider:
     """Replace masked provider credentials with backend-owned stored values."""
     normalized = provider.model_copy(deep=True)
     runtime_provider = runtime_config.llm.providers.get(provider_id)
@@ -68,27 +75,48 @@ def llm_settings_have_masked_secrets(settings: LLMSettings) -> bool:
     return False
 
 
+def validate_restored_service_key(
+    draft: LLMProviderSettings, restored: LLMProviderSettings, saved: LLMProviderSettings | None,
+    scenario: LLMScenario, *, registry: LLMProviderRegistryModel | None = None,
+) -> None:
+    """Bind a write-only credential to its saved transport, plan and service endpoint."""
+    service = "embedding" if scenario == LLMScenario.EMBEDDING else "chat"
+    if not is_masked_api_key(effective_service_api_key(draft, getattr(draft.services, service))):
+        return
+    key = effective_service_api_key(restored, getattr(restored.services, service))
+    if (
+        not key or is_masked_api_key(key) or saved is None
+        or saved.provider_type != draft.provider_type
+        or saved.provider_plan != draft.provider_plan
+        or transport_for(saved) != transport_for(draft)
+        or key != effective_service_api_key(saved, getattr(saved.services, service))
+        or resolve_base_url(saved, scenario, registry=registry).rstrip("/")
+        != resolve_base_url(draft, scenario, registry=registry).rstrip("/")
+    ):
+        raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+
+
 def normalize_masked_llm_settings_secrets(
     settings: LLMSettings,
     runtime_config: Any,
 ) -> LLMSettings:
-    """Restore backend-owned credentials in a temporary LLM settings payload."""
+    """Restore backend-owned credentials for selected temporary LLM services."""
     normalized = settings.model_copy(deep=True)
-    for provider_id, provider in normalized.providers.items():
-        runtime_provider = runtime_config.llm.providers.get(provider_id)
-        if is_masked_api_key(provider.api_key):
-            provider.api_key = (
-                runtime_provider.api_key if runtime_provider is not None else None
-            )
-
-        runtime_services = getattr(runtime_provider, "services", None)
-        for service_name in ("chat", "embedding", "image_generation", "tts", "asr"):
-            service = getattr(provider.services, service_name)
-            if not is_masked_api_key(service.api_key):
-                continue
-            runtime_service = getattr(runtime_services, service_name, None)
-            service.api_key = (
-                runtime_service.api_key if runtime_service is not None else None
+    for provider_id, provider in settings.providers.items():
+        normalized.providers[provider_id] = normalize_masked_llm_provider_secrets(
+            provider_id, provider, runtime_config,
+        )
+    for scenario in LLMScenario:
+        if scenario == LLMScenario.IMAGE_GENERATION:
+            continue
+        selection = settings.selections.get(scenario.value)
+        if selection is None or not selection.provider_id or not selection.model.strip():
+            continue
+        provider_id = selection.provider_id
+        if provider_id in settings.providers:
+            validate_restored_service_key(
+                settings.providers[provider_id], normalized.providers[provider_id],
+                runtime_config.llm.providers.get(provider_id), scenario,
             )
     return normalized
 
@@ -118,4 +146,5 @@ __all__ = [
     "normalize_masked_llm_provider_secrets",
     "normalize_masked_llm_settings_secrets",
     "normalize_masked_secrets",
+    "validate_restored_service_key",
 ]

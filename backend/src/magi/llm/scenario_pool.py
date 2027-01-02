@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Callable
 
 from ..config import AppConfig
-from ..config.models import LLMProvider, LLMScenario, LLMSelectionSettings
+from ..config.models import LLMProvider, LLMScenario, LLMSelectionSettings, effective_service_api_key
 from .base import LLMAdapter
 from .connection import bind_model_settings, resolve_base_url, transport_for
 from .model_context import ModelContextProfile, ResolvedModel, model_context_from_selection
@@ -136,7 +136,7 @@ class ScenarioLLMPool:
                 f"LLM provider '{selection.provider_id}' has {service_label} service disabled for scenario '{scenario.value}'"
             )
         provider_type = transport_for(provider)
-        api_key = str(service.api_key or provider.api_key or "").strip()
+        api_key = effective_service_api_key(provider, service)
         plugin_provider = (
             self._plugin_provider_available is not None
             and self._plugin_provider_available(provider_type)

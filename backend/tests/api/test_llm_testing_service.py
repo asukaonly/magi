@@ -159,6 +159,7 @@ async def test_discovery_reuses_only_the_matching_service_key_and_rejects_destin
         monkeypatch.setitem(get_config().llm.providers, "account", saved)
         draft = saved.model_dump(mode="json")
         draft["api_key"] = draft["services"]["embedding"]["api_key"] = "***"
+        draft["services"]["chat"]["api_key"] = "   "
         app = FastAPI()
         app.include_router(_build_public_router(llm_router, _PUBLIC_ROUTE_METHODS["llm"]), prefix="/llm")
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

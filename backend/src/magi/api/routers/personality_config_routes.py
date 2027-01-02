@@ -42,7 +42,10 @@ def _normalize_llm_override(
     """Restore backend-owned credentials in an onboarding LLM override."""
     if llm_override is None or not llm_settings_have_masked_secrets(llm_override):
         return llm_override
-    return normalize_masked_llm_settings_secrets(llm_override, get_config())
+    try:
+        return normalize_masked_llm_settings_secrets(llm_override, get_config())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 FIELD_LABEL_I18N_KEYS: Dict[str, str] = {
     "name": "personality.config.fields.name",

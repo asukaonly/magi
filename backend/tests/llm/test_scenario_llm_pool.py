@@ -615,3 +615,24 @@ def test_transports_require_an_explicit_model():
             adapter(api_key="test")
         with pytest.raises(ValueError, match="model"):
             adapter(api_key="test", model=" ")
+
+
+def test_whitespace_service_key_inherits_the_same_account_for_runtime_and_draft():
+    from magi.config.models import LLMScenario, LLMSelectionSettings
+    from magi.llm.draft import resolve_adapter_for_scenario
+    from magi.llm.scenario_pool import ScenarioLLMPool
+
+    config = _build_test_config()
+    provider = config.llm.providers["openai"]
+    provider.api_key = "  fixture-shared  "
+    provider.services.chat.api_key = "   "
+    config.llm.selections["core"] = LLMSelectionSettings(provider_id="openai", model="gpt-6-luna")
+    keys = []
+
+    def build(**kwargs):
+        keys.append(kwargs["api_key"])
+        return DummyAdapter(provider_name=kwargs["provider_type"], model_name=kwargs["model"])
+
+    ScenarioLLMPool(config=config, adapter_factory=build).get(LLMScenario.CORE)
+    resolve_adapter_for_scenario(LLMScenario.CORE, llm_settings=config.llm, adapter_factory=build)
+    assert keys == ["fixture-shared", "fixture-shared"]

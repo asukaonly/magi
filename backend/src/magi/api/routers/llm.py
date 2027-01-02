@@ -16,10 +16,10 @@ from ...config.llm_registry import (
     build_provider_catalog,
     resolve_provider_model_catalog,
 )
-from ...config.models import LLMProviderSettings, LLMScenario, LLMSelectionSettings
+from ...config.models import LLMProviderSettings, LLMScenario, LLMSelectionSettings, effective_service_api_key
 from ...llm.connection import resolve_base_url, transport_for
 from ...core.logger import get_logger
-from ..services.config_secrets import is_masked_api_key, normalize_masked_llm_provider_secrets
+from ..services.config_secrets import normalize_masked_llm_provider_secrets, validate_restored_service_key
 from ..services.llm_plugin_providers import (
     PluginModelProviderCatalogEntry,
     list_plugin_model_providers,
@@ -163,29 +163,13 @@ def _action_provider(
         raise HTTPException(status_code=400, detail=core_i18n.t("llm.providers.models.service_disabled"))
     try:
         address = resolve_base_url(draft, scenario, registry=registry)
-        protocol = transport_for(draft)
-        masked = is_masked_api_key((service.api_key or draft.api_key or "").strip())
-        saved_key = None
-        if masked:
-            saved = runtime.llm.providers.get(payload.provider_id)
-            if (
-                saved is None
-                or saved.provider_type != draft.provider_type
-                or saved.provider_plan != draft.provider_plan
-                or transport_for(saved) != protocol
-                or resolve_base_url(saved, scenario, registry=registry).rstrip("/") != address.rstrip("/")
-            ):
-                raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
-            saved_service = saved.services.embedding if scenario == LLMScenario.EMBEDDING else saved.services.chat
-            saved_key = (saved_service.api_key or saved.api_key or "").strip()
-        normalized = normalize_masked_llm_provider_secrets(
-            payload.provider_id, LLMProviderConfigModel.model_validate(draft.model_dump(mode="json")), runtime
+        transport_for(draft)
+        provider = normalize_masked_llm_provider_secrets(payload.provider_id, draft, runtime)
+        validate_restored_service_key(
+            draft, provider, runtime.llm.providers.get(payload.provider_id), scenario, registry=registry,
         )
-        provider = LLMProviderSettings.model_validate(normalized.model_dump())
         target = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
-        target.api_key = (target.api_key or provider.api_key or "").strip()
-        if masked and (not target.api_key or target.api_key != saved_key):
-            raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+        target.api_key = effective_service_api_key(provider, target)
         target.base_url = address
         if not (provider.base_url or "").strip():
             provider.base_url = address
