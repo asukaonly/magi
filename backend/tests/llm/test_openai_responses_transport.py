@@ -67,6 +67,12 @@ def bridge_for(client, model="gpt-6.1-sol"):
 @pytest.mark.parametrize("model,depth,effort", [
     ("gpt-6.1-sol", ThinkingDepth.NONE, "low"),
     ("gpt-6.2-astra", ThinkingDepth.NONE, "low"),
+    ("gpt-6.3-astra", ThinkingDepth.NONE, "low"),
+    ("gpt-6.3-astra", ThinkingDepth.MAX, "max"),
+    ("gpt-5.4-2026-03-05", ThinkingDepth.MEDIUM, "medium"),
+    ("gpt-5.4-nano", ThinkingDepth.MEDIUM, "medium"),
+    ("gpt-5.4-mini", ThinkingDepth.HIGH, "high"),
+    ("gpt-5.5", ThinkingDepth.MAX, "xhigh"),
     ("gpt-6.2-sol", ThinkingDepth.NONE, "low"),
     ("gpt-5.6-terra", ThinkingDepth.MAX, "max"),
 ])
@@ -85,7 +91,8 @@ async def test_native_tool_roundtrip_retains_reasoning_and_usage(stream, model, 
         assert result.tool_calls[0].arguments == {"q": "hello"}
         assert result.usage.cache_read_tokens == 5
         assert result.usage.reasoning_tokens == 2
-        assert bridge.resolve_effective_reasoning_depth(depth).value == effort
+        expected = ThinkingDepth.MAX if effort == "xhigh" else ThinkingDepth(effort)
+        assert bridge.resolve_effective_reasoning_depth(depth) == expected
         await bridge.chat_response("sys", [params["messages"][0], result.assistant_message,
                                            {"role": "tool", "tool_call_id": "call_1", "content": "found"}])
     path, request = requests[0]
@@ -108,6 +115,8 @@ async def test_native_tool_roundtrip_retains_reasoning_and_usage(stream, model, 
     ("gpt-5.6-luna", "none", None, 0.1),
     ("gpt-5.5", "high", 256, None),
     ("gpt-5.4-mini", None, 32, 0.1),
+    ("gpt-5.4", "none", 32, 0.1),
+    ("gpt-5.5", "none", 32, 0.1),
     ("gpt-5.2-2025-12-11", "high", None, None),
     ("o3-mini", "low", 1024, None),
 ])

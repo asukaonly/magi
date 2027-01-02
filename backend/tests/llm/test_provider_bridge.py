@@ -869,7 +869,8 @@ async def test_dashscope_chat_with_tools_disables_thinking_for_openai_compatible
 
     assert client.kwargs["extra_body"] == {"enable_thinking": False}
 
-@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1"])
+@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1",
+                                    "claude-sonnet-5-6", "claude-opus-5-6"])
 @pytest.mark.parametrize("depth", list(ThinkingDepth))
 def test_current_mandatory_thinking_models_preserve_effort(model, depth):
     host = TestAnthropicThinkingOptions._anthropic_host(model)

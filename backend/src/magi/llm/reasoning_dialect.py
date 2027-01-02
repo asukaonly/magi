@@ -157,7 +157,7 @@ def anthropic_thinking_is_adaptive_only(model_id: str) -> bool:
 
 def anthropic_thinking_is_required(model_id: str) -> bool:
     """Identify models that cannot turn thinking off."""
-    return bool(re.search(r"(?:opus-5-5|sonnet-5-5|fable-5)(?:-|$)", model_id.lower()))
+    return bool(re.search(r"(?:(?:opus|sonnet)-5-[56]|fable-5)(?:-|$)", model_id.lower()))
 
 
 def _anthropic_budget_builder(depth: ThinkingDepth) -> Dict[str, Any]:

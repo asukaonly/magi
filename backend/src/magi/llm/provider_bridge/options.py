@@ -191,7 +191,7 @@ class ProviderBridgeOptionsMixin:
         if dialect is ReasoningDialect.OPENAI_EFFORT:
             effort = openai_reasoning_effort(model_id, requested.value)
             if effort is not None:
-                return ThinkingDepth(effort)
+                return ThinkingDepth.MAX if effort == "xhigh" else ThinkingDepth(effort)
             if not self._model_supports_reasoning():
                 return ThinkingDepth.NONE
             return ThinkingDepth.HIGH if requested is ThinkingDepth.MAX else requested

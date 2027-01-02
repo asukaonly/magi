@@ -14,7 +14,8 @@ from .stream_errors import IncompleteStreamError
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 
-_GPT_6 = re.compile(r"gpt-6(?:\.[12])?-(?:astra|sol|terra|luna)(?:-|$)")
+_GPT_6 = re.compile(r"gpt-6(?:(?:\.[12])?-(?:astra|sol|terra|luna)|\.3-astra)(?:-|$)")
+_GPT_5_XHIGH = {"gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"}
 _GPT_5_6 = {"gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"}
 _DEFAULT_EFFORT_NONE = {"gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"}
 _OPENAI_REASONING_CHAT = re.compile(r"(?:gpt-5|o[134])(?:[.-]|$)")
@@ -29,13 +30,15 @@ def openai_reasoning_effort(model: str, effort: str) -> str | None:
     model = _model_family(model)
     if _GPT_6.match(model):
         if effort == "none" and model.startswith(
-            ("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol")
+            ("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra")
         ):
             return "low"
         return effort
     if model in _GPT_5_6:
         return effort
-    if model in _DEFAULT_EFFORT_NONE or model == "gpt-5.5":
+    if model in _GPT_5_XHIGH:
+        return "xhigh" if effort == "max" else effort
+    if model in _DEFAULT_EFFORT_NONE:
         return "high" if effort == "max" else effort
     if model in {"gpt-5", "gpt-5-mini", "gpt-5-nano", "o1", "o3", "o3-mini", "o4-mini"}:
         return {"none": "low", "max": "high"}.get(effort, effort)
@@ -45,7 +48,7 @@ def openai_reasoning_effort(model: str, effort: str) -> str | None:
 def _requires_responses(model: str, kwargs: dict[str, Any]) -> bool:
     if _GPT_6.match(model):
         return True
-    if model not in _GPT_5_6:
+    if model not in _GPT_5_6 and model not in _GPT_5_XHIGH:
         return False
     if kwargs.get("tools") and kwargs.get("reasoning_effort") != "none":
         return True
