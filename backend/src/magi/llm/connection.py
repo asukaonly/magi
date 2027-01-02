@@ -38,7 +38,10 @@ def resolve_base_url(
     registry: LLMProviderRegistryModel | None = None,
 ) -> str:
     """Require the selected provider's endpoint, even when its SDK has a default."""
-    service = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
+    service = {
+        LLMScenario.EMBEDDING: provider.services.embedding,
+        LLMScenario.IMAGE_GENERATION: provider.services.image_generation,
+    }.get(scenario, provider.services.chat)
     explicit = effective_service_base_url(provider, service)
     provider_type = provider.provider_type.value
     registry = registry or provider_registry()

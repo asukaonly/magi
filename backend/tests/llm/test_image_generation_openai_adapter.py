@@ -60,6 +60,7 @@ def _adapter(model: str = "gpt-image-1") -> OpenAIImagesAdapter:
     return OpenAIImagesAdapter(
         provider_id="openai",
         api_key="test-key",
+        base_url="https://image.invalid/v1",
         model=model,
         capability=ImageGenerationCapability(
             supported_sizes=["1024x1024", "1536x1024", "1024x1536"],
@@ -221,3 +222,32 @@ async def test_openai_images_adapter_translates_rate_limit() -> None:
                 size="1024x1024",
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_image_routing_requires_a_registry_or_explicit_service_endpoint(monkeypatch):
+    from magi.llm.image_generation.factory import is_image_generation_supported
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://unexpected.invalid/v1")
+    meta = LLMProviderMetaModel(
+        id="openai", default_base_url="https://catalog.invalid/v1",
+        image_generation_models=[LLMImageGenerationModelMetaModel(id="photo", native_protocol="openai_images")],
+    )
+    provider = LLMProviderSettings(provider_type="openai", api_key="image-key")
+    provider.services.chat.base_url = "https://chat-only.invalid/v1"
+    provider.services.image_generation.enabled = True
+    params = dict(
+        provider_id="work", provider_settings=provider, model="photo",
+        registry=LLMProviderRegistryModel(providers=[meta]),
+    )
+    adapter = create_image_generation_adapter(**params, timeout=20)
+    try:
+        assert str(adapter._client.base_url).rstrip("/") == meta.default_base_url
+        assert adapter.billing_context["endpoint_host"] == "catalog.invalid"
+    finally:
+        await adapter.aclose()
+
+    meta.default_base_url = None
+    assert not is_image_generation_supported(**params)
+    with pytest.raises(ImageGenInvalidParameterError, match="base URL"):
+        create_image_generation_adapter(**params, timeout=20)

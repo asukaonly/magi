@@ -40,11 +40,13 @@ class OpenAIImagesAdapter(ImageGenerationAdapter):
         provider_id: str,
         api_key: str,
         model: str,
-        base_url: str | None = None,
+        base_url: str | None,
         timeout: int = 180,
         proxy_url: str | None = None,
         capability: ImageGenerationCapability | None = None,
     ) -> None:
+        if not base_url or not base_url.strip():
+            raise ImageGenInvalidParameterError("Image generation requires a base URL.", field="base_url", provider_id=provider_id)
         self.provider_id = provider_id
         self._model = model
         self._timeout = timeout
@@ -54,14 +56,9 @@ class OpenAIImagesAdapter(ImageGenerationAdapter):
             proxy=proxy_url,
             trust_env=False,
         )
-        client_kwargs: dict[str, Any] = {
-            "api_key": api_key,
-            "timeout": timeout,
-            "http_client": self._http_client,
-        }
-        if base_url:
-            client_kwargs["base_url"] = base_url
-        self._client = AsyncOpenAI(**client_kwargs)
+        self._client = AsyncOpenAI(
+            api_key=api_key, base_url=base_url.strip(), timeout=timeout, http_client=self._http_client,
+        )
 
     async def aclose(self) -> None:
         close = getattr(self._client, "close", None)

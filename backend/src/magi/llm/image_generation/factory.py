@@ -13,7 +13,8 @@ from ...config.llm_registry_models import (
     LLMResolvedImageGenerationModelMetaModel,
     LLMProviderRegistryModel,
 )
-from ...config.models import LLMProviderSettings, LLMScenario, effective_service_api_key, effective_service_base_url
+from ...config.models import LLMProviderSettings, LLMScenario, effective_service_api_key
+from ..connection import resolve_base_url
 from .base import ImageGenerationAdapter
 from .registry import (
     get_image_generation_factory,
@@ -91,7 +92,13 @@ def is_image_generation_supported(
     if meta is None:
         return False
     protocol = _native_protocol(provider_settings, meta)
-    return bool(protocol and is_registered_image_generation_protocol(protocol))
+    if not protocol or not is_registered_image_generation_protocol(protocol):
+        return False
+    try:
+        resolve_base_url(provider_settings, LLMScenario.IMAGE_GENERATION, registry=registry)
+    except ValueError:
+        return False
+    return True
 
 
 def create_image_generation_adapter(
@@ -142,7 +149,10 @@ def create_image_generation_adapter(
             provider_id=provider_id,
         )
 
-    base_url = effective_service_base_url(provider_settings, image_generation) or None
+    try:
+        base_url = resolve_base_url(provider_settings, LLMScenario.IMAGE_GENERATION, registry=registry)
+    except ValueError as exc:
+        raise ImageGenInvalidParameterError(str(exc), field="base_url", provider_id=provider_id) from exc
     effective_timeout = int(image_generation.timeout or timeout)
     adapter = factory(
         provider_id=provider_id,
