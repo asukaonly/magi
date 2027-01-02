@@ -22,7 +22,7 @@ def provider_registry() -> LLMProviderRegistryModel:
 def transport_for(provider: LLMProviderSettings) -> str:
     """Keep the provider identity separate from the transport of a custom gateway."""
     if provider.provider_type != LLMProvider.CUSTOM:
-        return provider.provider_type.value
+        return str(provider.provider_type.value)
     api_format = (provider.api_format or "openai").strip().lower()
     if api_format == "openai":
         return LLMProvider.CUSTOM.value

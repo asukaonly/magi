@@ -17,20 +17,12 @@ from .embeddings import EmbeddingBatch
 
 
 class OpenAIAdapter(LLMAdapter):
-    """
-    OpenAI API Adapter
-
-    Supported models:
-    - GPT-4
-    - GPT-4 Turbo
-    - GPT-3.5 Turbo
-    - Embeddings (text-embedding-3-small, text-embedding-3-large)
-    """
+    """Chat Completions, Responses and embedding transports for an explicit model."""
 
     def __init__(
         self,
         api_key: str,
-        model: str = "gpt-4",
+        model: str,
         provider: str = "openai",
         base_url: Optional[str] = None,
         provider_plan: Optional[str] = None,
@@ -49,7 +41,9 @@ class OpenAIAdapter(LLMAdapter):
             timeout: Request timeout in seconds
             proxy_url: HTTP/SOCKS5 proxy URL (optional). When omitted, connects directly.
         """
-        self._model = model
+        if not model.strip():
+            raise ValueError("LLM model is required")
+        self._model = model.strip()
         self._timeout = timeout
         self._provider = provider.lower()
         self._provider_plan = provider_plan

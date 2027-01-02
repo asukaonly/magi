@@ -16,19 +16,12 @@ def refusal_notice(has_text: bool) -> str:
 
 
 class AnthropicAdapter(LLMAdapter):
-    """
-    Anthropic Claude API Adapter
-
-    Supported models:
-    - Claude 3 Opus
-    - Claude 3 Sonnet
-    - Claude 3 Haiku
-    """
+    """Messages transport for an explicit model."""
 
     def __init__(
         self,
         api_key: str,
-        model: str = "claude-3-opus-20240229",
+        model: str,
         base_url: Optional[str] = None,
         provider_plan: Optional[str] = None,
         provider_instance_id: Optional[str] = None,
@@ -45,7 +38,9 @@ class AnthropicAdapter(LLMAdapter):
             timeout: Request timeout duration (seconds)
             proxy_url: HTTP/SOCKS5 proxy URL (optional). When omitted, connects directly.
         """
-        self._model = model
+        if not model.strip():
+            raise ValueError("LLM model is required")
+        self._model = model.strip()
         self._timeout = timeout
         self._provider_plan = provider_plan
         self._provider_instance_id = provider_instance_id

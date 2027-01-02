@@ -165,8 +165,9 @@ def _action_provider(
         address = resolve_base_url(draft, scenario, registry=registry)
         protocol = transport_for(draft)
         masked = is_masked_api_key((service.api_key or draft.api_key or "").strip())
-        saved = runtime.llm.providers.get(payload.provider_id)
+        saved_key = None
         if masked:
+            saved = runtime.llm.providers.get(payload.provider_id)
             if (
                 saved is None
                 or saved.provider_type != draft.provider_type
@@ -175,16 +176,16 @@ def _action_provider(
                 or resolve_base_url(saved, scenario, registry=registry).rstrip("/") != address.rstrip("/")
             ):
                 raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+            saved_service = saved.services.embedding if scenario == LLMScenario.EMBEDDING else saved.services.chat
+            saved_key = (saved_service.api_key or saved.api_key or "").strip()
         normalized = normalize_masked_llm_provider_secrets(
             payload.provider_id, LLMProviderConfigModel.model_validate(draft.model_dump(mode="json")), runtime
         )
         provider = LLMProviderSettings.model_validate(normalized.model_dump())
         target = provider.services.embedding if scenario == LLMScenario.EMBEDDING else provider.services.chat
         target.api_key = (target.api_key or provider.api_key or "").strip()
-        if masked:
-            saved_service = saved.services.embedding if scenario == LLMScenario.EMBEDDING else saved.services.chat
-            if not target.api_key or target.api_key != (saved_service.api_key or saved.api_key or "").strip():
-                raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
+        if masked and (not target.api_key or target.api_key != saved_key):
+            raise ValueError(core_i18n.t("llm.providers.models.reenter_key"))
         target.base_url = address
         if not (provider.base_url or "").strip():
             provider.base_url = address

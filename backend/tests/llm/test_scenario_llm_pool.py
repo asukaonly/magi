@@ -575,3 +575,43 @@ async def test_gateway_uses_account_vendor_without_crossing_sdk_protocols(monkey
             assert payload["thinking"] == {"type": "enabled"}
         else:
             assert "thinking" not in payload
+
+
+def test_draft_embedding_uses_its_own_service_even_when_chat_is_disabled():
+    from magi.config.models import LLMScenario, LLMSelectionSettings
+    from magi.llm.draft import resolve_adapter_for_scenario
+
+    settings = _build_test_config().llm
+    provider = settings.providers["openai"]
+    provider.services.chat.enabled = False
+    provider.services.chat.api_key = "chat-only"
+    provider.services.embedding.enabled = True
+    provider.services.embedding.base_url = "https://vector.invalid/v1"
+    provider.services.embedding.api_key = "embedding-only"
+    settings.selections["embedding"] = LLMSelectionSettings(
+        provider_id="openai", model="my-embedding", embedding_dimension=768,
+    )
+    sent = {}
+
+    def build(**kwargs):
+        sent.update(kwargs)
+        return DummyAdapter(provider_name=kwargs["provider_type"], model_name=kwargs["model"])
+
+    adapter = resolve_adapter_for_scenario(LLMScenario.EMBEDDING, llm_settings=settings, adapter_factory=build)
+    assert adapter.model_name == "my-embedding"
+    assert sent["embedding_dimension"] == 768
+    assert sent["base_url"] == "https://vector.invalid/v1" and sent["api_key"] == "embedding-only"
+    provider.services.embedding.enabled = False
+    with pytest.raises(ValueError, match="embedding service"):
+        resolve_adapter_for_scenario(LLMScenario.EMBEDDING, llm_settings=settings, adapter_factory=build)
+
+
+def test_transports_require_an_explicit_model():
+    from magi.llm.anthropic import AnthropicAdapter
+    from magi.llm.openai import OpenAIAdapter
+
+    for adapter in (OpenAIAdapter, AnthropicAdapter):
+        with pytest.raises(TypeError, match="model"):
+            adapter(api_key="test")
+        with pytest.raises(ValueError, match="model"):
+            adapter(api_key="test", model=" ")

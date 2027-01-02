@@ -6,10 +6,11 @@ from typing import Callable
 
 from ..config import AppConfig
 from ..config.models import LLMProvider, LLMScenario, LLMSelectionSettings
+from .base import LLMAdapter
 from .connection import bind_model_settings, resolve_base_url, transport_for
 from .model_context import ModelContextProfile, ResolvedModel, model_context_from_selection
 
-AdapterFactory = Callable[..., object]
+AdapterFactory = Callable[..., LLMAdapter]
 
 _OPTIONAL_SCENARIO_FALLBACKS = {
     LLMScenario.AUXILIARY: LLMScenario.CORE,
@@ -42,13 +43,13 @@ class ScenarioLLMPool:
     ) -> None:
         self._config = config
         self._adapter_factory = adapter_factory
-        self._cache: dict[LLMScenario, object] = {}
+        self._cache: dict[LLMScenario, LLMAdapter] = {}
         self._adapter_configurators: list[Callable[[object], None]] = []
         self._provider_revision = provider_revision
         self._last_provider_revision: object = None
         self._plugin_provider_available = plugin_provider_available
 
-    def get(self, scenario: LLMScenario) -> object:
+    def get(self, scenario: LLMScenario) -> LLMAdapter:
         revision = self._provider_revision() if self._provider_revision else None
         if revision != self._last_provider_revision:
             self._cache.clear()
@@ -92,7 +93,7 @@ class ScenarioLLMPool:
         for adapter in self._cache.values():
             configurator(adapter)
 
-    def _build_adapter(self, scenario: LLMScenario) -> object:
+    def _build_adapter(self, scenario: LLMScenario) -> LLMAdapter:
         selection = self._selection_for_scenario(scenario)
         if selection is None:
             raise ValueError(f"Missing LLM selection for scenario '{scenario.value}'")
@@ -177,5 +178,5 @@ class ScenarioLLMPool:
             configurator(adapter)
         return adapter
 
-    def _selection_for_scenario(self, scenario: LLMScenario) -> object | None:
+    def _selection_for_scenario(self, scenario: LLMScenario) -> LLMSelectionSettings | None:
         return scenario_selection(self._config, scenario)

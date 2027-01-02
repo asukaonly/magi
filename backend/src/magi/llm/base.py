@@ -4,21 +4,16 @@ LLM Adapter - Abstract base class
 
 from abc import ABC, abstractmethod
 from .model_context import ModelContextProfile
+from ..config.models import ModelVendor
 from typing import Optional, Dict, AsyncIterator
 
 
 class LLMAdapter(ABC):
-    """
-    LLM Adapter abstract base class
-
-    Defines a unified LLM invocation interface, supporting multiple LLM providers:
-    - OpenAI (GPT-4, GPT-3.5)
-    - Anthropic (Claude)
-    - Local models (Llama.cpp)
-    """
+    """Shared interface for a model bound to a single provider account."""
 
     model_context: ModelContextProfile | None = None
     _provider_instance_id: str | None = None
+    _model_vendor_override: ModelVendor | None
 
     @abstractmethod
     async def generate(
