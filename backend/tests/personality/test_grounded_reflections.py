@@ -60,6 +60,7 @@ async def harness(tmp_path, ensure_db_schema, monkeypatch):
     generate = AsyncMock(return_value=json.dumps({"thoughts": [draft]}))
     store = ReflectionStore(str(path))
     verify = AsyncMock(return_value=_verdicts(APPROVE))
+    review_prompts = []
     adapter = OpenAIAdapter(api_key="fixture", model="gpt-6-luna", base_url="https://journal.invalid/v1")
 
     def get(scenario):
@@ -76,8 +77,9 @@ async def harness(tmp_path, ensure_db_schema, monkeypatch):
         if system["content"] == reflection_inference.GENERATION_PROMPT:
             answer = await generate(user["content"])
         else:
-            assert system["content"] == reflection_inference.REVIEW_PROMPT
+            assert system["content"] in {reflection_inference.REVIEW_PROMPT, reflection_inference.CONTEXT_REVIEW_PROMPT}
             assert body["reasoning"]["effort"] == "low" and body["max_output_tokens"] == 1024
+            review_prompts.append(system["content"])
             answer = await verify(user["content"])
         output = {"id": "m", "type": "message", "role": "assistant", "status": "completed",
                   "content": [{"type": "output_text", "text": answer, "annotations": []}]}
@@ -94,7 +96,7 @@ async def harness(tmp_path, ensure_db_schema, monkeypatch):
     )
     async with adapter._client:
         yield SimpleNamespace(service=service, store=store, evidence=evidence, settings=settings, events=events,
-                              generate=generate, verify=verify, draft=draft, persona=persona)
+                              generate=generate, verify=verify, draft=draft, persona=persona, review_prompts=review_prompts)
 
 
 async def test_reflection_is_grounded_idempotent_and_only_used_when_relevant(harness):
@@ -102,6 +104,7 @@ async def test_reflection_is_grounded_idempotent_and_only_used_when_relevant(har
     assert await h.service.reflect("u1", "p1") == "completed"
     assert await h.service.reflect("u1", "p1") == "unchanged_or_budget"
     h.generate.assert_awaited_once()
+    assert h.review_prompts == [reflection_inference.CONTEXT_REVIEW_PROMPT]
     assert json.loads(h.generate.await_args.args[0])["persona"] == {
         "name": "Magi", "identity_core": {
             "identity_statement": "Consider evidence", "values_loved": ["craft"],
@@ -347,6 +350,55 @@ async def test_only_first_approved_draft_for_a_topic_is_published(harness):
     assert h.store.thought(stored).content == first["content"]
 
 
+def _complete_quotes(h):
+    return dict(h.draft, topic="Whole reply", citations=[
+        {"event_id": "u1", "quote": h.events[0]["content"]},
+        {"event_id": "a2", "quote": h.events[1]["content"]},
+    ])
+
+
+async def test_interleaved_reviews_restore_proposal_order_before_topic_selection(harness):
+    h = harness
+    second = _complete_quotes(h)
+    third = dict(h.draft, topic=second["topic"], content="My answer overemphasized speed.")
+    h.generate.return_value = json.dumps({"thoughts": [h.draft, second, third]})
+    h.verify.side_effect = [
+        _verdicts({**APPROVE, "covered": False}, APPROVE),
+        _verdicts(APPROVE),
+    ]
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert h.review_prompts == [reflection_inference.CONTEXT_REVIEW_PROMPT, reflection_inference.REVIEW_PROMPT]
+    contextual, complete = [json.loads(call.args[0])["thoughts"] for call in h.verify.await_args_list]
+    assert [t["content"] for t in contextual] == [h.draft["content"], third["content"]]
+    assert [t["content"] for t in complete] == [second["content"]]
+    assert all("context" not in c for c in complete[0]["citations"])
+    item, = (await h.service.page("u1", "p1")).items
+    assert item.content == second["content"]
+
+
+@pytest.mark.parametrize("change", ["wrong_count", "revoked"])
+async def test_mixed_reviews_recheck_permission_and_publish_atomically(harness, change):
+    h = harness
+    h.generate.return_value = json.dumps({"thoughts": [_complete_quotes(h), h.draft]})
+
+    async def first_review(_):
+        if change == "revoked":
+            h.service.personas.get_active_id.return_value = "other"
+        if h.verify.await_count > 1:
+            return _verdicts(APPROVE, APPROVE)
+        return _verdicts(APPROVE)
+
+    h.verify.side_effect = first_review
+    if change == "revoked":
+        assert await h.service.reflect("u1", "p1") == "stale"
+        h.verify.assert_awaited_once()
+    else:
+        with pytest.raises(ValueError):
+            await h.service.reflect("u1", "p1")
+        assert h.verify.await_count == 2
+    assert not await h.store.rows("u1", "p1")
+
+
 async def test_empty_generation_is_a_completed_noop(harness):
     h = harness
     h.generate.return_value = '{"thoughts":[]}'
@@ -432,9 +484,10 @@ async def test_invented_speech_is_reviewed_separately_from_self_criticism(harnes
     good = dict(h.draft, topic="Self-review", content="我偏说“那我还落个清静”，其实没依据。",
                 citations=[{"event_id": "a2", "quote": "他肯定回你一句，‘那我还落个清静。’"}])
     h.generate.return_value = json.dumps({"thoughts": [bad, good]})
-    h.verify.return_value = _verdicts({"covered": True, "attributed": False}, APPROVE)
+    h.verify.side_effect = [_verdicts({**APPROVE, "attributed": False}), _verdicts(APPROVE)]
     assert await h.service.reflect("u1", "p1") == "completed"
-    wrong, right = json.loads(h.verify.await_args.args[0])["thoughts"]
+    assert h.review_prompts == [reflection_inference.CONTEXT_REVIEW_PROMPT, reflection_inference.REVIEW_PROMPT]
+    (wrong,), (right,) = [json.loads(call.args[0])["thoughts"] for call in h.verify.await_args_list]
     assert wrong["content"] == invented and wrong["citations"][0]["author"] == "user"
     assert right["citations"][0]["author"] == "assistant"
     thought, = (await h.service.page("u1", "p1")).items
@@ -507,6 +560,37 @@ async def test_forgetting_withdraws_derivatives_of_previous_thoughts(harness, so
     assert await h.store.rows("u1", "p1") == []
 
 
+async def test_short_quotes_can_keep_a_whole_correction_through_publication_and_read(harness):
+    h = harness
+    lines = [
+        "Kai avoids cilantro.", "I will leave it out of your meal.",
+        "That's Kai, not me. I want extra.", "Extra for you and none for Kai?",
+        "Yes.", "Understood.",
+    ]
+    start = h.events[0]["timestamp"]
+    h.events[:] = [
+        dict(h.events[i % 2], content=line, timestamp=start + i, turn_id=f"t{i // 2}", event_id=f"e{i}")
+        for i, line in enumerate(lines)
+    ]
+    citations = [
+        {"event_id": f"{'ua'[i % 2]}{i + 1}", "quote": line} for i, line in enumerate(lines)
+    ]
+    draft = dict(h.draft, topic="Meal order", citations=citations, applicability="When ordering food",
+                 content="I mixed up the two orders. The user confirmed extra cilantro for them and none for Kai.")
+    h.generate.return_value = json.dumps({"thoughts": [draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    record, = json.loads(h.verify.await_args.args[0])["thoughts"]
+    assert h.review_prompts == [reflection_inference.REVIEW_PROMPT]
+    assert [ref["quote"] for ref in record["citations"]] == lines
+    assert "attribution_context" not in record
+    item, = (await h.service.page("u1", "p1")).items
+    assert [ref.event_id for ref in item.citations] == [e["event_id"] for e in h.events]
+    detail = await h.service.detail("u1", "p1", item.id)
+    assert [e.content for e in detail.evidence] == lines
+    h.events[-1]["content"] = "Changed answer"
+    assert not (await h.service.page("u1", "p1")).items
+
+
 async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(harness):
     h = harness
     h.events.append(dict(h.events[0], event_id="e3", turn_id="third", content="A child announced each subway stop."))
@@ -549,12 +633,13 @@ async def test_review_cannot_publish_after_prior_thought_lost_support(harness, c
     assert not (await h.service.page("u1", "p1")).items
 
 
-async def test_single_verdict_receipts_cannot_authorize_reuse_or_block_fresh_review(harness, monkeypatch):
+@pytest.mark.parametrize("prefix", ["", "coverage_and_attribution:"])
+async def test_old_receipts_cannot_authorize_reuse_or_block_fresh_review(harness, monkeypatch, prefix):
     h = harness
     h.settings.enable_proactive_sharing = True
     with monkeypatch.context() as legacy:
-        # Reproduce the previous receipt and run key, which bound memory governance alone.
-        legacy.setattr(h.service, "_governance_revision", h.evidence.governance_revision)
+        old_revision = prefix + await h.evidence.governance_revision()
+        legacy.setattr(h.service, "_governance_revision", AsyncMock(return_value=old_revision))
         assert await h.service.reflect("u1", "p1") == "completed"
         (item,) = (await h.service.page("u1", "p1")).items
 
@@ -854,6 +939,7 @@ async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_origin
     review = h.verify.await_args.args[0]
     assert "真好" not in review and "hidden-session" not in review
     thought, = json.loads(review)["thoughts"]
+    assert h.review_prompts == [reflection_inference.CONTEXT_REVIEW_PROMPT]
     assert [m["content"] for m in thought["attribution_context"]] == texts[2:4]
     citations = thought["citations"]
     assert [(c["order"], c["turn"], c["author"]) for c in citations] == [

@@ -3,8 +3,9 @@
 import json
 
 import pytest
+from pydantic import ValidationError
 
-from magi.personality.reflection_grounding import dialogue_window, ground_proposals, grounded_contexts, review_payload
+from magi.personality.reflection_grounding import dialogue_window, ground_proposals, grounded_contexts, review_records
 from magi.personality.reflection_models import ReflectionDraft
 
 
@@ -51,10 +52,14 @@ def test_only_local_references_are_bound_and_each_entry_keeps_its_own_sources(ev
     forged = _draft("A real ID outside the prompt", ("user", "门口"))
     grounded = ground_proposals([one, forged, two], window, events)
     assert [item.draft.citations[0].event_id for item in grounded] == ["reply", "other"]
-    payload = review_payload(grounded, window)
-    assert "凳子" not in payload and "original" not in payload
-    thoughts = json.loads(payload)["thoughts"]
-    assert all("attribution_context" not in thought for thought in thoughts)
+    thoughts = review_records(grounded, window)
+    assert "original" not in json.dumps(thoughts)
+    assert "attribution_context" not in thoughts[0]
+    assert [m["content"] for m in thoughts[1]["attribution_context"]] == [
+        events["user"]["content"], events["reply"]["content"],
+    ]
+    for candidate, record in zip(grounded, thoughts, strict=True):
+        assert review_records([candidate], window) == [record]
     assert thoughts[0]["citations"] == [
         {"event_id": "a2", "author": "assistant", "session": 1, "turn": 1, "order": 2,
          "quote": "他肯定回你一句", "context": events["reply"]["content"], "source": "chat"}
@@ -84,13 +89,81 @@ def test_isolated_user_quote_can_be_a_script_or_retracted_in_the_same_session():
     }
     window = dialogue_window(list(events.values()))
     drafts = ground_proposals([_draft("用户叫林宇。", ("u5", "我叫林宇。"))], window, events)
-    record, = json.loads(review_payload(drafts, window))["thoughts"]
+    record, = review_records(drafts, window)
     assert [c["event_id"] for c in record["citations"]] == ["u5"]
     assert record["attribution_context"] == [
         {"author": "user", "session": 1, "turn": 2, "order": 2, "content": "我在改广播剧。"},
         {"author": "assistant", "session": 1, "turn": 2, "order": 3, "content": "哪句台词？"},
         {"author": "user", "session": 1, "turn": 5, "order": 7, "content": "这是台词。"},
     ]
+
+
+@pytest.mark.parametrize(("other", "expected_orders"), [
+    ("u1", [2, 5]),  # The preceding user does not stand in for the question.
+    ("u5", [1, 2, 4]),  # A cited correction does not replace the setup.
+    ("a2", [1, 5]),  # The preceding answer does not stand in for its user.
+])
+def test_each_quote_retains_its_uncited_setup_and_correction(other, expected_orders):
+    events = {
+        key: dict(event_id=key, session_id="s", turn_id=turn, author_type=role,
+                  source="chat", content=text, timestamp=i)
+        for i, (key, turn, role, text) in enumerate([
+            ("u1", "a", "user", "I have a translation request."),
+            ("a2", "a", "assistant", "Which line?"),
+            ("u3", "b", "user", "I live in Venice."),
+            ("a4", "b", "assistant", "Where in Venice?"),
+            ("u5", "c", "user", "That was the line."),
+        ])
+    }
+    window = dialogue_window(list(events.values()))
+    draft = _draft("The user lives in Venice.", *[(k, events[k]["content"]) for k in (other, "u3")])
+    record, = review_records(ground_proposals([draft], window, events), window)
+    assert [m["order"] for m in record["attribution_context"]] == expected_orders
+    assert [c["event_id"] for c in record["citations"]] == [other, "u3"]
+
+
+def test_late_answer_cannot_frame_an_earlier_statement():
+    events = {
+        str(i): dict(event_id=str(i), session_id="s", turn_id=turn, author_type=role,
+                     source="chat", content=text, timestamp=i)
+        for i, (turn, role, text) in enumerate([
+            ("a", "user", "Ready."),
+            ("b", "user", "I live in Venice."),
+            ("a", "assistant", "Which line should I translate?"),
+        ])
+    }
+    window = dialogue_window(list(events.values()))
+    draft = _draft("The user lives in Venice.", ("u2", "I live in Venice."))
+    record, = review_records(ground_proposals([draft], window, events), window)
+    assert [m["content"] for m in record["attribution_context"]] == ["Ready."]
+
+
+def test_quote_budget_belongs_to_one_entry_and_applies_on_read():
+    quotes = [c * 500 for c in "abcd"] + ["e" * 499, "f"]
+    events = {
+        key: dict(event_id=key, session_id="s", turn_id=key, author_type="user",
+                  source="chat", content=quote, timestamp=i)
+        for i, (key, quote) in enumerate(zip("abcdef", quotes, strict=True))
+    }
+    events["f"]["content"] = "ff"
+    window = dialogue_window(list(events.values()))
+    refs = [(f"u{i}", q) for i, q in enumerate(quotes, 1)]
+    exact = _draft("At the limit", *refs)
+    over = _draft("Over the limit", *refs[:-1], ("u6", "ff"))
+    wrong = _draft("Forged final quote", *refs[:-1], ("u6", "x"))
+    kept, = ground_proposals([over, exact, wrong], window, events)
+    assert kept.draft.content == "At the limit"
+    assert grounded_contexts(kept.draft, events)
+    kept.draft.citations[-1].quote = "ff"
+    assert grounded_contexts(kept.draft, events) is None
+
+
+def test_quotes_remain_bounded_by_source_window_and_excerpt_size():
+    _draft("Full window", *[(f"u{i}", "x") for i in range(1, 25)])
+    with pytest.raises(ValidationError):
+        _draft("Too many", *[(f"u{i}", "x") for i in range(1, 26)])
+    with pytest.raises(ValidationError):
+        _draft("Too long", ("u1", "x" * 501))
 
 
 def test_uncited_transcript_feedback_and_its_target_cannot_expand_review():
@@ -114,7 +187,7 @@ def test_uncited_transcript_feedback_and_its_target_cannot_expand_review():
     window = dialogue_window(list(events.values()))
     assert "reply_feedback" in window["feedback"]
     drafts = [_draft("One", ("u2", "First")), _draft("Two", ("u6", "Last"))]
-    records = json.loads(review_payload(ground_proposals(drafts, window, events), window))["thoughts"]
+    records = review_records(ground_proposals(drafts, window, events), window)
     assert len(records) == 2
     assert all("attribution_context" not in t for t in records)
 
@@ -130,7 +203,7 @@ def test_clipped_quote_cannot_hide_subject_or_negation(events, text, quote):
                 timestamp=1, content=text + "\n\n> excluded transcript")
     window = dialogue_window([user])
     grounded = ground_proposals([_draft("View", ("u1", quote))], window, {"original": user})
-    thought, = json.loads(review_payload(grounded, window))["thoughts"]
+    thought, = review_records(grounded, window)
     citation, = thought["citations"]
     assert citation["quote"] == quote and citation["context"].strip() == text
     assert citation["author"] == "user" and citation["event_id"] == "u1"

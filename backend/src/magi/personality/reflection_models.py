@@ -4,11 +4,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+JOURNAL_WINDOW_SIZE = 24
+MAX_QUOTE_CHARS = 500
+MAX_CITATION_CHARS = 2_500
+
 
 class ReflectionCitation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_id: str = Field(min_length=1, max_length=200)
-    quote: str = Field(min_length=1, max_length=500)
+    quote: str = Field(min_length=1, max_length=MAX_QUOTE_CHARS)
 
 
 class ReflectionDraft(BaseModel):
@@ -17,7 +21,7 @@ class ReflectionDraft(BaseModel):
     topic: str = Field(min_length=1, max_length=120)
     content: str = Field(min_length=1, max_length=1200)
     applicability: str = Field(min_length=1, max_length=400)
-    citations: list[ReflectionCitation] = Field(min_length=1, max_length=5)
+    citations: list[ReflectionCitation] = Field(min_length=1, max_length=JOURNAL_WINDOW_SIZE)
 
 
 class ReflectionBatch(BaseModel):

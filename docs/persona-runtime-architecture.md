@@ -867,11 +867,17 @@ session, turn and message references (for example `u1` and `a2`). A missing
 or ambiguous user turn cannot be paired with a nearby reply. The generator
 selects self-contained quotations before interpreting them. It must include
 the original speaker, scope, framing and any correction the entry relies on.
+Topic, content and applicability must agree on whose experience is described.
+Use neutral references unless user testimony identifies the person's gender
+or relationship. Reusing a previous topic requires current support for it.
 The host resolves these references within that request. Only durable L1
 event IDs enter the journal and its citations.
 
-Each candidate needs one to five literal excerpts of at most 500 characters
-each. A self-review must cite the persona's reply. A perspective or open
+Each candidate needs literal excerpts of at most 500 characters each, with
+2,500 quoted characters in total and at most 24 excerpts, the size of the
+input window. This lets a correction span several short exchanges. The host
+checks the total per candidate during grounding and on reuse. A self-review
+must cite the persona's reply. A perspective or open
 question needs a user source. At publication and on every read, each user
 excerpt must fall entirely inside the same authored prose boundaries used
 by L2. A citation has no offsets, so every occurrence must qualify within
@@ -880,28 +886,39 @@ solely from a quoted literal cannot establish user testimony. The sender can
 still report someone else's speech. An unbound reference, invalid excerpt
 or ineligible role removes that candidate independently of its siblings.
 
-An empty eligible batch ends the attempt without a review call. Otherwise
-one separate request reviews up to three candidates in order. It uses the
-same configured summarizer with low reasoning effort and a 1,024-token
-request allowance shared by reasoning and verdicts. Each candidate carries
-only its own attributed citations, order and local turn and session numbers.
+An empty eligible batch ends the attempt without a review call. Up to three
+candidates go to the same configured summarizer with low reasoning effort
+and 1,024 tokens per review request shared by reasoning and verdicts. Each
+candidate carries its own citations, order and local turn and session numbers.
 For a partial quotation, the reviewer also gets its containing authored span
 or authorized reply to resolve who spoke and what the quotation means.
-If neither adjacent turn in the same authorized session window is cited
-in the request, a user statement can be a line of dialogue, an answer to
-a question, or later retracted. The host supplies the previous exchange
-and the next user message as separate `attribution_context`, in order.
-It excludes non-prose messages, explicit feedback and its target turns.
-Feedback reviews never expand this way. This context can disqualify an
-interpretation. It cannot supply missing facts or become a citation.
-It is already covered by the generation's withdrawal dependencies.
+For each cited user message, the host considers the preceding exchange and
+the next user message in the same authorized session window. These can
+identify a line supplied for editing or a subsequent correction. A late
+answer cannot frame a message that preceded it. The host omits individual
+messages already cited by this candidate, independently on each side. A
+sibling's citations have no effect on this selection. The remaining messages
+form a chronological `attribution_context`. It excludes non-prose messages,
+explicit feedback and its target turns. Feedback reviews never expand this way.
+This context can disqualify an interpretation. It cannot supply missing facts
+or become a citation. The generation's withdrawal dependencies already cover it.
+
+Each candidate is reviewed once. Complete quotations are reviewed together
+for speaker authority. Candidates needing uncited text are reviewed together
+with explicit instructions to separate what the quotes establish from how to
+interpret them in context. This prevents another entry's framing from changing
+the evidence or instructions for a fully quoted entry. A mixed batch needs
+two requests. The host rechecks authorization before each dispatch, matches
+verdicts within each group and restores proposal order before publishing
+the whole batch atomically.
 
 The reviewer returns two strict booleans per candidate. `covered` requires
 the quotes alone to support each factual premise in the topic, content
 and applicability, including assumptions in a question. `attributed` checks
 who said or experienced what, negation, scope and certainty against the
-original context. Assistant text documents what the persona wrote. Later
-speech alone cannot establish approval or causation. Both judgments must
+original context. This includes ownership implied by a short topic, a
+possessive or a gendered pronoun. Assistant text documents what the persona
+wrote. Later speech alone cannot establish approval or causation. Both judgments must
 pass. A malformed response or a count mismatch fails the batch. Neither
 judgment is a guarantee. The host verifies provenance and enforces usage
 limits without guessing speakers from wording or counting avoided phrases
@@ -934,9 +951,9 @@ later turn always read fresh data.
 The growth-memory owner stores thoughts and bounded-run receipts in dedicated
 tables, independently of relationship counters and milestones. Existing ungrounded
 journal milestones remain historical records and are not injected into prompts.
-The governance revision binds both memory policy and the coverage and
-attribution review contract. Approvals from the earlier single-verdict
-contract are ineligible for display, sharing, chat and future generation.
+The governance revision binds memory policy and the speaker grounding
+contract. Approvals predating per-entry framing and ownership checks are
+ineligible for display, sharing, chat and future generation.
 The run key also binds this revision, so eligible material can be processed
 under the new contract within the normal attempt budget. User suppression
 remains durable by persona and topic. The first approved draft for a topic

@@ -19,12 +19,13 @@ from ..memory.reflection_evidence import JournalEvidenceReader
 from .persona_repository import PersonaRepository
 from .reflection_feedback import journal_digests
 from .reflection_grounding import (
-    MAX_MESSAGE_CHARS, dialogue_window, ground_proposals, grounded_contexts, message_order, review_payload,
+    MAX_MESSAGE_CHARS, dialogue_window, ground_proposals, grounded_contexts, message_order, review_records,
 )
 from .reflection_inference import generate_reflections, review_reflections
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import (
-    PersonaReflection, ReflectionDetail, ReflectionDraft, ReflectionEvidenceDetail, ReflectionPage, ReflectionShare,
+    JOURNAL_WINDOW_SIZE, PersonaReflection, ReflectionDetail, ReflectionEvidenceDetail,
+    ReflectionPage, ReflectionShare,
 )
 from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
 from .reflection_selection import ReflectionCandidate, ReflectionSelection, Similarity, select_reflections
@@ -101,7 +102,7 @@ class PersonaJournalService:
 
     async def _governance_revision(self) -> str:
         """Bind stored approvals and run deduplication to both journal review and memory policy."""
-        return f"coverage_and_attribution:{await self.evidence.governance_revision()}"
+        return f"speaker_grounding:{await self.evidence.governance_revision()}"
 
     async def _verified_thoughts(
         self, user_id: str, persona_id: str, *, use: Use = "display",
@@ -354,7 +355,7 @@ class PersonaJournalService:
                 async def eligible(event: dict) -> bool:
                     return len(event["content"]) <= MAX_MESSAGE_CHARS and await self._allow_event(event, persona_id)
 
-                recent = await self.evidence.recent(user_id, limit=24, admit=eligible)
+                recent = await self.evidence.recent(user_id, limit=JOURNAL_WINDOW_SIZE, admit=eligible)
                 window = dialogue_window(recent)
                 if len(window) < 2:
                     return "no_material"
@@ -412,13 +413,11 @@ class PersonaJournalService:
                     item for item in ground_proposals(batch.thoughts, window, by_id)
                     if policy.allows(item.draft, "reflect", material=by_id)
                 ]
-                approved: list[ReflectionDraft] = []
-                if candidates:
-                    verdicts = await review_reflections(review_payload(candidates, window), before_dispatch)
-                    approved = [
-                        item.draft for item, verdict in zip(candidates, verdicts.reviews, strict=True)
-                        if verdict.covered and verdict.attributed
-                    ]
+                verdicts = await review_reflections(review_records(candidates, window), before_dispatch)
+                approved = [
+                    item.draft for item, verdict in zip(candidates, verdicts, strict=True)
+                    if verdict.covered and verdict.attributed
+                ]
                 async with memory.memory_operation_guard():
                     published = await self.store.publish(
                         user_id, persona_id, run_key=run_key, drafts=approved, lineage=lineage,

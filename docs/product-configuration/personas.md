@@ -299,10 +299,11 @@ question labels. Users can inspect evidence, stop using an interpretation, or ca
 it into a chat draft after selecting that persona. Evidence distinguishes
 your messages from persona replies in chronological order. Feedback on one
 reply bubble shows just that bubble. Discussion drafts quote the thought
-separately from your own text and remain editable. Only thoughts reviewed for
-both evidence coverage and attribution are available. Earlier thoughts without
-these checks stay hidden. Original conversations and dismissed topics are
-preserved. A successful run can produce no eligible thoughts. A failed run
+separately from your own text and remain editable. Recent thoughts require
+review of the evidence and who said or experienced what, including in the
+title. An adjacent question or correction can change how a quote is read.
+Thoughts approved before these checks stay hidden. Original conversations and
+dismissed topics are preserved. A successful run can produce no eligible thoughts. A failed run
 is distinguished from no material. No unread badges are generated
 for internal thoughts. Application-only sharing observes its own daily limit and
 never changes explicitly requested reminder behavior.
